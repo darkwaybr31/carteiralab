@@ -1,0 +1,325 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  body {
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================
+   CarteiraLab Dark Theme (Financial Terminal Slate Palette)
+   ============================================================ */
+html.dark {
+  color-scheme: dark;
+  background-color: #0b1120;
+}
+
+html.dark body {
+  background-color: #0b1120;
+  color: #f1f5f9;
+}
+
+/* Surfaces */
+.dark .bg-slate-50 {
+  background-color: #0b1120;
+}
+.dark .bg-slate-50\/70,
+.dark .bg-slate-50\/80 {
+  background-color: #131d31;
+}
+.dark .bg-white {
+  background-color: #111827;
+}
+.dark .bg-white\/95,
+.dark .bg-white\/90 {
+  background-color: rgba(17, 24, 39, 0.94);
+}
+.dark .bg-slate-100,
+.dark .bg-slate-100\/90 {
+  background-color: #1e293b;
+}
+.dark .bg-slate-200,
+.dark .bg-slate-200\/80 {
+  background-color: #334155;
+}
+.dark .bg-slate-900 {
+  background-color: #2563eb;
+}
+.dark .hover\:bg-slate-800:hover {
+  background-color: #1d4ed8;
+}
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-50\/70:hover,
+.dark .hover\:bg-slate-50\/80:hover {
+  background-color: #1a2438;
+}
+.dark .hover\:bg-slate-100:hover,
+.dark .hover\:bg-slate-200:hover,
+.dark .hover\:bg-white\/70:hover {
+  background-color: #283548;
+}
+.dark .disabled\:bg-slate-100:disabled {
+  background-color: #1e293b;
+}
+
+/* Borders & Dividers */
+.dark .border-slate-100 {
+  border-color: #1e293b;
+}
+.dark .border-slate-200,
+.dark .border-slate-200\/80 {
+  border-color: #243247;
+}
+.dark .border-slate-300 {
+  border-color: #334155;
+}
+.dark .border-slate-900 {
+  border-color: #3b82f6;
+}
+.dark .divide-slate-100 > :not(:last-child) {
+  border-color: #1e293b;
+}
+.dark .focus\:border-slate-900:focus {
+  border-color: #60a5fa;
+}
+.dark .hover\:border-slate-200:hover,
+.dark .hover\:border-slate-300:hover,
+.dark .hover\:border-slate-400:hover {
+  border-color: #475569;
+}
+
+/* Typography */
+.dark .text-slate-900 {
+  color: #f8fafc;
+}
+.dark .text-slate-800 {
+  color: #e2e8f0;
+}
+.dark .text-slate-700 {
+  color: #cbd5e1;
+}
+.dark .text-slate-600 {
+  color: #94a3b8;
+}
+.dark .text-slate-500 {
+  color: #94a3b8;
+}
+.dark .text-slate-400 {
+  color: #64748b;
+}
+.dark .hover\:text-slate-900:hover,
+.dark .hover\:text-slate-800:hover,
+.dark .hover\:text-slate-700:hover {
+  color: #f8fafc;
+}
+
+/* Inputs & Form controls inside dark mode */
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748b;
+}
+
+/* Semantic Tinted Badges & Alert Cards */
+.dark .bg-blue-50,
+.dark .bg-blue-50\/40,
+.dark .bg-blue-50\/50,
+.dark .bg-blue-50\/60,
+.dark .bg-blue-50\/70 {
+  background-color: rgba(37, 99, 235, 0.16);
+}
+.dark .border-blue-100,
+.dark .border-blue-200 {
+  border-color: rgba(59, 130, 246, 0.35);
+}
+.dark .text-blue-600,
+.dark .text-blue-700,
+.dark .text-blue-800,
+.dark .text-blue-950 {
+  color: #93c5fd;
+}
+.dark .hover\:bg-blue-100:hover,
+.dark .hover\:bg-blue-50:hover {
+  background-color: rgba(37, 99, 235, 0.28);
+}
+
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/40,
+.dark .bg-emerald-50\/50,
+.dark .bg-emerald-100,
+.dark .bg-emerald-100\/70 {
+  background-color: rgba(16, 185, 129, 0.15);
+}
+.dark .border-emerald-200,
+.dark .border-emerald-200\/80,
+.dark .border-emerald-300 {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.dark .text-emerald-600,
+.dark .text-emerald-700,
+.dark .text-emerald-800,
+.dark .text-emerald-900,
+.dark .text-emerald-950,
+.dark .text-emerald-950\/85 {
+  color: #6ee7b7;
+}
+
+.dark .bg-cyan-50 {
+  background-color: rgba(6, 182, 212, 0.15);
+}
+.dark .border-cyan-200 {
+  border-color: rgba(6, 182, 212, 0.35);
+}
+.dark .text-cyan-700 {
+  color: #67e8f9;
+}
+
+.dark .bg-violet-50 {
+  background-color: rgba(139, 92, 246, 0.16);
+}
+.dark .border-violet-200 {
+  border-color: rgba(139, 92, 246, 0.35);
+}
+.dark .text-violet-600,
+.dark .text-violet-700 {
+  color: #c4b5fd;
+}
+
+.dark .bg-amber-50,
+.dark .bg-amber-50\/40,
+.dark .bg-amber-50\/60,
+.dark .bg-amber-50\/70 {
+  background-color: rgba(245, 158, 11, 0.15);
+}
+.dark .bg-amber-200 {
+  background-color: rgba(245, 158, 11, 0.32);
+}
+.dark .border-amber-200,
+.dark .border-amber-200\/80 {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.dark .text-amber-600,
+.dark .text-amber-700,
+.dark .text-amber-800,
+.dark .text-amber-900,
+.dark .text-amber-950,
+.dark .text-amber-950\/85 {
+  color: #fcd34d;
+}
+
+.dark .bg-rose-50,
+.dark .bg-rose-50\/40 {
+  background-color: rgba(244, 63, 94, 0.16);
+}
+.dark .border-rose-200,
+.dark .border-rose-200\/80 {
+  border-color: rgba(244, 63, 94, 0.35);
+}
+.dark .text-rose-600,
+.dark .text-rose-700,
+.dark .text-rose-800 {
+  color: #fda4af;
+}
+.dark .hover\:bg-rose-50:hover {
+  background-color: rgba(244, 63, 94, 0.25);
+}
+
+/* Recharts Dark Theme Support */
+.dark .recharts-default-tooltip {
+  background-color: #0f172a !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+}
+.dark .recharts-tooltip-label {
+  color: #f8fafc !important;
+  font-weight: 600;
+}
+.dark .recharts-cartesian-grid line {
+  stroke: #1e293b !important;
+}
+.dark .recharts-cartesian-axis-tick-value {
+  fill: #94a3b8 !important;
+}
+.dark .recharts-legend-item-text {
+  color: #cbd5e1 !important;
+}
+
+/* ============================================================
+   Terminal Light Mode Isolation (overrides global html.dark)
+   ============================================================ */
+.dark .terminal-light {
+  color-scheme: light;
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+.dark .terminal-light .bg-white,
+.dark .terminal-light .bg-white\/95 {
+  background-color: #ffffff;
+}
+.dark .terminal-light .bg-slate-50 {
+  background-color: #f8fafc;
+}
+.dark .terminal-light .bg-slate-100 {
+  background-color: #f1f5f9;
+}
+.dark .terminal-light .bg-slate-200 {
+  background-color: #e2e8f0;
+}
+.dark .terminal-light .border-slate-200 {
+  border-color: #e2e8f0;
+}
+.dark .terminal-light .border-slate-300 {
+  border-color: #cbd5e1;
+}
+.dark .terminal-light .text-slate-900 {
+  color: #0f172a;
+}
+.dark .terminal-light .text-slate-800 {
+  color: #1e293b;
+}
+.dark .terminal-light .text-slate-700 {
+  color: #334155;
+}
+.dark .terminal-light .text-slate-600 {
+  color: #475569;
+}
+.dark .terminal-light .text-slate-500 {
+  color: #64748b;
+}
+.dark .terminal-light input,
+.dark .terminal-light select,
+.dark .terminal-light textarea {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+.dark .terminal-light .hover\:bg-slate-50:hover {
+  background-color: #f8fafc;
+}
+.dark .terminal-light .hover\:bg-slate-100:hover {
+  background-color: #f1f5f9;
+}
+.dark .terminal-light .hover\:bg-slate-200:hover {
+  background-color: #e2e8f0;
+}
+.dark .terminal-light .recharts-default-tooltip {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+.dark .terminal-light .recharts-tooltip-label {
+  color: #0f172a !important;
+}
+.dark .terminal-light .recharts-legend-item-text {
+  color: #334155 !important;
+}

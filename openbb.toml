@@ -1,0 +1,18 @@
+# OpenBB Platform v5 (openbb>=5.0.0 / openbb-core>=2.0.0) project-local config
+# Precedence: defaults -> ~/.openbb_platform/openbb.toml -> ./openbb.toml -> OPENBB_* env vars
+
+[system]
+auto_build = true
+
+[system.api_settings]
+cors_allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173", "http://127.0.0.1:8000"]
+
+[user.preferences]
+data_directory = "./backend/data"
+
+# Optional API keys (all primary v5 providers — nasdaq, cboe, sec, tmx, federal_reserve, ecb, news — are keyless)
+# Set via environment variables (recommended) or uncomment below:
+# [user.credentials]
+# fred_api_key = ""
+# bls_api_key = ""
+# eia_api_key = ""

@@ -1,0 +1,673 @@
+"""CVM Dados Abertos official data ingestion & SQLite cache (DFP/ITR Ações BR + Informe Mensal FIIs).
+
+100% keyless, zero third-party parsing dependencies (uses stdlib zipfile + csv + httpx):
+- DFP Ações: https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_aberta_{year}.zip
+- FIIs Informe Mensal: https://dados.cvm.gov.br/dados/FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_{year}.zip
+"""
+
+from __future__ import annotations
+
+import csv
+from datetime import date, datetime, timezone
+import io
+import re
+import zipfile
+import httpx
+from sqlalchemy.orm import Session
+
+from app.models import Asset, CvmFiiCache, CvmStatementCache
+from app.schemas import (
+    CvmFiiOfficialOut,
+    CvmSyncResponse,
+    CvmSyncStatusOut,
+    FinancialYearRow,
+)
+from app.services.market_universe import resolve_ticker_alias
+
+CVM_HEADERS = {
+    "User-Agent": "CarteiraLab/1.0 (+https://dados.cvm.gov.br)",
+    "Accept": "application/zip, application/octet-stream, */*",
+}
+
+CVM_DFP_URL = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_aberta_{year}.zip"
+CVM_FII_URL = "https://dados.cvm.gov.br/dados/FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_{year}.zip"
+
+# Curated CNPJ mapping (digits-only) for major B3 equities -> primary ticker
+B3_CVM_COMPANY_MAP: dict[str, dict[str, str]] = {
+    "WEGE3": {"cnpj": "84429695000111", "name": "WEG S.A."},
+    "ITUB4": {"cnpj": "60872504000123", "name": "ITAÚ UNIBANCO HOLDING S.A."},
+    "BBAS3": {"cnpj": "00000000000191", "name": "BANCO DO BRASIL S.A."},
+    "PETR4": {"cnpj": "33000167000101", "name": "PETRÓLEO BRASILEIRO S.A. - PETROBRAS"},
+    "PETR3": {"cnpj": "33000167000101", "name": "PETRÓLEO BRASILEIRO S.A. - PETROBRAS"},
+    "VALE3": {"cnpj": "33592510000154", "name": "VALE S.A."},
+    "EGIE3": {"cnpj": "02474103000119", "name": "ENGIE BRASIL ENERGIA S.A."},
+    "TAEE11": {"cnpj": "07859971000130", "name": "TRANSMISSORA ALIANÇA DE ENERGIA ELÉTRICA S.A."},
+    "EMBJ3": {"cnpj": "07689002000189", "name": "EMBRAER S.A."},
+    "PRIO3": {"cnpj": "10629105000168", "name": "PRIO S.A."},
+    "RENT3": {"cnpj": "16670085000155", "name": "LOCALIZA RENT A CAR S.A."},
+    "B3SA3": {"cnpj": "09346601000125", "name": "B3 S.A. - BRASIL, BOLSA, BALCÃO"},
+    "ABEV3": {"cnpj": "07526557000100", "name": "AMBEV S.A."},
+    "RADL3": {"cnpj": "61585865000151", "name": "RAIA DROGASIL S.A."},
+    "SUZB3": {"cnpj": "16404287000155", "name": "SUZANO S.A."},
+    "SBSP3": {"cnpj": "43776517000180", "name": "CIA SANEAMENTO BÁSICO ESTADO SÃO PAULO - SABESP"},
+    "ELET3": {"cnpj": "00001180000126", "name": "CENTRAIS ELÉTRICAS BRASILEIRAS S.A. - ELETROBRAS"},
+    "EQTL3": {"cnpj": "03220438000173", "name": "EQUATORIAL ENERGIA S.A."},
+    "BBSE3": {"cnpj": "17344597000194", "name": "BB SEGURIDADE PARTICIPAÇÕES S.A."},
+    "CXSE3": {"cnpj": "34020354000110", "name": "CAIXA SEGURIDADE PARTICIPAÇÕES S.A."},
+    "KLBN11": {"cnpj": "89637490000145", "name": "KLABIN S.A."},
+    "CPLE6": {"cnpj": "76483817000120", "name": "CIA PARANAENSE DE ENERGIA - COPEL"},
+    "VIVT3": {"cnpj": "02558157000162", "name": "TELEFÔNICA BRASIL S.A."},
+    "LREN3": {"cnpj": "92754738000162", "name": "LOJAS RENNER S.A."},
+    "GGBR4": {"cnpj": "33611500000119", "name": "GERDAU S.A."},
+    "BBDC4": {"cnpj": "60746948000112", "name": "BANCO BRADESCO S.A."},
+    "SANB11": {"cnpj": "90400888000142", "name": "BANCO SANTANDER (BRASIL) S.A."},
+    "RDOR3": {"cnpj": "06047087000139", "name": "REDE D'OR SÃO LUIZ S.A."},
+    "TOTS3": {"cnpj": "53113791000122", "name": "TOTVS S.A."},
+    "BPAC11": {"cnpj": "30306294000145", "name": "BANCO BTG PACTUAL S.A."},
+    "ITSA4": {"cnpj": "61532644000115", "name": "ITAÚSA S.A."},
+}
+
+# Curated CNPJ mapping (digits-only) for major B3 FIIs -> ticker
+B3_CVM_FII_MAP: dict[str, dict[str, str]] = {
+    "HGLG11": {"cnpj": "11728688000147", "name": "CSHG LOGÍSTICA FII"},
+    "MXRF11": {"cnpj": "97521225000125", "name": "MAXI RENDA FII"},
+    "KNRI11": {"cnpj": "12005956000165", "name": "KINEA RENDA IMOBILIÁRIA FII"},
+    "XPML11": {"cnpj": "28757546000100", "name": "XP MALLS FII"},
+    "BTLG11": {"cnpj": "11839593000109", "name": "BTG PACTUAL LOGÍSTICA FII"},
+    "VISC11": {"cnpj": "17554274000125", "name": "VINCI SHOPPING CENTERS FII"},
+    "XPLG11": {"cnpj": "26502794000185", "name": "XP LOG FII"},
+    "KNCR11": {"cnpj": "16706958000132", "name": "KINEA RENDIMENTOS IMOBILIÁRIOS FII"},
+    "CPTS11": {"cnpj": "18979895000113", "name": "CAPITÂNIA SECURITIES II FII"},
+    "HGRE11": {"cnpj": "09072017000129", "name": "CSHG REAL ESTATE FII"},
+    "LVBI11": {"cnpj": "30629603000118", "name": "VBI LOGÍSTICO FII"},
+    "VILG11": {"cnpj": "24853044000122", "name": "VINCI LOGÍSTICA FII"},
+    "BRCO11": {"cnpj": "20748515000181", "name": "BRESCO LOGÍSTICA FII"},
+    "ALZR11": {"cnpj": "28737771000185", "name": "ALIANZA TRUST RENDA IMOBILIÁRIA FII"},
+    "PVBI11": {"cnpj": "35652102000176", "name": "VBI PRIME PROPERTIES FII"},
+    "TRXF11": {"cnpj": "28548288000152", "name": "TRX REAL ESTATE FII"},
+    "IRDM11": {"cnpj": "28830325000110", "name": "IRIDIUM RECEBÍVEIS IMOBILIÁRIOS FII"},
+    "KNIP11": {"cnpj": "24960430000113", "name": "KINEA ÍNDICES DE PREÇOS FII"},
+}
+
+
+def _clean_cnpj(raw: str | None) -> str:
+    return re.sub(r"\D+", "", raw or "")
+
+
+def _clean_b3_ticker(symbol: str) -> str:
+    resolved = resolve_ticker_alias(symbol).upper().strip()
+    if resolved.endswith(".SA"):
+        resolved = resolved[:-3]
+    return resolved
+
+
+def _parse_cvm_float(raw: str | None) -> float | None:
+    if raw is None:
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    # CVM CSVs use dot as decimal separator (e.g. "123456.7800000000")
+    try:
+        return float(s.replace(",", "."))
+    except ValueError:
+        return None
+
+
+def _scale_to_billions(val: float | None, escala: str | None) -> float | None:
+    if val is None:
+        return None
+    esc = (escala or "MIL").strip().upper()
+    if esc.startswith("MIL"):
+        return val / 1e6
+    return val / 1e9
+
+
+def parse_cvm_dfp_zip_bytes(
+    zip_bytes: bytes,
+    cnpj_to_tickers: dict[str, list[str]],
+) -> list[dict]:
+    """Parse an official CVM DFP ZIP file in memory and extract normalized annual statements.
+
+    Supports both `ÚLTIMO` and `PENÚLTIMO` exercise rows so each annual ZIP can populate up to 2 years.
+    Values are normalized to R$ billions using each row's `ESCALA_MOEDA` (`MIL` vs `UNIDADE`).
+    """
+    if not zip_bytes or not cnpj_to_tickers:
+        return []
+
+    # buckets[(cnpj, year)] -> dict of metrics in R$ billions
+    buckets: dict[tuple[str, int], dict] = {}
+
+    def _ensure_bucket(cnpj: str, yr: int, cname: str) -> dict:
+        key = (cnpj, yr)
+        if key not in buckets:
+            buckets[key] = {
+                "cnpj": cnpj,
+                "fiscal_year": yr,
+                "company_name": cname,
+                "revenue": None,
+                "ebit": None,
+                "da": None,
+                "net_income": None,
+                "total_assets": None,
+                "cash": 0.0,
+                "has_cash": False,
+                "debt": 0.0,
+                "has_debt": False,
+                "equity": None,
+                "ocf": None,
+                "capex": None,
+                "dividends": None,
+            }
+        elif cname and not buckets[key]["company_name"]:
+            buckets[key]["company_name"] = cname
+        return buckets[key]
+
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        names = zf.namelist()
+        # Prefer consolidated (_con_) files; fall back to individual (_ind_) only if no consolidated row exists
+        target_kinds = [
+            ("dre", "_DRE_con_"),
+            ("bpa", "_BPA_con_"),
+            ("bpp", "_BPP_con_"),
+            ("dfc", "_DFC_MI_con_"),
+            ("dfc_md", "_DFC_MD_con_"),
+        ]
+
+        for kind, marker in target_kinds:
+            matched_files = [n for n in names if marker.lower() in n.lower() and n.lower().endswith(".csv")]
+            for fname in matched_files:
+                with zf.open(fname, "r") as fobj:
+                    text = io.TextIOWrapper(fobj, encoding="latin-1", errors="replace")
+                    reader = csv.DictReader(text, delimiter=";")
+                    for row in reader:
+                        cnpj = _clean_cnpj(row.get("CNPJ_CIA"))
+                        if cnpj not in cnpj_to_tickers:
+                            continue
+                        ordem = (row.get("ORDEM_EXERC") or "").strip().upper()
+                        if ordem not in ("ÚLTIMO", "ULTIMO", "PENÚLTIMO", "PENULTIMO"):
+                            continue
+
+                        dt_fim = (row.get("DT_FIM_EXERC") or row.get("DT_REFER") or "").strip()
+                        if len(dt_fim) < 4 or not dt_fim[:4].isdigit():
+                            continue
+                        yr = int(dt_fim[:4])
+
+                        val_b = _scale_to_billions(_parse_cvm_float(row.get("VL_CONTA")), row.get("ESCALA_MOEDA"))
+                        if val_b is None:
+                            continue
+
+                        cd = (row.get("CD_CONTA") or "").strip()
+                        ds = (row.get("DS_CONTA") or "").strip().lower()
+                        cname = (row.get("DENOM_CIA") or "").strip()
+                        b = _ensure_bucket(cnpj, yr, cname)
+
+                        if kind == "dre":
+                            if cd == "3.01":
+                                b["revenue"] = val_b
+                            elif cd == "3.05":
+                                b["ebit"] = val_b
+                            elif cd == "3.11":
+                                b["net_income"] = val_b
+                            elif cd == "3.11.01" and b["net_income"] is None:
+                                b["net_income"] = val_b
+                        elif kind == "bpa":
+                            if cd == "1":
+                                b["total_assets"] = val_b
+                            elif cd in ("1.01.01", "1.01.02"):
+                                b["cash"] += max(0.0, val_b)
+                                b["has_cash"] = True
+                        elif kind == "bpp":
+                            if cd in ("2.01.04", "2.02.01"):
+                                b["debt"] += max(0.0, val_b)
+                                b["has_debt"] = True
+                            elif cd == "2.03":
+                                b["equity"] = val_b
+                        elif kind in ("dfc", "dfc_md"):
+                            if cd == "6.01":
+                                b["ocf"] = val_b
+                            elif cd == "6.02":
+                                # Investing cash flow as conservative Capex proxy if no specific PP&E line
+                                if b["capex"] is None:
+                                    b["capex"] = abs(val_b)
+                            elif cd.startswith("6.01.") and ("deprecia" in ds or "amortiza" in ds):
+                                b["da"] = (b["da"] or 0.0) + abs(val_b)
+                            elif cd.startswith("6.02.") and ("imobilizado" in ds or "intangível" in ds or "intangivel" in ds or "capex" in ds):
+                                b["capex"] = abs(val_b)
+                            elif cd.startswith("6.03.") and ("dividendo" in ds or "juros sobre capital" in ds or "jcp" in ds):
+                                b["dividends"] = (b["dividends"] or 0.0) + abs(val_b)
+
+    results: list[dict] = []
+    for (cnpj, yr), b in sorted(buckets.items(), key=lambda x: (x[0][0], x[0][1])):
+        if b["revenue"] is None and b["net_income"] is None:
+            continue
+        rev = float(b["revenue"] or 0.0)
+        ni = float(b["net_income"] or 0.0)
+        ebit = b["ebit"]
+        da = b["da"]
+        ebitda = (ebit + da) if (ebit is not None and da is not None) else ebit
+        cash = b["cash"] if b["has_cash"] else None
+        debt = b["debt"] if b["has_debt"] else None
+        net_debt = ((debt or 0.0) - (cash or 0.0)) if (debt is not None or cash is not None) else None
+        ocf = b["ocf"]
+        capex = b["capex"]
+        fcf = (ocf - abs(capex)) if (ocf is not None and capex is not None) else None
+
+        for ticker in cnpj_to_tickers.get(cnpj, []):
+            results.append(
+                {
+                    "ticker": ticker,
+                    "cnpj": cnpj,
+                    "company_name": b["company_name"] or B3_CVM_COMPANY_MAP.get(ticker, {}).get("name", ticker),
+                    "fiscal_year": yr,
+                    "revenue": round(rev, 3),
+                    "ebitda": round(ebitda, 3) if ebitda is not None else None,
+                    "net_income": round(ni, 3),
+                    "total_assets": round(b["total_assets"], 3) if b["total_assets"] is not None else None,
+                    "cash_and_equiv": round(cash, 3) if cash is not None else None,
+                    "total_debt": round(debt, 3) if debt is not None else None,
+                    "net_debt": round(net_debt, 3) if net_debt is not None else None,
+                    "equity": round(b["equity"], 3) if b["equity"] is not None else None,
+                    "operating_cash_flow": round(ocf, 3) if ocf is not None else None,
+                    "capex": round(abs(capex), 3) if capex is not None else None,
+                    "free_cash_flow": round(fcf, 3) if fcf is not None else None,
+                    "dividends_paid": round(abs(b["dividends"]), 3) if b["dividends"] is not None else None,
+                }
+            )
+    return results
+
+
+def parse_cvm_fii_zip_bytes(
+    zip_bytes: bytes,
+    cnpj_to_tickers: dict[str, list[str]],
+) -> list[dict]:
+    """Parse an official CVM Informe Mensal FII ZIP in memory and return latest month per FII."""
+    if not zip_bytes or not cnpj_to_tickers:
+        return []
+
+    # Track latest reference_date per CNPJ
+    latest: dict[str, dict] = {}
+
+    def _get_entry(cnpj: str, ref_dt: str) -> dict | None:
+        cur = latest.get(cnpj)
+        if cur is not None and ref_dt < cur["reference_date"]:
+            return None
+        if cur is None or ref_dt > cur["reference_date"]:
+            latest[cnpj] = {
+                "cnpj": cnpj,
+                "reference_date": ref_dt,
+                "fund_name": "",
+                "patrimonio_liquido": None,
+                "cotas_emitidas": None,
+                "vpa": None,
+                "caixa_pct": None,
+                "alavancagem_pct": None,
+                "vacancia_fisica_pct": None,
+                "abl_m2": None,
+                "cotistas": None,
+                "dividend_yield_mensal_pct": None,
+                "_total_ativo": None,
+                "_disponibilidades": None,
+                "_total_passivo": None,
+            }
+        return latest[cnpj]
+
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        names = zf.namelist()
+        # 1. geral -> fund_name, reference_date
+        for fname in [n for n in names if "geral" in n.lower() and n.lower().endswith(".csv")]:
+            with zf.open(fname, "r") as fobj:
+                reader = csv.DictReader(io.TextIOWrapper(fobj, encoding="latin-1", errors="replace"), delimiter=";")
+                for row in reader:
+                    cnpj = _clean_cnpj(row.get("CNPJ_Fundo") or row.get("CNPJ_FUNDO_CLASSE"))
+                    if cnpj not in cnpj_to_tickers:
+                        continue
+                    ref_dt = (row.get("Data_Referencia") or row.get("DT_REFER") or "").strip()
+                    if not ref_dt:
+                        continue
+                    entry = _get_entry(cnpj, ref_dt)
+                    if entry is not None:
+                        entry["fund_name"] = (row.get("Nome_Fundo") or row.get("DENOM_SOCIAL") or "").strip()
+
+        # 2. complemento -> patrimonio_liquido, cotas_emitidas, vpa, cotistas, DY mensal
+        for fname in [n for n in names if "complemento" in n.lower() and n.lower().endswith(".csv")]:
+            with zf.open(fname, "r") as fobj:
+                reader = csv.DictReader(io.TextIOWrapper(fobj, encoding="latin-1", errors="replace"), delimiter=";")
+                for row in reader:
+                    cnpj = _clean_cnpj(row.get("CNPJ_Fundo") or row.get("CNPJ_FUNDO_CLASSE"))
+                    if cnpj not in cnpj_to_tickers:
+                        continue
+                    ref_dt = (row.get("Data_Referencia") or row.get("DT_REFER") or "").strip()
+                    if not ref_dt:
+                        continue
+                    entry = _get_entry(cnpj, ref_dt)
+                    if entry is None:
+                        continue
+                    pl = _parse_cvm_float(row.get("Patrimonio_Liquido"))
+                    cotas = _parse_cvm_float(row.get("Cotas_Emitidas"))
+                    vpa = _parse_cvm_float(row.get("Valor_Patrimonial_Cotas"))
+                    if vpa is None and pl is not None and cotas and cotas > 0:
+                        vpa = pl / cotas
+                    cotistas_f = _parse_cvm_float(row.get("Total_Numero_Cotistas") or row.get("Numero_Cotistas"))
+                    dy_m = _parse_cvm_float(
+                        row.get("Percentual_Dividend_Yield_Mes")
+                        or row.get("Percentual_Rentabilidade_Efetiva_Mes")
+                    )
+                    if pl is not None:
+                        entry["patrimonio_liquido"] = pl
+                    if cotas is not None:
+                        entry["cotas_emitidas"] = cotas
+                    if vpa is not None:
+                        entry["vpa"] = vpa
+                    if cotistas_f is not None:
+                        entry["cotistas"] = int(round(cotistas_f))
+                    if dy_m is not None:
+                        # CVM reports ratios either as decimal (0.0085) or percentage (0.85)
+                        entry["dividend_yield_mensal_pct"] = round(dy_m * 100.0 if abs(dy_m) < 0.08 else dy_m, 3)
+
+        # 3. ativo_passivo -> caixa_pct, alavancagem_pct
+        for fname in [n for n in names if "ativo_passivo" in n.lower() and n.lower().endswith(".csv")]:
+            with zf.open(fname, "r") as fobj:
+                reader = csv.DictReader(io.TextIOWrapper(fobj, encoding="latin-1", errors="replace"), delimiter=";")
+                for row in reader:
+                    cnpj = _clean_cnpj(row.get("CNPJ_Fundo") or row.get("CNPJ_FUNDO_CLASSE"))
+                    if cnpj not in cnpj_to_tickers:
+                        continue
+                    ref_dt = (row.get("Data_Referencia") or row.get("DT_REFER") or "").strip()
+                    if not ref_dt:
+                        continue
+                    entry = _get_entry(cnpj, ref_dt)
+                    if entry is None:
+                        continue
+                    disp = _parse_cvm_float(row.get("Disponibilidades") or row.get("Total_Necessidades_Liquidez"))
+                    ativo_tot = _parse_cvm_float(row.get("Total_Investido") or row.get("Ativo_Total"))
+                    passivo = _parse_cvm_float(row.get("Total_Passivo") or row.get("Obrigacoes_Aquisicao_Imoveis"))
+                    if disp is not None:
+                        entry["_disponibilidades"] = disp
+                    if ativo_tot is not None:
+                        entry["_total_ativo"] = ativo_tot
+                    if passivo is not None:
+                        entry["_total_passivo"] = passivo
+
+    out: list[dict] = []
+    for cnpj, entry in latest.items():
+        denom = entry["patrimonio_liquido"] or entry["_total_ativo"]
+        if denom and denom > 0:
+            if entry["_disponibilidades"] is not None:
+                entry["caixa_pct"] = round(max(0.0, min(100.0, (entry["_disponibilidades"] / denom) * 100.0)), 2)
+            if entry["_total_passivo"] is not None:
+                entry["alavancagem_pct"] = round(max(0.0, (entry["_total_passivo"] / denom) * 100.0), 2)
+
+        for ticker in cnpj_to_tickers.get(cnpj, []):
+            out.append(
+                {
+                    "ticker": ticker,
+                    "cnpj": cnpj,
+                    "fund_name": entry["fund_name"] or B3_CVM_FII_MAP.get(ticker, {}).get("name", ticker),
+                    "reference_date": entry["reference_date"],
+                    "patrimonio_liquido": round(entry["patrimonio_liquido"], 2) if entry["patrimonio_liquido"] is not None else None,
+                    "cotas_emitidas": round(entry["cotas_emitidas"], 2) if entry["cotas_emitidas"] is not None else None,
+                    "vpa": round(entry["vpa"], 4) if entry["vpa"] is not None else None,
+                    "caixa_pct": entry["caixa_pct"],
+                    "alavancagem_pct": entry["alavancagem_pct"],
+                    "vacancia_fisica_pct": entry["vacancia_fisica_pct"],
+                    "abl_m2": entry["abl_m2"],
+                    "cotistas": entry["cotistas"],
+                    "dividend_yield_mensal_pct": entry["dividend_yield_mensal_pct"],
+                }
+            )
+    return out
+
+
+def upsert_cvm_statements(db: Session, parsed_rows: list[dict]) -> list[str]:
+    now = datetime.now(timezone.utc)
+    synced_tickers: set[str] = set()
+    for r in parsed_rows:
+        existing = (
+            db.query(CvmStatementCache)
+            .filter(
+                CvmStatementCache.ticker == r["ticker"],
+                CvmStatementCache.fiscal_year == r["fiscal_year"],
+            )
+            .first()
+        )
+        if existing is None:
+            existing = CvmStatementCache(
+                ticker=r["ticker"],
+                cnpj=r["cnpj"],
+                company_name=r["company_name"],
+                fiscal_year=r["fiscal_year"],
+            )
+            db.add(existing)
+        existing.cnpj = r["cnpj"]
+        existing.company_name = r["company_name"]
+        existing.revenue = r["revenue"]
+        existing.ebitda = r["ebitda"]
+        existing.net_income = r["net_income"]
+        existing.total_assets = r["total_assets"]
+        existing.cash_and_equiv = r["cash_and_equiv"]
+        existing.total_debt = r["total_debt"]
+        existing.net_debt = r["net_debt"]
+        existing.equity = r["equity"]
+        existing.operating_cash_flow = r["operating_cash_flow"]
+        existing.capex = r["capex"]
+        existing.free_cash_flow = r["free_cash_flow"]
+        existing.dividends_paid = r["dividends_paid"]
+        existing.source = "cvm_dfp"
+        existing.updated_at = now
+        synced_tickers.add(r["ticker"])
+    db.commit()
+    return sorted(synced_tickers)
+
+
+def upsert_cvm_fiis(db: Session, parsed_rows: list[dict]) -> list[str]:
+    now = datetime.now(timezone.utc)
+    synced: set[str] = set()
+    for r in parsed_rows:
+        existing = db.query(CvmFiiCache).filter(CvmFiiCache.ticker == r["ticker"]).first()
+        if existing is None:
+            existing = CvmFiiCache(
+                ticker=r["ticker"],
+                cnpj=r["cnpj"],
+                fund_name=r["fund_name"],
+                reference_date=r["reference_date"],
+            )
+            db.add(existing)
+        existing.cnpj = r["cnpj"]
+        existing.fund_name = r["fund_name"]
+        existing.reference_date = r["reference_date"]
+        existing.patrimonio_liquido = r["patrimonio_liquido"]
+        existing.cotas_emitidas = r["cotas_emitidas"]
+        existing.vpa = r["vpa"]
+        existing.caixa_pct = r["caixa_pct"]
+        existing.alavancagem_pct = r["alavancagem_pct"]
+        existing.vacancia_fisica_pct = r["vacancia_fisica_pct"]
+        existing.abl_m2 = r["abl_m2"]
+        existing.cotistas = r["cotistas"]
+        existing.dividend_yield_mensal_pct = r["dividend_yield_mensal_pct"]
+        existing.source = "cvm_inf_mensal"
+        existing.updated_at = now
+        synced.add(r["ticker"])
+    db.commit()
+    return sorted(synced)
+
+
+def get_cached_cvm_financials(db: Session, symbol: str) -> list[FinancialYearRow]:
+    ticker = _clean_b3_ticker(symbol)
+    rows = (
+        db.query(CvmStatementCache)
+        .filter(CvmStatementCache.ticker == ticker)
+        .order_by(CvmStatementCache.fiscal_year.asc())
+        .all()
+    )
+    out: list[FinancialYearRow] = []
+    for r in rows[-5:]:
+        rev = float(r.revenue or 0.0)
+        ni = float(r.net_income or 0.0)
+        ebitda = float(r.ebitda) if r.ebitda is not None else None
+        out.append(
+            FinancialYearRow(
+                year=str(r.fiscal_year),
+                revenue=round(rev, 2),
+                ebitda=round(ebitda, 2) if ebitda is not None else None,
+                net_income=round(ni, 2),
+                ebitda_margin_pct=round((ebitda / rev) * 100.0, 1) if (ebitda is not None and rev > 0) else None,
+                net_margin_pct=round((ni / rev) * 100.0, 1) if rev > 0 else None,
+                total_assets=round(r.total_assets, 2) if r.total_assets is not None else None,
+                cash_and_equiv=round(r.cash_and_equiv, 2) if r.cash_and_equiv is not None else None,
+                total_debt=round(r.total_debt, 2) if r.total_debt is not None else None,
+                net_debt=round(r.net_debt, 2) if r.net_debt is not None else None,
+                equity=round(r.equity, 2) if r.equity is not None else None,
+                operating_cash_flow=round(r.operating_cash_flow, 2) if r.operating_cash_flow is not None else None,
+                capex=round(r.capex, 2) if r.capex is not None else None,
+                free_cash_flow=round(r.free_cash_flow, 2) if r.free_cash_flow is not None else None,
+                dividends_paid=round(r.dividends_paid, 2) if r.dividends_paid is not None else None,
+            )
+        )
+    return out
+
+
+def get_cached_cvm_fii(db: Session, ticker: str) -> CvmFiiOfficialOut | None:
+    tk = _clean_b3_ticker(ticker)
+    row = db.query(CvmFiiCache).filter(CvmFiiCache.ticker == tk).first()
+    if row is None:
+        return None
+    return CvmFiiOfficialOut(
+        ticker=row.ticker,
+        cnpj=row.cnpj,
+        fund_name=row.fund_name,
+        reference_date=row.reference_date,
+        patrimonio_liquido=row.patrimonio_liquido,
+        cotas_emitidas=row.cotas_emitidas,
+        vpa=row.vpa,
+        caixa_pct=row.caixa_pct,
+        alavancagem_pct=row.alavancagem_pct,
+        vacancia_fisica_pct=row.vacancia_fisica_pct,
+        abl_m2=row.abl_m2,
+        cotistas=row.cotistas,
+        dividend_yield_mensal_pct=row.dividend_yield_mensal_pct,
+        source=row.source,
+        updated_at=row.updated_at,
+    )
+
+
+def get_cached_cvm_fiis_map(db: Session) -> dict[str, CvmFiiOfficialOut]:
+    rows = db.query(CvmFiiCache).all()
+    return {
+        row.ticker.upper(): CvmFiiOfficialOut(
+            ticker=row.ticker,
+            cnpj=row.cnpj,
+            fund_name=row.fund_name,
+            reference_date=row.reference_date,
+            patrimonio_liquido=row.patrimonio_liquido,
+            cotas_emitidas=row.cotas_emitidas,
+            vpa=row.vpa,
+            caixa_pct=row.caixa_pct,
+            alavancagem_pct=row.alavancagem_pct,
+            vacancia_fisica_pct=row.vacancia_fisica_pct,
+            abl_m2=row.abl_m2,
+            cotistas=row.cotistas,
+            dividend_yield_mensal_pct=row.dividend_yield_mensal_pct,
+            source=row.source,
+            updated_at=row.updated_at,
+        )
+        for row in rows
+    }
+
+
+def get_cvm_sync_status(db: Session) -> CvmSyncStatusOut:
+    stmt_rows = db.query(CvmStatementCache).all()
+    fii_rows = db.query(CvmFiiCache).all()
+    tickers = sorted({r.ticker for r in stmt_rows})
+    fiis = sorted({r.ticker for r in fii_rows})
+    timestamps = [r.updated_at for r in stmt_rows if r.updated_at] + [r.updated_at for r in fii_rows if r.updated_at]
+    latest_ts = max(timestamps) if timestamps else None
+    return CvmSyncStatusOut(
+        dfp_companies_cached=len(tickers),
+        dfp_rows_cached=len(stmt_rows),
+        fii_funds_cached=len(fiis),
+        cached_tickers=tickers,
+        cached_fiis=fiis,
+        last_updated_at=latest_ts,
+    )
+
+
+def sync_cvm_open_data(
+    db: Session,
+    tickers: list[str] | None = None,
+    years: list[int] | None = None,
+    include_dfp: bool = True,
+    include_fiis: bool = True,
+) -> CvmSyncResponse:
+    """Download and cache official CVM Dados Abertos ZIP packages on demand."""
+    today = date.today()
+    target_years = years or [today.year - 2, today.year - 1]
+    warnings: list[str] = []
+
+    if tickers:
+        clean_set = {_clean_b3_ticker(t) for t in tickers}
+    else:
+        portfolio_tickers = {_clean_b3_ticker(a.ticker) for a in db.query(Asset).all()}
+        clean_set = portfolio_tickers | set(B3_CVM_COMPANY_MAP.keys()) | set(B3_CVM_FII_MAP.keys())
+
+    dfp_saved = 0
+    fii_saved = 0
+    synced_tickers: set[str] = set()
+    synced_fiis: set[str] = set()
+
+    with httpx.Client(timeout=25.0, headers=CVM_HEADERS, follow_redirects=True) as client:
+        if include_dfp:
+            cnpj_to_tks: dict[str, list[str]] = {}
+            for tk in clean_set:
+                meta = B3_CVM_COMPANY_MAP.get(tk)
+                if meta:
+                    cnpj_to_tks.setdefault(meta["cnpj"], []).append(tk)
+
+            if cnpj_to_tks:
+                for yr in sorted(set(target_years)):
+                    url = CVM_DFP_URL.format(year=yr)
+                    try:
+                        resp = client.get(url)
+                        if resp.status_code != 200:
+                            warnings.append(f"CVM DFP {yr}: HTTP {resp.status_code}.")
+                            continue
+                        parsed = parse_cvm_dfp_zip_bytes(resp.content, cnpj_to_tks)
+                        if parsed:
+                            tks = upsert_cvm_statements(db, parsed)
+                            dfp_saved += len(parsed)
+                            synced_tickers.update(tks)
+                    except Exception as exc:
+                        warnings.append(f"CVM DFP {yr} indisponível ({type(exc).__name__}).")
+
+        if include_fiis:
+            fii_cnpj_to_tks: dict[str, list[str]] = {}
+            for tk in clean_set:
+                meta = B3_CVM_FII_MAP.get(tk)
+                if meta:
+                    fii_cnpj_to_tks.setdefault(meta["cnpj"], []).append(tk)
+
+            if fii_cnpj_to_tks:
+                fii_years = [today.year, today.year - 1]
+                for yr in fii_years:
+                    url = CVM_FII_URL.format(year=yr)
+                    try:
+                        resp = client.get(url)
+                        if resp.status_code != 200:
+                            continue
+                        parsed = parse_cvm_fii_zip_bytes(resp.content, fii_cnpj_to_tks)
+                        if parsed:
+                            fks = upsert_cvm_fiis(db, parsed)
+                            fii_saved += len(parsed)
+                            synced_fiis.update(fks)
+                            break
+                    except Exception as exc:
+                        warnings.append(f"CVM FII {yr} indisponível ({type(exc).__name__}).")
+
+    return CvmSyncResponse(
+        dfp_rows_saved=dfp_saved,
+        fii_rows_saved=fii_saved,
+        synced_tickers=sorted(synced_tickers),
+        synced_fiis=sorted(synced_fiis),
+        warnings=warnings,
+        status=get_cvm_sync_status(db),
+    )

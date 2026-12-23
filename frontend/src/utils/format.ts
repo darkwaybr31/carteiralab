@@ -1,0 +1,67 @@
+import type { AssetClass } from '../types';
+
+export function formatBRL(value: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(value);
+}
+
+export function formatNative(value: number, currency: string): string {
+  const code = (currency || 'BRL').trim().toUpperCase();
+  if (code === 'BRL') {
+    return formatBRL(value);
+  }
+  const locale = code === 'EUR' ? 'de-DE' : 'en-US';
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: code,
+      maximumFractionDigits: Math.abs(value) < 1 ? 4 : 2,
+    }).format(value);
+  } catch {
+    return `${code} ${value.toFixed(2)}`;
+  }
+}
+
+export function safeExternalHref(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export function formatPct(value: number, signed = false): string {
+  const prefix = signed && value > 0 ? '+' : '';
+  return `${prefix}${value.toFixed(2).replace('.', ',')}%`;
+}
+
+export function formatQty(value: number, assetClass: AssetClass): string {
+  const maxDecimals = assetClass === 'cripto' ? 6 : assetClass === 'internacional' ? 4 : 2;
+  return new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDecimals,
+  }).format(value);
+}
+
+export function formatDateBR(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+export const CLASS_META: Record<AssetClass, { label: string; badge: string; color: string }> = {
+  acoes_br: { label: 'Ações BR (B3)', badge: 'bg-blue-50 text-blue-700 border-blue-200', color: '#2563eb' },
+  fiis: { label: 'FIIs', badge: 'bg-cyan-50 text-cyan-700 border-cyan-200', color: '#0891b2' },
+  renda_fixa: { label: 'Renda Fixa', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', color: '#10b981' },
+  internacional: { label: 'Internacional', badge: 'bg-violet-50 text-violet-700 border-violet-200', color: '#8b5cf6' },
+  cripto: { label: 'Criptomoedas', badge: 'bg-amber-50 text-amber-700 border-amber-200', color: '#f59e0b' },
+};

@@ -1,6 +1,11 @@
 from datetime import date, timedelta
 from functools import lru_cache
+from typing import TYPE_CHECKING
+
 from app.models import Asset, Transaction
+
+if TYPE_CHECKING:
+    from app.services.rate_history import RateHistory
 
 
 def _easter_sunday(year: int) -> date:
@@ -70,6 +75,7 @@ def _accrual_factor(
     rate: float,
     cdi_annual: float,
     ipca_annual: float,
+    rates: "RateHistory | None" = None,
 ) -> float:
     bdays = count_business_days(start_date, end_date)
     if bdays <= 0:
@@ -78,10 +84,14 @@ def _accrual_factor(
     if indexer == "PRE":
         return (1.0 + rate / 100.0) ** years
     if indexer == "CDI":
+        if rates is not None:
+            return rates.cdi_factor(start_date, end_date, rate)
         cdi_daily = (1.0 + cdi_annual / 100.0) ** (1.0 / 252.0) - 1.0
         eff_daily = cdi_daily * (rate / 100.0)
         return (1.0 + eff_daily) ** bdays
     if indexer == "IPCA":
+        if rates is not None:
+            return rates.ipca_factor(start_date, end_date) * (1.0 + rate / 100.0) ** years
         return ((1.0 + ipca_annual / 100.0) ** years) * ((1.0 + rate / 100.0) ** years)
     return 1.0
 
@@ -101,6 +111,7 @@ def calculate_fixed_income_position(
     cdi_annual: float,
     ipca_annual: float,
     as_of: date | None = None,
+    rates: "RateHistory | None" = None,
 ) -> tuple[float, float, float]:
     """
     Calculate (quantity, cost_basis_brl, current_value_brl) for a fixed income asset on the curve.
@@ -109,6 +120,7 @@ def calculate_fixed_income_position(
     - PRE: fixed annual rate (e.g. 12.5 -> 12.5% a.a.)
     - CDI: percentage of CDI (e.g. 105.0 -> 105% of CDI)
     - IPCA: IPCA + real annual spread (e.g. 6.5 -> IPCA + 6.5% a.a.)
+    ``rates`` accrues with the official daily CDI and monthly IPCA; without it, today's annual rates apply to all days.
     Respects ANBIMA 252 business days, rf_rate=0.0, maturity cap, and FIFO redemption on accrued value.
     """
     ref_date = as_of or date.today()
@@ -137,7 +149,7 @@ def calculate_fixed_income_position(
                 if lot[1] <= 1e-9:
                     continue
                 lot_principal = lot[1] * lot[2]
-                lot_factor = _accrual_factor(lot[0], sell_date, indexer, rate, cdi_annual, ipca_annual)
+                lot_factor = _accrual_factor(lot[0], sell_date, indexer, rate, cdi_annual, ipca_annual, rates)
                 lot_accrued = lot_principal * lot_factor
                 if lot_accrued <= 1e-9:
                     continue
@@ -157,7 +169,7 @@ def calculate_fixed_income_position(
         if qty <= 1e-9:
             continue
         principal = qty * unit_cost
-        factor = _accrual_factor(lot_date, eff_ref_date, indexer, rate, cdi_annual, ipca_annual)
+        factor = _accrual_factor(lot_date, eff_ref_date, indexer, rate, cdi_annual, ipca_annual, rates)
         total_qty += qty
         total_cost += principal
         total_current += principal * factor

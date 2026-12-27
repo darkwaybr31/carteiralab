@@ -226,8 +226,8 @@ def build_fundamental_pro_diagnostics(
     # 3. Piotroski F-Score (0-9)
     roa_curr = (curr.net_income / curr.total_assets) if (curr.total_assets and curr.total_assets > 0) else None
     roa_prev = (prev.net_income / prev.total_assets) if (prev and prev.total_assets and prev.total_assets > 0) else None
-    lev_curr = ((curr.total_debt or 0.0) / curr.total_assets) if (curr.total_assets and curr.total_assets > 0) else None
-    lev_prev = ((prev.total_debt or 0.0) / prev.total_assets) if (prev and prev.total_assets and prev.total_assets > 0) else None
+    lev_curr = (curr.total_debt / curr.total_assets) if (curr.total_debt is not None and curr.total_assets and curr.total_assets > 0) else None
+    lev_prev = (prev.total_debt / prev.total_assets) if (prev and prev.total_debt is not None and prev.total_assets and prev.total_assets > 0) else None
     cash_cov_curr = (curr.cash_and_equiv / max(curr.total_debt or 0.0, 0.05)) if curr.cash_and_equiv is not None else None
     cash_cov_prev = (prev.cash_and_equiv / max(prev.total_debt or 0.0, 0.05)) if (prev and prev.cash_and_equiv is not None) else None
     m_curr = curr.ebitda_margin_pct if curr.ebitda_margin_pct is not None else curr.net_margin_pct

@@ -10,6 +10,7 @@ from app.schemas import (
 from app.services.fiscal import INCOME_TYPES, income_net_brl
 from app.services.fixed_income import calculate_fixed_income_position
 from app.services.market_data import get_indicators_dict
+from app.services.rate_history import load_rate_history
 
 
 def ensure_default_targets(db: Session) -> dict[str, AllocationTarget]:
@@ -52,6 +53,7 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
         if asset.asset_class in class_score_sums:
             class_score_sums[asset.asset_class] += max(0.0, float(asset.target_score or 0.0))
 
+    rates = load_rate_history(db, cdi_annual, ipca_annual)
     raw_positions: list[dict] = []
     total_value_brl = 0.0
     total_cost_brl = 0.0
@@ -72,6 +74,7 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
                 transactions=asset.transactions,
                 cdi_annual=cdi_annual,
                 ipca_annual=ipca_annual,
+                rates=rates,
             )
             avg_price_native = (cost_brl / qty) if qty > 1e-9 else 1.0
             current_price_native = (current_val_brl / qty) if qty > 1e-9 else 1.0

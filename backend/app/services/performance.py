@@ -13,10 +13,12 @@ from app.schemas import (
     PerformancePoint,
     PerformanceResponse,
 )
+from app.services.balance import apply_to_quantity, replay_key
 from app.services.fiscal import INCOME_TYPES, income_net_brl
 from app.services.fixed_income import calculate_fixed_income_position
 from app.services.market_data import get_indicators_dict, infer_yahoo_symbol
 from app.services.portfolio import build_portfolio_summary
+from app.services.rate_history import CDI_SYMBOL, load_rate_history
 
 
 def compute_xirr(cashflows: list[tuple[date, float]]) -> float | None:
@@ -51,8 +53,8 @@ def compute_xirr(cashflows: list[tuple[date, float]]) -> float | None:
             total += cf / (base ** t)
         return total
 
-    # Find sign-change bracket across realistic annualized return range [-95%, +1000%]
-    grid = [-0.95, -0.75, -0.5, -0.25, -0.1, 0.0, 0.05, 0.15, 0.35, 0.75, 1.5, 3.0, 6.0, 10.0]
+    # Find sign-change bracket across realistic annualized return range [-99.99%, +1000%]
+    grid = [-0.9999, -0.99, -0.95, -0.75, -0.5, -0.25, -0.1, 0.0, 0.05, 0.15, 0.35, 0.75, 1.5, 3.0, 6.0, 10.0]
     lo: float | None = None
     hi: float | None = None
     prev_r = grid[0]
@@ -220,21 +222,84 @@ def _deterministic_wave(key: str, step: int, amplitude: float) -> float:
     )
 
 
+def _effective_date(day: date, last: date) -> date:
+    """Weekend transactions take effect on the next weekday of the timeline."""
+    if day.weekday() >= 5:
+        day += timedelta(days=7 - day.weekday())
+    return min(day, last)
+
+
+def _share_adjustments(asset: Asset, last: date) -> list[tuple[date, float]]:
+    """(effective date, factor) of each split and bonus: how many shares one old share became."""
+    adjustments: list[tuple[date, float]] = []
+    quantity = 0.0
+    for tx in sorted(asset.transactions, key=lambda t: (*replay_key(t), t.id or 0)):
+        after = apply_to_quantity(quantity, tx.tx_type, tx.quantity)
+        if tx.tx_type in ("split", "bonus") and quantity > 1e-9 and after > 1e-9:
+            adjustments.append((_effective_date(tx.trade_date, last), after / quantity))
+        quantity = after
+    return adjustments
+
+
+def _factor_between(adjustments: list[tuple[date, float]], after: date, until: date) -> float:
+    return math.prod(f for day, f in adjustments if after < day <= until)
+
+
+def _build_price_series(
+    asset: Asset,
+    timeline: list[date],
+    history: tuple[list[date], list[float]],
+) -> dict[date, float]:
+    """Price per share as held on each day.
+
+    Market history is adjusted for every split up to its last point, while quantities are not. Undoing the
+    adjustment before each split keeps quantity x price continuous. Days before the first quote, or assets without
+    history, use an estimated curve through the transaction prices.
+    """
+    dates, values = history
+    adjustments = _share_adjustments(asset, timeline[-1])
+    adjusted_until = dates[-1] if dates else timeline[-1]
+    estimated: dict[date, float] = {}
+    if not dates or timeline[0] < dates[0]:
+        end = (dates[0], values[0]) if dates else None
+        estimated = _build_synthetic_asset_series(asset, timeline, end, adjusted_until)
+
+    prices: dict[date, float] = {}
+    for d in timeline:
+        if dates and d >= dates[0]:
+            price = _lookup_forward_fill(dates, values, d) or float(asset.last_price or 0.0)
+        else:
+            price = estimated[d]
+        price *= _factor_between(adjustments, d, adjusted_until)
+        prices[d] = price / _factor_between(adjustments, adjusted_until, d)
+    return prices
+
+
 def _build_synthetic_asset_series(
     asset: Asset,
     timeline: list[date],
+    end: tuple[date, float] | None = None,
+    adjusted_until: date | None = None,
 ) -> dict[date, float]:
     """
     Build a smooth deterministic price curve anchored to actual buy/sell prices
     and the asset's current last_price so charts work seamlessly before live sync.
+    Prices are adjusted for the splits up to ``adjusted_until`` (default: today), like market history. ``end`` joins the curve to the first real quote.
     """
+    adjustments = _share_adjustments(asset, timeline[-1])
+    adjusted_until = adjusted_until or timeline[-1]
     anchors: list[tuple[date, float]] = []
     for tx in sorted(asset.transactions, key=lambda t: (t.trade_date, t.id)):
         if tx.tx_type in ("buy", "sell") and tx.unit_price > 0:
-            anchors.append((tx.trade_date, float(tx.unit_price)))
+            day = _effective_date(tx.trade_date, timeline[-1])
+            if end is None or day < end[0]:
+                factor = _factor_between(adjustments, day, adjusted_until)
+                if tx.tx_type == "buy" and any(d == day for d, _ in adjustments):
+                    factor *= _factor_between(adjustments, day - timedelta(days=1), day)  # replays buy, then split
+                anchors.append((day, float(tx.unit_price) / factor))
 
-    end_date = timeline[-1]
-    end_price = float(asset.last_price) if asset.last_price and asset.last_price > 0 else (anchors[-1][1] if anchors else 10.0)
+    end_date = end[0] if end else timeline[-1]
+    end_price = end[1] if end else float(asset.last_price) if asset.last_price and asset.last_price > 0 else (anchors[-1][1] if anchors else 10.0)
     if not anchors:
         anchors.append((timeline[0], end_price))
     if anchors[-1][0] < end_date:
@@ -338,8 +403,8 @@ def _compute_daily_performance_core(
     usd_dates, usd_vals = _load_symbol_history(db, "USDBRL=X")
     ibov_dates, ibov_vals = _load_symbol_history(db, "^BVSP")
     sp_dates, sp_vals = _load_symbol_history(db, "^GSPC")
-    cdi_dates, cdi_vals = _load_symbol_history(db, "BCB:CDI")
-    ipca_dates, ipca_vals = _load_symbol_history(db, "BCB:IPCA")
+    cdi_dates, _ = _load_symbol_history(db, CDI_SYMBOL)
+    rates = load_rate_history(db, cdi_annual, ipca_annual)
 
     # Map USD/BRL by date
     usd_by_date: dict[date, float] = {}
@@ -361,7 +426,8 @@ def _compute_daily_performance_core(
 
     # Prepare price series per non-RF asset
     asset_price_series: dict[int, dict[date, float]] = {}
-    live_count = 0
+    live_count = 0  # assets with quotes since their first transaction
+    has_history = False
     market_assets_count = 0
 
     for asset in assets:
@@ -369,19 +435,18 @@ def _compute_daily_performance_core(
             continue
         market_assets_count += 1
         sym = asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class)
-        h_dates, h_vals = _load_symbol_history(db, sym) if sym else ([], [])
-        if len(h_dates) >= 20:
+        history = _load_symbol_history(db, sym) if sym else ([], [])
+        if len(history[0]) < 20:
+            history = ([], [])
+        has_history = has_history or bool(history[0])
+        first_trade = min((t.trade_date for t in asset.transactions), default=None)
+        if history[0] and (first_trade is None or history[0][0] <= first_trade + timedelta(days=5)):
             live_count += 1
-            asset_price_series[asset.id] = {
-                d: (_lookup_forward_fill(h_dates, h_vals, d) or float(asset.last_price or 0.0))
-                for d in timeline
-            }
-        else:
-            asset_price_series[asset.id] = _build_synthetic_asset_series(asset, timeline)
+        asset_price_series[asset.id] = _build_price_series(asset, timeline, history)
 
     if market_assets_count > 0 and live_count == market_assets_count and bool(ibov_dates) and bool(cdi_dates):
         data_mode = "live"
-    elif live_count > 0 or bool(ibov_dates) or bool(cdi_dates):
+    elif has_history or bool(ibov_dates) or bool(cdi_dates):
         data_mode = "mixed"
     else:
         data_mode = "estimated"
@@ -391,20 +456,9 @@ def _compute_daily_performance_core(
     asset_map = {a.id: a for a in assets}
     for tx in sorted(
         all_txs,
-        key=lambda t: (
-            t.trade_date,
-            0 if t.tx_type == "buy" else 1 if t.tx_type in ("split", "bonus") else 2,
-            t.id,
-        ),
+        key=lambda t: (*replay_key(t), t.id),
     ):
-        eff_date = tx.trade_date
-        if eff_date.weekday() == 5:
-            eff_date += timedelta(days=2)
-        elif eff_date.weekday() == 6:
-            eff_date += timedelta(days=1)
-        if eff_date > timeline[-1]:
-            eff_date = timeline[-1]
-        tx_by_date.setdefault(eff_date, []).append((asset_map[tx.asset_id], tx))
+        tx_by_date.setdefault(_effective_date(tx.trade_date, timeline[-1]), []).append((asset_map[tx.asset_id], tx))
 
     # Replay portfolio daily & compute TWR share price ("cota")
     qty_by_asset: dict[int, float] = {a.id: 0.0 for a in assets}
@@ -420,11 +474,6 @@ def _compute_daily_performance_core(
     ibov_idx = 100.0
     sp500_brl_idx = 100.0
 
-    cdi_daily_fallback = (1.0 + cdi_annual / 100.0) ** (1.0 / 252.0) - 1.0
-    ipca_daily_fallback = (1.0 + ipca_annual / 100.0) ** (1.0 / 252.0) - 1.0
-    cdi_rate_by_date = {d: v / 100.0 for d, v in zip(cdi_dates, cdi_vals)}
-    ipca_monthly_by_ym = {(d.year, d.month): v / 100.0 for d, v in zip(ipca_dates, ipca_vals)}
-
     ibov_base = _lookup_forward_fill(ibov_dates, ibov_vals, timeline[0]) if ibov_dates else None
     sp_base = _lookup_forward_fill(sp_dates, sp_vals, timeline[0]) if sp_dates else None
     sp_brl_base = (sp_base * usd_by_date[timeline[0]]) if sp_base else None
@@ -434,12 +483,14 @@ def _compute_daily_performance_core(
     for step, d in enumerate(timeline):
         # 1. Process cash flows on day d
         net_flow_brl = 0.0
+        bought_brl = 0.0
         dividends_today_brl = 0.0
 
         for asset, tx in tx_by_date.get(d, []):
             if tx.tx_type == "buy":
                 tx_cost_brl = (tx.quantity * tx.unit_price + tx.fees) * tx.fx_rate
                 net_flow_brl += tx_cost_brl
+                bought_brl += tx_cost_brl
                 if asset.asset_class == "renda_fixa":
                     rf_txs_so_far[asset.id].append(tx)
                 else:
@@ -458,6 +509,7 @@ def _compute_daily_performance_core(
                         cdi_annual=cdi_annual,
                         ipca_annual=ipca_annual,
                         as_of=d,
+                        rates=rates,
                     )
                     raw_proceeds = (tx.quantity * tx.unit_price - tx.fees) * tx.fx_rate
                     proceeds_brl = min(max(0.0, raw_proceeds), rf_avail)
@@ -490,6 +542,7 @@ def _compute_daily_performance_core(
                     cdi_annual=cdi_annual,
                     ipca_annual=ipca_annual,
                     as_of=d,
+                    rates=rates,
                 )
                 total_value_brl += cur_rf
                 total_invested_brl += cost_rf
@@ -501,28 +554,17 @@ def _compute_daily_performance_core(
                 total_value_brl += q * px * (fx_d if asset.currency == "USD" else 1.0)
                 total_invested_brl += cost_brl_by_asset[asset.id]
 
-        # 3. Update TWR cota (total return including dividends received that day)
+        # 3. Update TWR cota (total return including dividends received that day).
+        # New money is invested from the start of the day; withdrawals leave at the end, after earning the day's return.
+        capital = max(prev_total_value + max(net_flow_brl, 0.0), bought_brl)
+        if capital > 1e-6:
+            gain = total_value_brl + dividends_today_brl - prev_total_value - net_flow_brl
+            cota *= max(0.0001, 1.0 + gain / capital)
+
+        # Update benchmarks
         if step > 0:
-            # Skip TWR jump when portfolio had 0 balance before and 0 balance after (inactive gap)
-            if prev_total_value > 1e-6 or total_value_brl > 1e-6 or dividends_today_brl > 1e-6:
-                if net_flow_brl >= 0:
-                    denom = prev_total_value + net_flow_brl
-                else:
-                    # Outflows: Modified Dietz weight 0.5 avoids artificial distortion on large partial withdrawals
-                    denom = max(prev_total_value + 0.5 * net_flow_brl, prev_total_value * 0.5, 1e-6)
-                if denom > 1e-6:
-                    daily_ret = (total_value_brl + dividends_today_brl - prev_total_value - net_flow_brl) / denom
-                    # Guard against extreme single-day distortion on near-zero bases
-                    daily_ret = max(-0.35, min(0.35, daily_ret))
-                    cota *= 1.0 + daily_ret
-
-            # Update benchmarks
-            cdi_r = cdi_rate_by_date.get(d, cdi_daily_fallback)
-            cdi_idx *= 1.0 + cdi_r
-
-            ipca_m = ipca_monthly_by_ym.get((d.year, d.month))
-            ipca_r = ((1.0 + ipca_m) ** (1.0 / 21.0) - 1.0) if ipca_m is not None else ipca_daily_fallback
-            ipca_idx *= 1.0 + ipca_r
+            cdi_idx = 100.0 * rates.cdi_factor(timeline[0], d)
+            ipca_idx = 100.0 * rates.ipca_factor(timeline[0], d)
 
             if ibov_base and ibov_base > 0:
                 ibov_now = _lookup_forward_fill(ibov_dates, ibov_vals, d) or ibov_base
@@ -559,6 +601,9 @@ def _compute_daily_performance_core(
     sliced = [r for r in daily_records if r["date"] >= period_start]
     if not sliced:
         sliced = daily_records
+    # The first day already earns a return on its purchases; later windows start from the previous close
+    sliced[0]["is_first"] = sliced[0] is daily_records[0]
+    sliced[0]["cota_base"] = 100.0 if sliced[0]["is_first"] else sliced[0]["cota"]
     return sliced, data_mode
 
 
@@ -583,7 +628,7 @@ def build_portfolio_performance(db: Session, period: str = "all") -> Performance
         )
         return PerformanceResponse(metrics=empty_metrics, series=[], monthly_returns=[])
 
-    base = sliced[0]
+    base = {**sliced[0], "cota": sliced[0]["cota_base"]}
     series: list[PerformancePoint] = []
 
     # Downsample slightly only if series > 260 points so frontend charting stays silky-smooth
@@ -618,10 +663,10 @@ def build_portfolio_performance(db: Session, period: str = "all") -> Performance
         by_month.setdefault(ym, []).append(rec)
 
     monthly_returns: list[MonthlyReturnItem] = []
-    prev_month_end: dict | None = None
+    prev_month_end = base
     for ym in sorted(by_month.keys()):
         recs = by_month[ym]
-        start_ref = prev_month_end if prev_month_end is not None else recs[0]
+        start_ref = prev_month_end
         end_ref = recs[-1]
         m_port = ((end_ref["cota"] / start_ref["cota"]) - 1.0) * 100.0 if start_ref["cota"] > 0 else 0.0
         m_cdi = ((end_ref["cdi"] / start_ref["cdi"]) - 1.0) * 100.0 if start_ref["cdi"] > 0 else 0.0
@@ -658,15 +703,14 @@ def build_portfolio_performance(db: Session, period: str = "all") -> Performance
         twr_annual_pct = round((((1.0 + port_ret / 100.0) ** (365.25 / span_days)) - 1.0) * 100.0, 2)
 
     xirr_cfs: list[tuple[date, float]] = []
-    start_val = float(sliced[0]["value"])
-    start_flow = float(sliced[0].get("net_flow", 0.0))
-    # For sub-period windows, treat opening equity (before day-0 flows) as initial investor outlay
-    opening_equity = max(0.0, start_val - start_flow)
-    if opening_equity > 1e-4:
-        xirr_cfs.append((start_d, -opening_equity))
-    for rec in sliced:
-        nf = float(rec.get("net_flow", 0.0))
-        dv = float(rec.get("dividends", 0.0))
+    # A window that starts after the first transaction opens with the equity at the close of its first day
+    flows = sliced
+    if not sliced[0]["is_first"]:
+        xirr_cfs.append((start_d, -float(sliced[0]["value"])))
+        flows = sliced[1:]
+    for rec in flows:
+        nf = float(rec["net_flow"])
+        dv = float(rec["dividends"])
         if abs(nf) > 1e-4:
             xirr_cfs.append((rec["date"], -nf))
         if dv > 1e-4:

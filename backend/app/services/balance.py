@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models import Asset, Transaction
 from app.services.fixed_income import calculate_fixed_income_position
 from app.services.market_data import get_indicators_dict
+from app.services.rate_history import load_rate_history
 
 SAME_DAY_ORDER = {"buy": 0, "split": 1, "bonus": 1}  # anything else (sell, dividend) comes last
 
@@ -54,6 +55,7 @@ def validate_balance_sequence(db: Session, asset: Asset, transactions: Iterable[
 
 def _validate_fixed_income(db: Session, asset: Asset, ordered: list[Transaction]) -> None:
     indicators, _, _ = get_indicators_dict(db)
+    rates = load_rate_history(db, indicators["CDI_ANNUAL"], indicators["IPCA_ANNUAL"])
     so_far: list[Transaction] = []
     for tx in ordered:
         if tx.tx_type == "sell":
@@ -63,6 +65,7 @@ def _validate_fixed_income(db: Session, asset: Asset, ordered: list[Transaction]
                 cdi_annual=indicators["CDI_ANNUAL"],
                 ipca_annual=indicators["IPCA_ANNUAL"],
                 as_of=tx.trade_date,
+                rates=rates,
             )
             redeemed = tx.quantity * tx.unit_price * tx.fx_rate
             if redeemed > available + 0.05:

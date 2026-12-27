@@ -44,6 +44,7 @@ from app.services.fiscal import (
 from app.services.fixed_income import calculate_fixed_income_position
 from app.services.market_data import get_indicators_dict
 from app.services.portfolio import build_portfolio_summary
+from app.services.rate_history import load_rate_history
 
 ACOES_EXEMPTION_LIMIT = 20_000.0
 CRIPTO_BR_EXEMPTION_LIMIT = 35_000.0
@@ -431,6 +432,7 @@ def build_tax_report(
     assets = db.query(Asset).options(selectinload(Asset.transactions)).order_by(Asset.id).all()
     kinds = {a.id: fiscal_kind(a) for a in assets}
     indicators, _, _ = get_indicators_dict(db)
+    rates = load_rate_history(db, indicators["CDI_ANNUAL"], indicators["IPCA_ANNUAL"])
     summary = build_portfolio_summary(db)
     holdings = {h.asset_id: h for h in summary.holdings}
 
@@ -453,6 +455,7 @@ def build_tax_report(
                     cdi_annual=indicators["CDI_ANNUAL"],
                     ipca_annual=indicators["IPCA_ANNUAL"],
                     as_of=day,
+                    rates=rates,
                 )[:2]
                 for day in (previous_date, position_date)
             }

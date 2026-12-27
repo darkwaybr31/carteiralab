@@ -10,6 +10,7 @@ from app.schemas import (
     AllocationTargetItem,
     AllocationTargetsUpdate,
     DividendsSummaryResponse,
+    HomeOut,
     MarketIndicatorsOut,
     MissingCorporateEventOut,
     PerformanceResponse,
@@ -26,6 +27,7 @@ from app.schemas import (
 from app.services.backup import BackupError, create_session_backup
 from app.services.corporate_events import dismiss_event, list_missing_events
 from app.services.dividends import build_dividends_summary
+from app.services.home import build_home
 from app.services.market_data import get_indicators_dict, list_stale_indicators, refresh_market_data
 from app.services.performance import build_portfolio_performance
 from app.services.portfolio import build_portfolio_summary, ensure_default_targets
@@ -42,6 +44,11 @@ router = APIRouter(prefix="/api/portfolio", tags=["Portfolio"])
 @router.get("/summary", response_model=PortfolioSummaryOut)
 def get_portfolio_summary(db: Session = Depends(get_db)):
     return build_portfolio_summary(db)
+
+
+@router.get("/home", response_model=HomeOut)
+def get_home(db: Session = Depends(get_db)):
+    return build_home(db)
 
 
 @router.get("/targets", response_model=list[AllocationTargetItem])

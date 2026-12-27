@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { pageHref, parseHash, type Route } from '../utils/navigation';
 
-const HOME = pageHref('overview');
+const HOME = pageHref('home');
 
 function current(): Route {
   const route = parseHash(window.location.hash);

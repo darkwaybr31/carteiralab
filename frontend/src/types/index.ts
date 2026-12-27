@@ -1592,6 +1592,31 @@ export interface AlertRuleCreate {
   label: string;
 }
 
+export interface HomeTask {
+  kind: 'darf' | 'evento' | 'alerta' | 'revisao' | 'vencimento' | 'cotacao' | 'custo';
+  severity: 'urgente' | 'atencao' | 'info';
+  title: string;
+  detail: string;
+  date: string | null;
+  amount_brl: number | null;
+  ticker: string | null;
+}
+
+export interface HomeEvent {
+  kind: 'darf' | 'provento' | 'vencimento' | 'revisao';
+  date: string;
+  title: string;
+  amount_brl: number | null;
+  estimated: boolean;
+  ticker: string | null;
+}
+
+export interface HomeData {
+  tasks: HomeTask[];
+  events: HomeEvent[];
+  calendar_days: number;
+}
+
 export interface AlertRuleEvaluated {
   id: number;
   ticker: string | null;

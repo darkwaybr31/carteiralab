@@ -17,6 +17,7 @@ import type {
   DecisionLog,
   DecisionLogCreate,
   DividendsSummaryResponse,
+  HomeData,
   EarningsAnalysis,
   FinancialStatements,
   MacroTapeResponse,
@@ -157,6 +158,8 @@ export const api = {
 
   getPerformance: (period: PerformancePeriod) =>
     request<PerformanceResponse>(`/portfolio/performance?period=${period}`),
+
+  getHome: () => request<HomeData>('/portfolio/home'),
 
   getDividends: () => request<DividendsSummaryResponse>('/portfolio/dividends'),
 

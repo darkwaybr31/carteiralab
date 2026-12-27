@@ -10,6 +10,7 @@ import {
   Compass,
   Filter,
   FlaskConical,
+  House,
   Landmark,
   Newspaper,
   Scale,
@@ -23,6 +24,7 @@ import { useEffect, useRef } from 'react';
 import { NAV_AREAS, pageHref, terminalHref, type AreaKey, type NavArea, type PageKey } from '../utils/navigation';
 
 export const PAGE_ICONS: Record<PageKey, typeof Wallet> = {
+  home: House,
   overview: BarChart3,
   transactions: ArrowLeftRight,
   rebalance: Calculator,
@@ -93,7 +95,7 @@ export function Sidebar({ activePage, badges }: NavProps) {
   const areas = NAV_AREAS.filter((a) => a.key !== 'configuracoes');
   return (
     <aside className="sticky top-0 hidden h-screen w-52 shrink-0 flex-col border-r border-slate-200/80 bg-white lg:flex">
-      <a href={pageHref('overview')} className="flex h-14 shrink-0 items-center gap-2.5 px-4">
+      <a href={pageHref('home')} className="flex h-14 shrink-0 items-center gap-2.5 px-4">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white">
           <TrendingUp className="h-4 w-4" />
         </span>

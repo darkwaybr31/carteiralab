@@ -1,10 +1,12 @@
-import { Database, FlaskConical, Moon, RotateCcw, Sun, Terminal } from 'lucide-react';
+import { Database, Eye, EyeOff, FlaskConical, Moon, RotateCcw, Sun, Terminal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { pageHref, terminalHref } from '../utils/navigation';
 
 interface SettingsPanelProps {
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  valuesHidden: boolean;
+  onToggleValues: () => void;
   onOpenBackup: () => void;
   onResetSeed: () => void;
 }
@@ -24,7 +26,14 @@ function Row({ title, text, children }: { title: string; text: string; children:
   );
 }
 
-export function SettingsPanel({ darkMode, onToggleDarkMode, onOpenBackup, onResetSeed }: SettingsPanelProps) {
+export function SettingsPanel({
+  darkMode,
+  onToggleDarkMode,
+  valuesHidden,
+  onToggleValues,
+  onOpenBackup,
+  onResetSeed,
+}: SettingsPanelProps) {
   return (
     <div className="space-y-5">
       <section className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-xs">
@@ -32,6 +41,15 @@ export function SettingsPanel({ darkMode, onToggleDarkMode, onOpenBackup, onRese
           <button type="button" onClick={onToggleDarkMode} className={BUTTON}>
             {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             Usar modo {darkMode ? 'claro' : 'escuro'}
+          </button>
+        </Row>
+        <Row
+          title="Privacidade"
+          text="Oculta valores e quantidades da sua carteira nas telas. Preços de mercado, percentuais e campos de formulário continuam visíveis."
+        >
+          <button type="button" onClick={onToggleValues} aria-pressed={valuesHidden} className={BUTTON}>
+            {valuesHidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+            {valuesHidden ? 'Mostrar valores' : 'Ocultar valores'}
           </button>
         </Row>
         <Row title="Backup" text="Baixe, salve ou restaure todos os dados. Guarde uma cópia fora deste computador.">

@@ -23,6 +23,7 @@ import type { RiskAnalysisResponse, RiskPeriod } from '../types';
 import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
 import { QuantLabSection } from './QuantLabSection';
 import { TickerLink } from './TickerLink';
+import { maskText } from '../utils/privacy';
 
 interface RiskPanelProps {
   portfolioVersion: number;
@@ -236,7 +237,7 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
                 <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconColor}`} />
                 <div>
                   <div className="text-xs font-semibold">{alert.title}</div>
-                  <p className="mt-0.5 text-[11px] opacity-80">{alert.detail}</p>
+                  <p className="mt-0.5 text-[11px] opacity-80">{maskText(alert.detail)}</p>
                 </div>
               </div>
             );

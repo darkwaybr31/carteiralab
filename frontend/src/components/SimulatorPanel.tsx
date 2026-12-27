@@ -13,7 +13,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { PortfolioSummary, SimulationResponse } from '../types';
-import { formatBRL, formatDecimal, formatPct } from '../utils/format';
+import { formatAxisBRL, formatBRL, formatDecimal, formatPct } from '../utils/format';
 
 interface SimulatorPanelProps {
   summary: PortfolioSummary;
@@ -401,11 +401,7 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
                     tickLine={false}
                   />
                   <YAxis
-                    tickFormatter={(v) =>
-                      v >= 1_000_000
-                        ? `R$ ${formatDecimal(Number(v) / 1_000_000, 1)}M`
-                        : `R$ ${formatDecimal(Number(v) / 1000, 0)}k`
-                    }
+                    tickFormatter={(v) => formatAxisBRL(Number(v))}
                     tick={{ fontSize: 11, fill: '#64748b' }}
                     axisLine={false}
                     tickLine={false}

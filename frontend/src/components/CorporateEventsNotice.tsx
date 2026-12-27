@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import type { MissingCorporateEvent } from '../types';
 import { formatDateBR } from '../utils/format';
 import { TickerLink } from './TickerLink';
+import { maskAmount } from '../utils/privacy';
 
 interface CorporateEventsNoticeProps {
   portfolioVersion: number;
@@ -14,14 +15,15 @@ interface CorporateEventsNoticeProps {
 }
 
 const formatNumber = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 6 });
+const shares = (value: number) => maskAmount(formatNumber(value));
 
 function describe(event: MissingCorporateEvent): string {
   if (event.suggested_type === 'bonus') {
-    return `bonificação de ${formatNumber((event.factor - 1) * 100)}%: ${formatNumber(event.suggested_quantity)} novas ações sobre ${formatNumber(event.quantity_before)}`;
+    return `bonificação de ${formatNumber((event.factor - 1) * 100)}%: ${shares(event.suggested_quantity)} novas ações sobre ${shares(event.quantity_before)}`;
   }
-  const after = formatNumber(event.quantity_before * event.factor);
+  const after = shares(event.quantity_before * event.factor);
   const label = event.factor > 1 ? 'desdobramento' : 'grupamento';
-  return `${label}: ${formatNumber(event.quantity_before)} → ${after} ações`;
+  return `${label}: ${shares(event.quantity_before)} → ${after} ações`;
 }
 
 export function CorporateEventsNotice({ portfolioVersion, ticker, onRegister, onNotify }: CorporateEventsNoticeProps) {

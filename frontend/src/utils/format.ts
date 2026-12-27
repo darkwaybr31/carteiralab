@@ -1,10 +1,23 @@
 import type { AssetClass } from '../types';
+import { maskAmount, maskBRL } from './privacy.ts';
 
-export function formatBRL(value: number): string {
-  return new Intl.NumberFormat('pt-BR', {
+const brl = (value: number) =>
+  new Intl.NumberFormat('pt-BR', {
     style: 'currency',
     currency: 'BRL',
   }).format(value);
+
+/** Amount that belongs to the user: hidden in privacy mode. Market prices go through formatNative. */
+export function formatBRL(value: number): string {
+  return maskBRL(brl(value));
+}
+
+/** Chart axis: 850, 12k, 1,5M. */
+export function formatAxisBRL(value: number): string {
+  const size = Math.abs(value);
+  const [scaled, unit] = size >= 1_000_000 ? [value / 1_000_000, 'M'] : size >= 1000 ? [value / 1000, 'k'] : [value, ''];
+  const text = scaled.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  return maskAmount(`R$ ${text}${unit}`);
 }
 
 /** 1234.5 -> '1.234,50' */
@@ -15,7 +28,7 @@ export function formatDecimal(value: number, decimals = 2): string {
 export function formatNative(value: number, currency: string): string {
   const code = (currency || 'BRL').trim().toUpperCase();
   if (code === 'BRL') {
-    return formatBRL(value);
+    return brl(value);
   }
   const locale = code === 'EUR' ? 'de-DE' : 'en-US';
   try {
@@ -51,10 +64,9 @@ export function formatPct(value: number, signed = false): string {
 
 export function formatQty(value: number, assetClass: AssetClass): string {
   const maxDecimals = assetClass === 'cripto' ? 6 : assetClass === 'internacional' ? 4 : 2;
-  return new Intl.NumberFormat('pt-BR', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: maxDecimals,
-  }).format(value);
+  return maskAmount(
+    new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: maxDecimals }).format(value)
+  );
 }
 
 export function formatDateBR(isoDate: string): string {

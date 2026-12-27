@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from datetime import date as DateType  # for fields called "date"
 from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
@@ -1709,6 +1710,31 @@ class AlertRuleEvaluatedOut(BaseModel):
     current_value_label: str
     message: str
     created_at: datetime | None = None
+
+
+class HomeTaskOut(BaseModel):
+    kind: Literal["darf", "evento", "alerta", "revisao", "vencimento", "cotacao", "custo"]
+    severity: Literal["urgente", "atencao", "info"]
+    title: str
+    detail: str
+    date: DateType | None = None
+    amount_brl: float | None = None
+    ticker: str | None = None
+
+
+class HomeEventOut(BaseModel):
+    kind: Literal["darf", "provento", "vencimento", "revisao"]
+    date: DateType
+    title: str
+    amount_brl: float | None = None
+    estimated: bool = False
+    ticker: str | None = None
+
+
+class HomeOut(BaseModel):
+    tasks: list[HomeTaskOut]
+    events: list[HomeEventOut]
+    calendar_days: int
 
 
 class BackupInfoOut(BaseModel):

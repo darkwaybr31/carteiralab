@@ -15,6 +15,7 @@ import type { MonthlyTaxRow, TaxReportResponse } from '../types';
 import { TaxClosing } from './TaxClosing';
 import { formatBRL, formatDateBR, formatDecimal, formatQty } from '../utils/format';
 import { TickerLink } from './TickerLink';
+import { maskText } from '../utils/privacy';
 
 interface TaxesPanelProps {
   portfolioVersion: number;
@@ -198,7 +199,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
           </div>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {data.warnings.map((w) => (
-              <li key={w}>{w}</li>
+              <li key={w}>{maskText(w)}</li>
             ))}
           </ul>
         </div>
@@ -359,7 +360,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data.monthly_apurations.map((row, idx) => (
-                  <tr key={idx} title={row.note} className="hover:bg-slate-50/70">
+                  <tr key={idx} title={maskText(row.note)} className="hover:bg-slate-50/70">
                     <td className="py-2.5 font-semibold text-slate-900">{row.month}</td>
                     <td className="py-2.5">
                       <div className="font-medium text-slate-800">{REGIME_LABELS[row.regime]}</div>
@@ -448,7 +449,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
                       </span>
                     </div>
                     <div className="mt-1 text-[11px] text-slate-600">
-                      Prejuízo latente de <strong>{formatBRL(c.unrealized_loss_brl)}</strong> · {c.note}
+                      Prejuízo latente de <strong>{formatBRL(c.unrealized_loss_brl)}</strong> · {maskText(c.note)}
                     </div>
                   </div>
                 ))}

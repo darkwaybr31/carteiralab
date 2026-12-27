@@ -1,6 +1,7 @@
 /** Areas, pages and addresses of the app. The address lives in the hash, so it works on any static server. */
 
 export type PageKey =
+  | 'home'
   | 'overview'
   | 'transactions'
   | 'rebalance'
@@ -43,7 +44,8 @@ export const NAV_AREAS: NavArea[] = [
     label: 'Carteira',
     shortLabel: 'Carteira',
     pages: [
-      { key: 'overview', path: '/carteira', label: 'Visão geral', keywords: 'posições patrimônio alocação metas início' },
+      { key: 'home', path: '/inicio', label: 'Início', keywords: 'pendências calendário agenda resumo tarefas' },
+      { key: 'overview', path: '/carteira', label: 'Visão geral', keywords: 'posições patrimônio alocação metas' },
       { key: 'transactions', path: '/carteira/extrato', label: 'Extrato', keywords: 'transações compras vendas importar b3 conferir conciliação' },
       { key: 'rebalance', path: '/carteira/aporte', label: 'Aporte', keywords: 'rebalanceamento comprar sugestão' },
     ],

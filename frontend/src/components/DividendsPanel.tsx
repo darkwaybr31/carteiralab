@@ -12,7 +12,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { DividendsSummaryResponse } from '../types';
-import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
+import { formatAxisBRL, CLASS_META, formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
 import { TickerLink } from './TickerLink';
 
 interface DividendsPanelProps {
@@ -194,7 +194,7 @@ export function DividendsPanel({ portfolioVersion, onAddDividend }: DividendsPan
                   tickLine={false}
                 />
                 <YAxis
-                  tickFormatter={(v) => `R$ ${v}`}
+                  tickFormatter={(v) => formatAxisBRL(Number(v))}
                   tick={{ fontSize: 11, fill: '#64748b' }}
                   axisLine={false}
                   tickLine={false}
@@ -288,7 +288,7 @@ export function DividendsPanel({ portfolioVersion, onAddDividend }: DividendsPan
                   <BarChart data={snowballChart} margin={{ top: 6, right: 10, left: -4, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                    <YAxis tickFormatter={(v) => `R$ ${v}`} tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                    <YAxis tickFormatter={(v) => formatAxisBRL(Number(v))} tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
                     <Tooltip
                       formatter={(value) => formatBRL(Number(value))}
                       contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px' }}

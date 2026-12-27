@@ -19,6 +19,7 @@ import type {
 } from '../types';
 import { formatDateBR, formatPct } from '../utils/format';
 import { TickerLink } from './TickerLink';
+import { maskText } from '../utils/privacy';
 
 interface GovernancePanelProps {
   tab: 'ips' | 'journal' | 'alerts';
@@ -326,7 +327,7 @@ export function GovernancePanel({
                       <span>Atual: <strong>{c.current_value}</strong></span>
                       <span>Regra: <strong>{c.limit_value}</strong></span>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-600">{c.detail}</p>
+                    <p className="mt-1 text-[11px] text-slate-600">{maskText(c.detail)}</p>
                   </div>
                 ))}
               </div>
@@ -800,10 +801,10 @@ export function GovernancePanel({
                         </span>
                       )}
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 tabular-nums">
-                        Atual: {al.current_value_label}
+                        Atual: {maskText(al.current_value_label)}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-slate-600">{al.message}</p>
+                    <p className="mt-0.5 text-slate-600">{maskText(al.message)}</p>
                   </div>
                 </div>
 

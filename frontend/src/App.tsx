@@ -1,42 +1,21 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Activity,
-  ArrowLeftRight,
-  BarChart3,
-  BookOpen,
-  Calculator,
-  ClipboardCheck,
-  Coins,
-  Compass,
-  Database,
-  Filter,
-  FlaskConical,
-  Globe,
-  Landmark,
-  Moon,
-  Newspaper,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Scale,
-  ShieldCheck,
-  Sun,
-  Terminal,
-  TrendingUp,
-  Wallet,
-} from 'lucide-react';
+import { Database, FileUp, Moon, Plus, RefreshCw, Search, Sun, TrendingUp } from 'lucide-react';
 import { api } from './api/client';
 import { AllocationCharts } from './components/AllocationCharts';
+import { AreaTabs, BottomBar, Sidebar, type NavBadges } from './components/AppNavigation';
 import { AssetModal } from './components/AssetModal';
 import { BackupModal } from './components/BackupModal';
 import { HoldingsTable } from './components/HoldingsTable';
 import { KpiCards } from './components/KpiCards';
-import type { StudySubTab } from './components/ScreenerPanel';
 import { B3ReconcileModal } from './components/B3ReconcileModal';
 import { CorporateEventsNotice } from './components/CorporateEventsNotice';
+import { SettingsPanel } from './components/SettingsPanel';
 import { TransactionModal, type TransactionPrefill } from './components/TransactionModal';
 import { TransactionsPanel } from './components/TransactionsPanel';
 
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
 const DividendsPanel = lazy(() =>
   import('./components/DividendsPanel').then((m) => ({ default: m.DividendsPanel }))
 );
@@ -82,85 +61,37 @@ import type {
   TransactionUpdatePayload,
 } from './types';
 
-type SectionKey = 'carteira' | 'analises' | 'estudos' | 'mercado';
-type SubTabKey =
-  | 'overview'
-  | 'rebalance'
-  | 'transactions'
-  | 'taxes'
-  | 'governance'
-  | 'performance'
-  | 'risk'
-  | 'dividends'
-  | 'screener'
-  | 'valuation'
-  | 'checklists'
-  | 'openbb'
-  | 'news'
-  | 'simulator';
-
-const NAV_SECTIONS: Array<{
-  key: SectionKey;
-  label: string;
-  icon: typeof Wallet;
-  defaultSubTab: SubTabKey;
-  subTabs: Array<{ key: SubTabKey; label: string; icon: typeof Wallet }>;
-}> = [
-  {
-    key: 'carteira',
-    label: 'Carteira',
-    icon: Wallet,
-    defaultSubTab: 'overview',
-    subTabs: [
-      { key: 'overview', label: 'Visão Geral', icon: BarChart3 },
-      { key: 'rebalance', label: 'Rebalanceamento', icon: Calculator },
-      { key: 'transactions', label: 'Extrato', icon: ArrowLeftRight },
-      { key: 'taxes', label: 'Impostos & IRPF', icon: Landmark },
-      { key: 'governance', label: 'IPS & Diário', icon: ShieldCheck },
-    ],
-  },
-  {
-    key: 'analises',
-    label: 'Análises',
-    icon: Activity,
-    defaultSubTab: 'performance',
-    subTabs: [
-      { key: 'performance', label: 'Performance', icon: Activity },
-      { key: 'risk', label: 'Risco & Diversificação', icon: ShieldCheck },
-      { key: 'dividends', label: 'Proventos', icon: Coins },
-    ],
-  },
-  {
-    key: 'estudos',
-    label: 'Estudos',
-    icon: BookOpen,
-    defaultSubTab: 'screener',
-    subTabs: [
-      { key: 'screener', label: 'Screener & Raio-X', icon: Filter },
-      { key: 'valuation', label: 'Valuation (Graham · Bazin · FCD)', icon: Scale },
-      { key: 'checklists', label: 'Tese & Preço-Teto', icon: ClipboardCheck },
-      { key: 'openbb', label: 'OpenBB Lab', icon: FlaskConical },
-    ],
-  },
-  {
-    key: 'mercado',
-    label: 'Mercado & Futuro',
-    icon: Globe,
-    defaultSubTab: 'news',
-    subTabs: [
-      { key: 'news', label: 'Notícias do Mercado', icon: Newspaper },
-      { key: 'simulator', label: 'Simulador FIRE', icon: Compass },
-    ],
-  },
-];
+import { useRoute } from './hooks/useRoute';
+import { pageHref, terminalHref } from './utils/navigation';
 
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
   );
-  const [terminalMode, setTerminalMode] = useState<boolean>(false);
-  const [activeSection, setActiveSection] = useState<SectionKey>('carteira');
-  const [activeSubTab, setActiveSubTab] = useState<SubTabKey>('overview');
+  const { route, navigate } = useRoute();
+  const activePage = route.kind === 'page' ? route.page.key : null;
+  const lastPageHref = useRef(pageHref('overview')); // where "leave the Terminal" goes
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [governanceCounts, setGovernanceCounts] = useState({ alerts: 0, reviews: 0 });
+
+  useEffect(() => {
+    document.title = `${route.kind === 'page' ? route.page.label : 'Terminal'} · CarteiraLab`;
+    if (route.kind === 'page') {
+      lastPageHref.current = pageHref(route.page.key);
+      if (!route.ticker) window.scrollTo(0, 0);
+    }
+  }, [route]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      // Never over an open form: leaving the page would lose what was typed
+      if (!document.querySelector('[role="dialog"]')) setPaletteOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -189,18 +120,6 @@ export default function App() {
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [txPrefill, setTxPrefill] = useState<TransactionPrefill | null>(null);
 
-  const currentSectionObj =
-    NAV_SECTIONS.find((s) => s.key === activeSection) ?? NAV_SECTIONS[0];
-
-  const handleSelectSection = (sectionKey: SectionKey) => {
-    const target = NAV_SECTIONS.find((s) => s.key === sectionKey);
-    if (!target) return;
-    setActiveSection(sectionKey);
-    if (!target.subTabs.some((t) => t.key === activeSubTab)) {
-      setActiveSubTab(target.defaultSubTab);
-    }
-  };
-
   const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -218,6 +137,12 @@ export default function App() {
     }
     toastTimerRef.current = window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), msg.length > 80 ? 9000 : 4000);
   };
+
+  // The Terminal keeps its address up to date without filling the Back history
+  const handleTerminalLocation = useCallback(
+    (symbol: string, fn: string) => navigate(terminalHref(symbol, fn), true),
+    [navigate]
+  );
 
   const loadAll = useCallback(async () => {
     setError(null);
@@ -240,6 +165,23 @@ export default function App() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (version === 0) return;
+    Promise.all([api.getAlerts(), api.getJournal()]).then(
+      ([alerts, journal]) =>
+        setGovernanceCounts({
+          alerts: alerts.filter((a) => a.triggered).length,
+          reviews: journal.filter((j) => j.review_due).length,
+        }),
+      () => undefined // the menu works without the counters
+    );
+  }, [version]);
+
+  const badges: NavBadges = {
+    alerts: { count: governanceCounts.alerts, label: 'alertas disparados' },
+    journal: { count: governanceCounts.reviews, label: 'decisões para revisar' },
+  };
 
   // Built-in value: no source has answered yet
   const isReference = (key: string) => summary?.indicators.sources[key] === 'fallback';
@@ -348,11 +290,79 @@ export default function App() {
     setTxModalOpen(true);
   };
 
-  const isStudySubTab = (tab: SubTabKey): tab is StudySubTab =>
-    tab === 'screener' || tab === 'valuation' || tab === 'checklists';
+  const openNewAsset = () => {
+    setEditingHolding(null);
+    setAssetModalOpen(true);
+  };
+
+  const openNewTransaction = () => {
+    setTxPrefill(null);
+    setTxModalOpen(true);
+  };
+
+  const palette = paletteOpen && summary && (
+    <Suspense fallback={null}>
+      <CommandPalette
+        holdings={summary.holdings}
+        onNavigate={navigate}
+        onClose={() => setPaletteOpen(false)}
+        actions={[
+          {
+            label: 'Nova transação',
+            keywords: 'comprar vender lançar provento adicionar',
+            icon: <Plus className="h-4 w-4 shrink-0" />,
+            run: openNewTransaction,
+          },
+          // These windows belong to the main screen, not to the Terminal
+          {
+            label: 'Novo ativo',
+            keywords: 'cadastrar adicionar',
+            icon: <Plus className="h-4 w-4 shrink-0" />,
+            run: () => {
+              if (route.kind === 'terminal') navigate(pageHref('overview'));
+              openNewAsset();
+            },
+          },
+          {
+            label: 'Importar ou conferir com a B3',
+            keywords: 'extrato negociação movimentação posição planilha',
+            icon: <FileUp className="h-4 w-4 shrink-0" />,
+            run: () => navigate(pageHref('transactions')),
+          },
+          {
+            label: 'Atualizar cotações',
+            keywords: 'preços dólar cdi',
+            icon: <RefreshCw className="h-4 w-4 shrink-0" />,
+            run: () => void handleRefreshQuotes(),
+          },
+          {
+            label: 'Abrir Terminal',
+            keywords: 'gráfico bloomberg openbb',
+            icon: <Search className="h-4 w-4 shrink-0" />,
+            run: () => navigate(terminalHref()),
+          },
+          {
+            label: 'Fazer backup',
+            keywords: 'baixar salvar restaurar dados',
+            icon: <Database className="h-4 w-4 shrink-0" />,
+            run: () => {
+              if (route.kind === 'terminal') navigate(pageHref('settings'));
+              setBackupModalOpen(true);
+            },
+          },
+          {
+            label: darkMode ? 'Usar modo claro' : 'Usar modo escuro',
+            keywords: 'tema aparência',
+            icon: darkMode ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />,
+            run: () => setDarkMode((prev) => !prev),
+          },
+        ]}
+      />
+    </Suspense>
+  );
 
   // Dedicated Separate Bloomberg-style Terminal Mode (connected to live portfolio)
-  if (terminalMode && summary) {
+  if (route.kind === 'terminal' && summary) {
     return (
       <>
         <Suspense
@@ -365,7 +375,10 @@ export default function App() {
           <TerminalWorkspace
             summary={summary}
             portfolioVersion={version}
-            onExit={() => setTerminalMode(false)}
+            symbol={route.symbol}
+            fn={route.fn}
+            onLocationChange={handleTerminalLocation}
+            onExit={() => navigate(lastPageHref.current)}
             onOpenTransaction={(prefill) => {
               setTxPrefill(prefill);
               setTxModalOpen(true);
@@ -394,195 +407,119 @@ export default function App() {
             onCreate={handleCreateTransaction}
           />
         )}
+        {palette}
       </>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Top Header & Centered Hierarchical Navigation */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        {/* Row 1: Brand, Macro Indicators, Global Actions */}
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
-              <TrendingUp className="h-5 w-5" />
+    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      <a
+        href="#conteudo"
+        onClick={(e) => {
+          e.preventDefault(); // the hash is the address of the page
+          document.getElementById('conteudo')?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-xs focus:text-white"
+      >
+        Pular para o conteúdo
+      </a>
+      <Sidebar activePage={activePage ?? 'overview'} badges={badges} />
+
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+          <div className="flex h-14 items-center justify-between gap-2 px-4 lg:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <a
+                href={pageHref('overview')}
+                aria-label="CarteiraLab, visão geral"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white lg:hidden"
+              >
+                <TrendingUp className="h-4 w-4" />
+              </a>
+              <h1 className="hidden truncate text-base font-bold tracking-tight text-slate-900 sm:block">
+                {route.kind === 'page' ? route.page.label : 'Terminal'}
+              </h1>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-slate-900">CarteiraLab</h1>
-                <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                  Estudo &amp; Gestão
+
+            {summary && (
+              <div className="hidden items-center gap-2 whitespace-nowrap text-xs text-slate-600 tabular-nums xl:flex">
+                <span>
+                  Dólar{' '}
+                  <strong className="text-slate-900">
+                    R$ {summary.indicators.usd_brl.toFixed(2).replace('.', ',')}
+                    {isReference('USD_BRL') && ' (ref.)'}
+                  </strong>
+                </span>
+                <span className="text-slate-300">|</span>
+                <span>
+                  CDI{' '}
+                  <strong className="text-slate-900">
+                    {summary.indicators.cdi_annual.toFixed(2).replace('.', ',')}% a.a.
+                    {isReference('CDI_ANNUAL') && ' (ref.)'}
+                  </strong>
+                </span>
+                <span className="text-slate-300">|</span>
+                <span>
+                  IPCA 12m{' '}
+                  <strong className="text-slate-900">
+                    {summary.indicators.ipca_annual.toFixed(2).replace('.', ',')}%
+                    {isReference('IPCA_ANNUAL') && ' (ref.)'}
+                  </strong>
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500">
-                Laboratório Multiativo de Carteira
-              </p>
+            )}
+
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                onClick={() => setPaletteOpen(true)}
+                disabled={!summary}
+                aria-label="Buscar ativo, tela ou ação"
+                aria-keyshortcuts="Control+K"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-500 transition hover:text-slate-900 disabled:opacity-50 cursor-pointer"
+              >
+                <Search className="h-4 w-4" />
+                <span className="hidden md:inline">Buscar</span>
+                <kbd className="hidden rounded border border-slate-200 bg-white px-1.5 font-sans text-[10px] md:inline">Ctrl K</kbd>
+              </button>
+              <button
+                onClick={handleRefreshQuotes}
+                disabled={refreshing}
+                aria-label="Atualizar cotações"
+                title="Atualizar cotações"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+                <span className="hidden md:inline">Atualizar</span>
+              </button>
+              <button
+                onClick={openNewAsset}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Ativo
+              </button>
+              <button
+                onClick={openNewTransaction}
+                className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Transação
+              </button>
             </div>
           </div>
-
-          {/* Macro indicators */}
-          {summary && (
-            <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 tabular-nums xl:flex">
-              <span>
-                USD/BRL:{' '}
-                <strong className="text-slate-900">
-                  R$ {summary.indicators.usd_brl.toFixed(2).replace('.', ',')}
-                  {isReference('USD_BRL') && ' (ref.)'}
-                </strong>
-              </span>
-              <span className="text-slate-300">|</span>
-              <span>
-                CDI:{' '}
-                <strong className="text-slate-900">
-                  {summary.indicators.cdi_annual.toFixed(2).replace('.', ',')}% a.a.
-                  {isReference('CDI_ANNUAL') && ' (ref.)'}
-                </strong>
-              </span>
-              <span className="text-slate-300">|</span>
-              <span>
-                IPCA 12m:{' '}
-                <strong className="text-slate-900">
-                  {summary.indicators.ipca_annual.toFixed(2).replace('.', ',')}%
-                  {isReference('IPCA_ANNUAL') && ' (ref.)'}
-                </strong>
-              </span>
-            </div>
-          )}
-
-          {/* Global Action buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setTerminalMode(true)}
-              disabled={!summary}
-              title="Abrir CarteiraLab Terminal (OpenBB + Gráficos estilo Bloomberg)"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 font-mono text-xs font-extrabold text-slate-950 shadow-xs transition hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
-            >
-              <Terminal className="h-3.5 w-3.5" />
-              Terminal
-            </button>
-            <button
-              onClick={() => setDarkMode((prev) => !prev)}
-              title={darkMode ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
-              aria-label={darkMode ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
-              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
-            >
-              {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
-            </button>
-            <button
-              onClick={() => setBackupModalOpen(true)}
-              title="Backup e restauração dos dados"
-              aria-label="Backup e restauração dos dados"
-              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
-            >
-              <Database className="h-4 w-4" />
-            </button>
-            <button
-              onClick={handleResetSeed}
-              title="Restaurar carteira fictícia de estudo"
-              className="hidden items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 sm:inline-flex cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={handleRefreshQuotes}
-              disabled={refreshing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              Atualizar
-            </button>
-            <button
-              onClick={() => {
-                setEditingHolding(null);
-                setAssetModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Ativo
-            </button>
-            <button
-              onClick={() => {
-                setTxPrefill(null);
-                setTxModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Transação
-            </button>
-          </div>
-        </div>
-
-        {/* Row 2: Centered Primary Menu */}
-        <div className="border-t border-slate-100 bg-white">
-          <div className="mx-auto flex max-w-7xl justify-center px-4 py-2 sm:px-6">
-            <nav
-              aria-label="Menu principal"
-              className="inline-flex flex-wrap items-center justify-center gap-1 rounded-2xl bg-slate-100/90 p-1"
-            >
-              {NAV_SECTIONS.map((section) => {
-                const Icon = section.icon;
-                const active = activeSection === section.key;
-                return (
-                  <button
-                    key={section.key}
-                    onClick={() => handleSelectSection(section.key)}
-                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer ${
-                      active
-                        ? 'bg-slate-900 text-white shadow-xs'
-                        : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {section.label}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-        </div>
-
-        {/* Row 3: Centered Sub-tabs for Active Section */}
-        <div className="border-t border-slate-100 bg-slate-50/70">
-          <div className="mx-auto flex max-w-7xl justify-center px-4 sm:px-6">
-            <nav
-              aria-label="Sub-abas"
-              className="-mb-px flex flex-wrap items-center justify-center gap-6"
-            >
-              {currentSectionObj.subTabs.map((sub) => {
-                const Icon = sub.icon;
-                const active = activeSubTab === sub.key;
-                return (
-                  <button
-                    key={sub.key}
-                    onClick={() => setActiveSubTab(sub.key)}
-                    className={`inline-flex items-center gap-1.5 border-b-2 py-2.5 text-xs font-semibold transition cursor-pointer ${
-                      active
-                        ? 'border-blue-600 text-blue-700'
-                        : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {sub.label}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-        </div>
-      </header>
+        </header>
+        {route.kind === 'page' && <AreaTabs area={route.area} activePage={route.page.key} badges={badges} />}
 
       {/* Toast notification */}
       {toast && (
-        <div className="fixed right-5 bottom-5 z-50 rounded-xl bg-slate-900 px-4 py-3 text-xs font-medium text-white shadow-lg">
+        <div className="fixed right-5 bottom-20 z-50 rounded-xl bg-slate-900 lg:bottom-5 px-4 py-3 text-xs font-medium text-white shadow-lg">
           {toast}
         </div>
       )}
 
       {/* Main Content */}
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 pt-5 pb-24 outline-none lg:px-6 lg:pb-6">
         {loading ? (
           <div className="flex h-64 items-center justify-center text-sm text-slate-500">
             Carregando carteira...
@@ -607,7 +544,7 @@ export default function App() {
             }
           >
             <div className="space-y-5">
-            {(activeSubTab === 'overview' || activeSubTab === 'transactions' || activeSubTab === 'performance') && (
+            {(activePage === 'overview' || activePage === 'transactions' || activePage === 'performance') && (
               <CorporateEventsNotice
                 portfolioVersion={version}
                 onNotify={showToast}
@@ -628,7 +565,7 @@ export default function App() {
               />
             )}
 
-            {activeSubTab === 'overview' && (
+            {activePage === 'overview' && (
               <>
                 <KpiCards summary={summary} />
                 <AllocationCharts
@@ -637,6 +574,7 @@ export default function App() {
                 />
                 <HoldingsTable
                   holdings={summary.holdings}
+                  route={route}
                   onEditAsset={(h) => {
                     setEditingHolding(h);
                     setAssetModalOpen(true);
@@ -647,14 +585,14 @@ export default function App() {
               </>
             )}
 
-            {activeSubTab === 'rebalance' && (
+            {activePage === 'rebalance' && (
               <RebalancerPanel
                 portfolioVersion={version}
                 onRegisterSuggestion={handleRegisterSuggestion}
               />
             )}
 
-            {activeSubTab === 'transactions' && (
+            {activePage === 'transactions' && (
               <TransactionsPanel
                 transactions={transactions}
                 onOpenReconcile={() => setReconcileOpen(true)}
@@ -670,28 +608,30 @@ export default function App() {
               />
             )}
 
-            {activeSubTab === 'taxes' && (
+            {activePage === 'taxes' && (
               <TaxesPanel portfolioVersion={version} onNotify={showToast} />
             )}
 
-            {activeSubTab === 'governance' && (
+            {(activePage === 'ips' || activePage === 'journal' || activePage === 'alerts') && (
               <GovernancePanel
+                tab={activePage}
+                onCountsChange={setGovernanceCounts}
                 portfolioVersion={version}
                 holdings={summary.holdings}
                 onNotify={showToast}
               />
             )}
 
-            {activeSubTab === 'performance' && (
+            {activePage === 'performance' && (
               <PerformancePanel
                 portfolioVersion={version}
                 onRefreshQuotes={handleRefreshQuotes}
               />
             )}
 
-            {activeSubTab === 'risk' && <RiskPanel portfolioVersion={version} />}
+            {activePage === 'risk' && <RiskPanel portfolioVersion={version} />}
 
-            {activeSubTab === 'dividends' && (
+            {activePage === 'dividends' && (
               <DividendsPanel
                 portfolioVersion={version}
                 onAddDividend={(assetId) => {
@@ -713,32 +653,42 @@ export default function App() {
               />
             )}
 
-            {isStudySubTab(activeSubTab) && (
+            {(activePage === 'screener' || activePage === 'valuation' || activePage === 'checklists') && (
               <ScreenerPanel
-                activeSubTab={activeSubTab}
-                onSubTabChange={(next) => {
-                  setActiveSection('estudos');
-                  setActiveSubTab(next);
-                }}
+                activeSubTab={activePage}
+                onSubTabChange={(next) => navigate(pageHref(next))}
                 portfolioVersion={version}
                 onQuickAddAsset={handleCreateAsset}
                 onChecklistSaved={loadAll}
               />
             )}
 
-            {activeSubTab === 'openbb' && <OpenBBTestPanel />}
+            {activePage === 'settings' && (
+              <SettingsPanel
+                darkMode={darkMode}
+                onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+                onOpenBackup={() => setBackupModalOpen(true)}
+                onResetSeed={handleResetSeed}
+              />
+            )}
 
-            {activeSubTab === 'news' && (
+            {activePage === 'openbb' && <OpenBBTestPanel />}
+
+            {activePage === 'news' && (
               <NewsPanel portfolioVersion={version} onNotify={showToast} />
             )}
 
-            {activeSubTab === 'simulator' && (
+            {activePage === 'simulator' && (
               <SimulatorPanel summary={summary} portfolioVersion={version} />
             )}
             </div>
           </Suspense>
         ) : null}
       </main>
+      </div>
+
+      {route.kind === 'page' && <BottomBar activeArea={route.area.key} badges={badges} />}
+      {palette}
 
       {/* Modals */}
       {backupModalOpen && (

@@ -36,6 +36,7 @@ import {
   inferClassFromSymbol,
   parseTerminalCommand,
   type BloombergFn,
+  resolveTerminalSymbol,
 } from '../utils/terminalCommands';
 import {
   TerminalChart,
@@ -55,6 +56,8 @@ import {
   TerminalYcrvView,
 } from './TerminalModules';
 import type { TransactionPrefill } from './TransactionModal';
+
+const isTerminalFn = (fn: string | null): fn is BloombergFn => FUNCTION_KEYS.some((item) => item.fn === fn);
 
 const FUNCTION_KEYS: Array<{
   fn: BloombergFn;
@@ -78,6 +81,10 @@ const FUNCTION_KEYS: Array<{
 interface TerminalWorkspaceProps {
   summary: PortfolioSummary;
   portfolioVersion: number;
+  /** Asked for by the address of the page; null keeps what is on screen. */
+  symbol: string | null;
+  fn: string | null;
+  onLocationChange: (symbol: string, fn: string) => void;
   onExit: () => void;
   onOpenTransaction: (prefill: TransactionPrefill) => void;
   onQuickAddAsset: (payload: AssetCreatePayload) => Promise<void>;
@@ -145,15 +152,18 @@ const SIGNAL_BADGE: Record<string, { label: string; style: string }> = {
 export function TerminalWorkspace({
   summary,
   portfolioVersion,
+  symbol,
+  fn,
+  onLocationChange,
   onExit,
   onOpenTransaction,
   onQuickAddAsset,
   onPortfolioUpdated,
   onNotify,
 }: TerminalWorkspaceProps) {
-  const [activeFn, setActiveFn] = useState<BloombergFn>('GP');
+  const [activeFn, setActiveFn] = useState<BloombergFn>(isTerminalFn(fn) ? fn : 'GP');
   // Start on an unbiased market blue-chip instead of coupling startup to user portfolio
-  const [activeSymbol, setActiveSymbol] = useState<string>('ITUB4.SA');
+  const [activeSymbol, setActiveSymbol] = useState<string>(symbol ? resolveTerminalSymbol(symbol) : 'ITUB4.SA');
   const [portfolioOverlayEnabled, setPortfolioOverlayEnabled] = useState<boolean>(false);
   const [sidebarTab, setSidebarTab] = useState<'market' | 'watchlist' | 'portfolio'>('market');
   const [customWatchlist, setCustomWatchlist] = useState<TerminalWatchlistItem[]>([]);
@@ -185,6 +195,15 @@ export function TerminalWorkspace({
   const [editingFairPrice, setEditingFairPrice] = useState<boolean>(false);
   const [fairPriceDraft, setFairPriceDraft] = useState<string>('');
   const [addingAsset, setAddingAsset] = useState<boolean>(false);
+
+  // Address -> screen (Back button, search) and screen -> address (F5, bookmarks)
+  useEffect(() => {
+    if (symbol) setActiveSymbol(resolveTerminalSymbol(symbol));
+    if (isTerminalFn(fn)) setActiveFn(fn);
+  }, [symbol, fn]);
+  useEffect(() => {
+    onLocationChange(activeSymbol, activeFn);
+  }, [activeSymbol, activeFn, onLocationChange]);
 
   const cmdInputRef = useRef<HTMLInputElement | null>(null);
   const blurTimerRef = useRef<number | null>(null);

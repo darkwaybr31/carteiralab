@@ -10,7 +10,7 @@ Regimes, each with its own loss pool:
 5. Crypto on a Brazilian exchange: exempt up to R$ 35,000 sold in the month, then progressive GCAP rates (DARF 4600)
    without loss offsetting. On a foreign exchange it follows regime 4.
 
-Not modelled: income tax withheld by the broker (0.005% / 1%), which is deductible, and taxes paid abroad.
+Tax withheld by brokers, DARFs and payments are handled by ``tax_closing``. Not modelled: taxes paid abroad.
 """
 
 from collections import defaultdict
@@ -20,10 +20,9 @@ from itertools import groupby
 
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import Asset, Transaction
+from app.models import Asset, TaxPayment, TaxWithholding, Transaction
 from app.schemas import (
     AnnualExteriorTaxRowOut,
-    DarfMonthOut,
     IrpfPositionRowOut,
     MonthlyTaxRowOut,
     TaxLossHarvestCandidateOut,
@@ -38,17 +37,16 @@ from app.services.fiscal import (
     income_gross_brl,
     is_ambiguous_unit,
     is_jcp_booked_as_dividend,
-    last_business_day_of_next_month,
     rfb_group_code,
 )
 from app.services.fixed_income import calculate_fixed_income_position
 from app.services.market_data import get_indicators_dict
 from app.services.portfolio import build_portfolio_summary
 from app.services.rate_history import load_rate_history
+from app.services.tax_closing import close_months, load_late_charges
 
 ACOES_EXEMPTION_LIMIT = 20_000.0
 CRIPTO_BR_EXEMPTION_LIMIT = 35_000.0
-MIN_DARF_BRL = 10.0
 EXTERIOR_REGIME_START = 2024
 DIVIDEND_MONTHLY_LIMIT = 50_000.0  # Lei 15.270/2025: above it, 10% is withheld per paying company
 GCAP_BRACKETS = ((5_000_000.0, 0.15), (10_000_000.0, 0.175), (30_000_000.0, 0.20), (float("inf"), 0.225))
@@ -242,34 +240,6 @@ def _row(
     )
 
 
-def _darf_schedule(rows: list[MonthlyTaxRowOut], ref_year: int) -> list[DarfMonthOut]:
-    """One DARF per month and code; amounts under R$ 10 are carried to the next month with tax due."""
-    tax_by_key: dict[tuple[str, str], float] = defaultdict(float)
-    for r in rows:
-        tax_by_key[(r.month, r.darf_code)] += r.tax_due_brl
-    carried: dict[str, float] = defaultdict(float)
-    out: list[DarfMonthOut] = []
-    for (ym, code), tax in sorted(tax_by_key.items()):
-        if tax < 0.005:
-            continue
-        previous = carried[code]
-        total = round(previous + tax, 2)
-        payable = total if total >= MIN_DARF_BRL else 0.0
-        carried[code] = 0.0 if payable else total
-        if int(ym[:4]) == ref_year:
-            out.append(
-                DarfMonthOut(
-                    month=ym,
-                    darf_code=code,
-                    tax_brl=round(tax, 2),
-                    carried_in_brl=round(previous, 2),
-                    payable_brl=payable,
-                    due_date=last_business_day_of_next_month(ym),
-                )
-            )
-    return out
-
-
 def _exterior_rows(
     realized: dict[int, float], dividends: dict[int, float], ref_year: int
 ) -> tuple[list[AnnualExteriorTaxRowOut], float]:
@@ -437,6 +407,7 @@ def build_tax_report(
     holdings = {h.asset_id: h for h in summary.holdings}
 
     buckets: dict[tuple[str, str], _Bucket] = defaultdict(_Bucket)
+    day_trade_days: dict[date, float] = defaultdict(float)
     ext_realized: dict[int, float] = defaultdict(float)
     ext_dividends: dict[int, float] = defaultdict(float)
     income = _Income()
@@ -470,6 +441,7 @@ def build_tax_report(
                 regime = "cripto_br" if kind == "cripto" else KIND_REGIME[kind]
                 if sale.day_trade and kind != "fii":
                     regime = "day_trade"
+                    day_trade_days[sale.day] += sale.pnl_brl
                 buckets[(sale.day.strftime("%Y-%m"), regime)].add(sale)
 
         sold_in_year = any(s.day.year == ref_year for s in sales)
@@ -510,6 +482,18 @@ def build_tax_report(
         )
 
     all_rows, pools = _monthly_rows(buckets, ref_year)
+    day_trade_gains: dict[str, float] = defaultdict(float)
+    for day, result in day_trade_days.items():
+        day_trade_gains[day.strftime("%Y-%m")] += max(0.0, result)
+    closing = close_months(
+        rows=all_rows,
+        day_trade_gains=day_trade_gains,
+        withholdings={w.month: w for w in db.query(TaxWithholding).all()},
+        payments=db.query(TaxPayment).all(),
+        charges=load_late_charges(db, rates),
+        ref_year=ref_year,
+        today=today,
+    )
     monthly_rows = [r for r in all_rows if int(r.month[:4]) == ref_year]
     exterior_rows, loss_exterior = _exterior_rows(ext_realized, ext_dividends, ref_year)
     exterior_tax = next((r.tax_due_brl for r in exterior_rows if r.year == ref_year), 0.0)
@@ -542,14 +526,21 @@ def build_tax_report(
         jcp_gross_year_brl=round(income.jcp_gross, 2),
         jcp_withheld_year_brl=round(income.jcp_withheld, 2),
         monthly_apurations=monthly_rows,
-        darf_schedule=_darf_schedule(all_rows, ref_year),
+        darf_schedule=closing.darfs,
+        withheld_months=closing.withheld,
+        withheld_used_year_brl=closing.withheld_used_brl,
+        withheld_left_year_brl=closing.withheld_left_brl,
+        darf_paid_year_brl=closing.paid_brl,
+        darf_open_brl=closing.open_brl,
+        darf_overdue_brl=closing.overdue_brl,
+        darf_overdue_count=closing.overdue_count,
         exterior_annual=exterior_rows,
         harvest_opportunities=_harvest(summary.holdings, kinds, custody),
         irpf_positions=irpf_positions,
         warnings=[*warnings, *income.warnings()],
         disclaimer=(
             "Apuração estimada para estudo e planejamento, com base nas operações lançadas no CarteiraLab. "
-            "O IR retido pela corretora (0,005% ou 1% em day trade) não é descontado. "
+            "O IR retido pela corretora só é descontado depois que você o informa. "
             "Antes de pagar DARFs ou declarar, confira com as notas de corretagem, o informe de rendimentos e um contador."
         ),
     )

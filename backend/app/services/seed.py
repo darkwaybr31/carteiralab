@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from sqlalchemy.orm import Session
 
-from app.models import AlertRule, Asset, InvestmentDecisionLog, StudyChecklist, Transaction
+from app.models import AlertRule, Asset, InvestmentDecisionLog, StudyChecklist, TaxPayment, TaxWithholding, Transaction
 from app.services.market_data import ensure_default_indicators
 from app.services.portfolio import ensure_default_targets
 
@@ -19,8 +19,8 @@ def seed_sample_portfolio(db: Session, force: bool = False) -> bool:
         return False
 
     if force:
-        # Journal, alerts and studies are about the previous assets; the investment policy is kept
-        for model in (InvestmentDecisionLog, AlertRule, StudyChecklist, Transaction):
+        # Journal, alerts, studies and tax payments are about the previous assets; the investment policy is kept
+        for model in (InvestmentDecisionLog, AlertRule, StudyChecklist, TaxPayment, TaxWithholding, Transaction):
             db.query(model).delete()
         db.query(Asset).delete()
         db.commit()

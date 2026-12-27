@@ -100,6 +100,30 @@ class HistoricalPrice(Base):
     source: Mapped[str] = mapped_column(String(24), nullable=False, default="yahoo")
 
 
+class TaxWithholding(Base):
+    """Income tax withheld by the brokers in a month, as shown on the trade notes."""
+
+    __tablename__ = "tax_withholdings"
+
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)  # YYYY-MM
+    common_brl: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    day_trade_brl: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+
+
+class TaxPayment(Base):
+    """A DARF paid by the user. One month may have more than one, e.g. to complete the amount."""
+
+    __tablename__ = "tax_payments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    month: Mapped[str] = mapped_column(String(7), index=True, nullable=False)  # month of the sales, YYYY-MM
+    darf_code: Mapped[str] = mapped_column(String(4), nullable=False)
+    paid_on: Mapped[date] = mapped_column(Date, nullable=False)
+    principal_brl: Mapped[float] = mapped_column(Float, nullable=False)
+    fine_brl: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    interest_brl: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+
+
 class SplitEvent(Base):
     """Splits and bonus shares published by the quote provider (factor 2.0 = one share became two)."""
 

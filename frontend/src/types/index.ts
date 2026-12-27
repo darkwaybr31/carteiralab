@@ -338,13 +338,59 @@ export interface MonthlyTaxRow {
   note: string;
 }
 
+export type DarfStatus =
+  | 'em_apuracao'
+  | 'a_pagar'
+  | 'vencido'
+  | 'pago'
+  | 'pago_a_maior'
+  | 'acumulado'
+  | 'compensado';
+
+export interface LateCharges {
+  days_late: number;
+  fine_brl: number;
+  interest_brl: number;
+  total_brl: number;
+}
+
+export interface TaxPaymentPayload {
+  month: string;
+  darf_code: string;
+  paid_on: string;
+  principal_brl: number;
+  fine_brl: number;
+  interest_brl: number;
+}
+
+export interface TaxPayment extends TaxPaymentPayload {
+  id: number;
+}
+
+export interface WithheldMonth {
+  month: string;
+  informed: boolean;
+  common_brl: number;
+  day_trade_brl: number;
+  estimated_common_brl: number;
+  estimated_day_trade_brl: number;
+  used_brl: number;
+  balance_brl: number;
+}
+
 export interface DarfMonth {
   month: string;
   darf_code: string;
   tax_brl: number;
+  withheld_used_brl: number;
   carried_in_brl: number;
   payable_brl: number;
   due_date: string;
+  status: DarfStatus;
+  paid_brl: number;
+  open_brl: number;
+  late_charges: LateCharges | null;
+  payments: TaxPayment[];
 }
 
 export interface AnnualExteriorTaxRow {
@@ -411,6 +457,13 @@ export interface TaxReportResponse {
   jcp_withheld_year_brl: number;
   monthly_apurations: MonthlyTaxRow[];
   darf_schedule: DarfMonth[];
+  withheld_months: WithheldMonth[];
+  withheld_used_year_brl: number;
+  withheld_left_year_brl: number;
+  darf_paid_year_brl: number;
+  darf_open_brl: number;
+  darf_overdue_brl: number;
+  darf_overdue_count: number;
   exterior_annual: AnnualExteriorTaxRow[];
   harvest_opportunities: TaxLossHarvestCandidate[];
   irpf_positions: IrpfPositionRow[];

@@ -399,13 +399,67 @@ class MonthlyTaxRowOut(BaseModel):
     note: str
 
 
+YEAR_MONTH_PATTERN = r"^20\d{2}-(0[1-9]|1[0-2])$"
+TaxAmount = Annotated[float, Field(ge=0.0, le=1e12)]
+
+
+class TaxWithholdingUpdate(BaseModel):
+    common_brl: TaxAmount = 0.0
+    day_trade_brl: TaxAmount = 0.0
+
+
+class TaxPaymentCreate(BaseModel):
+    month: str = Field(..., pattern=YEAR_MONTH_PATTERN)
+    darf_code: Literal["6015", "4600"]
+    paid_on: date
+    principal_brl: float = Field(..., gt=0.0, le=1e12)
+    fine_brl: TaxAmount = 0.0
+    interest_brl: TaxAmount = 0.0
+
+
+class TaxPaymentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    month: str
+    darf_code: str
+    paid_on: date
+    principal_brl: float
+    fine_brl: float
+    interest_brl: float
+
+
+class LateChargesOut(BaseModel):
+    days_late: int
+    fine_brl: float
+    interest_brl: float
+    total_brl: float
+
+
+class WithheldMonthOut(BaseModel):
+    month: str
+    informed: bool  # the estimate is only a suggestion and is never deducted by itself
+    common_brl: float
+    day_trade_brl: float
+    estimated_common_brl: float
+    estimated_day_trade_brl: float
+    used_brl: float
+    balance_brl: float
+
+
 class DarfMonthOut(BaseModel):
     month: str  # YYYY-MM
     darf_code: str
     tax_brl: float
+    withheld_used_brl: float
     carried_in_brl: float
     payable_brl: float  # 0 while the accumulated amount is under R$ 10
     due_date: date
+    status: Literal["em_apuracao", "a_pagar", "vencido", "pago", "pago_a_maior", "acumulado", "compensado"]
+    paid_brl: float
+    open_brl: float
+    late_charges: LateChargesOut | None = None  # estimate for a payment made today
+    payments: list[TaxPaymentOut] = []
 
 
 class AnnualExteriorTaxRowOut(BaseModel):
@@ -472,6 +526,13 @@ class TaxReportResponse(BaseModel):
     jcp_withheld_year_brl: float
     monthly_apurations: list[MonthlyTaxRowOut] = []
     darf_schedule: list[DarfMonthOut] = []
+    withheld_months: list[WithheldMonthOut] = []
+    withheld_used_year_brl: float = 0.0
+    withheld_left_year_brl: float = 0.0
+    darf_paid_year_brl: float = 0.0
+    darf_open_brl: float = 0.0  # includes previous years
+    darf_overdue_brl: float = 0.0
+    darf_overdue_count: int = 0
     exterior_annual: list[AnnualExteriorTaxRowOut] = []
     harvest_opportunities: list[TaxLossHarvestCandidateOut] = []
     irpf_positions: list[IrpfPositionRowOut] = []

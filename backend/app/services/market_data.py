@@ -256,6 +256,11 @@ def refresh_market_data(db: Session, include_history: bool = True) -> tuple[int,
             if include_history:
                 history_saved += _upsert_history_points(db, "BCB:IPCA", ipca_dated, "bcb")
 
+        # Monthly Selic (serie 4390): interest of overdue DARFs
+        if include_history:
+            selic = _fetch_bcb_series_dated(client, 4390, history_start.replace(day=1))
+            history_saved += _upsert_history_points(db, "BCB:SELIC", selic, "bcb")
+
         # 4. Benchmarks and assets: download in parallel, then write from this thread (the session is not thread-safe)
         symbols: dict[int, str] = {}
         assets = [a for a in db.query(Asset).all() if a.asset_class != "renda_fixa"]

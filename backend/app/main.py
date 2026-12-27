@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import DB_PATH, SessionLocal
 from app.migrations import prepare_database
-from app.routers import assets, backup, governance, news, openbb, portfolio, study, transactions
+from app.routers import assets, backup, governance, news, openbb, portfolio, study, taxes, transactions
 from app.security import LocalRequestGuard
 from app.services.backup import create_backup
 from app.services.seed import seed_sample_portfolio
@@ -45,6 +45,7 @@ app.add_middleware(LocalRequestGuard)
 app.include_router(assets.router)
 app.include_router(transactions.router)
 app.include_router(portfolio.router)
+app.include_router(taxes.router)
 app.include_router(study.router)
 app.include_router(news.router)
 app.include_router(openbb.router)

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { MonthlyTaxRow, TaxReportResponse } from '../types';
+import { TaxClosing } from './TaxClosing';
 import { formatBRL, formatDateBR, formatDecimal, formatQty } from '../utils/format';
 
 interface TaxesPanelProps {
@@ -34,6 +35,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
   const [data, setData] = useState<TaxReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
   const [copiedTicker, setCopiedTicker] = useState<string | null>(null);
 
   useEffect(() => {
@@ -56,7 +58,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [year, cryptoCustody, portfolioVersion]);
+  }, [year, cryptoCustody, portfolioVersion, revision]);
 
   const handleCopyText = async (ticker: string, text: string) => {
     try {
@@ -331,7 +333,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs lg:col-span-7">
           <h3 className="text-sm font-semibold text-slate-900">
-            Apuração Mensal de DARFs — {data.reference_year}
+            Apuração Mensal — {data.reference_year}
           </h3>
           <p className="mb-3 text-xs text-slate-500">
             Vendas realizadas no Brasil com verificação automática de isenção e compensação segregada
@@ -390,31 +392,6 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
                 ))}
               </tbody>
             </table>
-          )}
-
-          {data.darf_schedule.length > 0 && (
-            <div className="mt-4 border-t border-slate-100 pt-3">
-              <h4 className="mb-2 text-xs font-semibold text-slate-900">DARFs a pagar</h4>
-              <ul className="space-y-1.5 text-xs tabular-nums">
-                {data.darf_schedule.map((d) => (
-                  <li key={`${d.month}-${d.darf_code}`} className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
-                    <span className="text-slate-600">
-                      {d.month} · código {d.darf_code}
-                      {d.carried_in_brl > 0 && ` · inclui ${formatBRL(d.carried_in_brl)} de meses anteriores`}
-                    </span>
-                    {d.payable_brl > 0 ? (
-                      <span className="font-semibold text-slate-900">
-                        {formatBRL(d.payable_brl)} · vence {formatDateBR(d.due_date)}
-                      </span>
-                    ) : (
-                      <span className="text-slate-600">
-                        {formatBRL(d.tax_brl + d.carried_in_brl)} · abaixo de R$ 10, soma no próximo mês
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
           )}
         </div>
 
@@ -479,6 +456,8 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
           </div>
         </div>
       </div>
+
+      <TaxClosing data={data} onNotify={onNotify} onChanged={() => setRevision((r) => r + 1)} />
 
       {/* IRPF Bens e Direitos Table */}
       <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">

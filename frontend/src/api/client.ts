@@ -46,6 +46,9 @@ import type {
   SimulationResponse,
   StudyChecklistItem,
   StudyChecklistUpdatePayload,
+  LateCharges,
+  TaxPayment,
+  TaxPaymentPayload,
   TaxReportResponse,
   TerminalSnapshot,
   TerminalWatchlistItem,
@@ -161,6 +164,22 @@ export const api = {
     if (year) qs.set('year', String(year));
     return request<TaxReportResponse>(`/portfolio/taxes?${qs.toString()}`);
   },
+
+  saveTaxWithholding: (month: string, commonBrl: number, dayTradeBrl: number) =>
+    request<void>(`/taxes/withholding/${month}`, {
+      method: 'PUT',
+      body: JSON.stringify({ common_brl: commonBrl, day_trade_brl: dayTradeBrl }),
+    }),
+
+  deleteTaxWithholding: (month: string) => request<void>(`/taxes/withholding/${month}`, { method: 'DELETE' }),
+
+  createTaxPayment: (payload: TaxPaymentPayload) =>
+    request<TaxPayment>('/taxes/payments', { method: 'POST', body: JSON.stringify(payload) }),
+
+  deleteTaxPayment: (paymentId: number) => request<void>(`/taxes/payments/${paymentId}`, { method: 'DELETE' }),
+
+  getLateCharges: (month: string, paidOn: string, principal: number) =>
+    request<LateCharges>(`/taxes/late-charges/${month}?paid_on=${paidOn}&principal=${principal}`),
 
   getRiskAnalysis: (period: RiskPeriod) =>
     request<RiskAnalysisResponse>(`/portfolio/risk?period=${period}`),

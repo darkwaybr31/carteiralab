@@ -1,7 +1,14 @@
 import { useMemo, useState } from 'react';
 import { FileSpreadsheet, Pencil, Trash2 } from 'lucide-react';
 import type { TransactionItem, TxType } from '../types';
-import { CLASS_META, formatBRL, formatDateBR, formatNative, formatQty } from '../utils/format';
+import {
+  CLASS_META,
+  formatBRL,
+  formatDateBR,
+  formatDecimal,
+  formatNative,
+  formatQty,
+} from '../utils/format';
 import { B3ImportModal } from './B3ImportModal';
 
 interface TransactionsPanelProps {
@@ -145,7 +152,7 @@ export function TransactionsPanel({
                       )}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-slate-500">
-                      {tx.currency === 'USD' ? `R$ ${tx.fx_rate.toFixed(2)}` : '—'}
+                      {tx.currency === 'USD' ? `R$ ${formatDecimal(tx.fx_rate, 2)}` : '—'}
                     </td>
                     <td className="px-3 py-3 text-right font-semibold text-slate-900 tabular-nums">
                       {tx.tx_type === 'split' ? 'Ajuste PM' : formatBRL(tx.total_brl)}

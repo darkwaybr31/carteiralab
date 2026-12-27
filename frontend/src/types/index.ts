@@ -510,6 +510,7 @@ export interface ScreenerItem {
   sector: string;
   price: number;
   price_from_catalog: boolean;
+  fundamentals_source: string;
   pe_ratio: number | null;
   pb_ratio: number | null;
   ev_ebitda: number | null;
@@ -1458,7 +1459,7 @@ export interface PolicyStatementUpdate {
 export interface PolicyStatement extends PolicyStatementUpdate {
   id: number;
   updated_at?: string | null;
-  adherence_score_pct: number;
+  adherence_score_pct: number | null;
   checks: IpsCheckItem[];
 }
 

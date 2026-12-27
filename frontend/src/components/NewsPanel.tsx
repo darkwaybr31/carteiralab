@@ -252,7 +252,8 @@ export function NewsPanel({ portfolioVersion, onNotify }: NewsPanelProps) {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar assunto, fonte..."
+                aria-label="Buscar notícias"
+              placeholder="Buscar assunto, fonte..."
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none"
               />
             </div>

@@ -32,6 +32,9 @@ CVM_HEADERS = {
 CVM_DFP_URL = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_aberta_{year}.zip"
 CVM_FII_URL = "https://dados.cvm.gov.br/dados/FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_{year}.zip"
 
+MAX_UNCOMPRESSED_BYTES = 1_500_000_000
+SMALLEST_REAL_SHARE_COUNT = 100_000_000  # every mapped company has far more shares than this
+
 # Curated CNPJ mapping (digits-only) for major B3 equities -> primary ticker
 B3_CVM_COMPANY_MAP: dict[str, dict[str, str]] = {
     "WEGE3": {"cnpj": "84429695000111", "name": "WEG S.A."},
@@ -126,6 +129,24 @@ def _is_nested(code: str, counted: set[str]) -> bool:
     return any(".".join(parts[:i]) in counted for i in range(1, len(parts)))
 
 
+def _open_zip(zip_bytes: bytes) -> zipfile.ZipFile:
+    """Open an official ZIP, refusing one that would expand far beyond the real files (about 290 MB in 2025)."""
+    zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
+    if sum(info.file_size for info in zf.infolist()) > MAX_UNCOMPRESSED_BYTES:
+        zf.close()
+        raise ValueError("Arquivo da CVM maior que o esperado.")
+    return zf
+
+
+def _shares_outstanding(row: dict) -> float | None:
+    """Issued shares minus treasury stock. Some companies report thousands and nothing in the file says so."""
+    issued = _parse_cvm_float(row.get("QT_ACAO_TOTAL_CAP_INTEGR"))
+    if not issued:
+        return None
+    shares = issued - (_parse_cvm_float(row.get("QT_ACAO_TOTAL_TESOURO")) or 0.0)
+    return shares * 1000.0 if issued < SMALLEST_REAL_SHARE_COUNT else shares
+
+
 def _scale_to_billions(val: float | None, escala: str | None) -> float | None:
     if val is None:
         return None
@@ -175,13 +196,16 @@ def parse_cvm_dfp_zip_bytes(
                 "capex": None,
                 "dividends": None,
                 "is_bank": False,
+                "shares": None,
+                "net_income_parent": None,
+                "minority_equity": 0.0,
                 "counted": {"da": set(), "capex": set(), "dividends": set()},
             }
         elif cname and not buckets[key]["company_name"]:
             buckets[key]["company_name"] = cname
         return buckets[key]
 
-    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+    with _open_zip(zip_bytes) as zf:
         names = zf.namelist()
         # Prefer consolidated (_con_) files; fall back to individual (_ind_) only if no consolidated row exists
         target_kinds = [
@@ -235,6 +259,8 @@ def parse_cvm_dfp_zip_bytes(
                                 b["ebit"] = val_b
                             elif _NET_INCOME.search(ds):
                                 b["net_income"] = val_b
+                        elif kind == "dre" and level == 2 and ds.startswith("atribuído") and "não controlador" not in ds:
+                            b["net_income_parent"] = val_b
                         elif kind == "bpa":
                             if cd == "1":
                                 b["total_assets"] = val_b
@@ -245,6 +271,8 @@ def parse_cvm_dfp_zip_bytes(
                             if level == 2 and ds == "empréstimos e financiamentos":
                                 b["debt"] += max(0.0, val_b)
                                 b["has_debt"] = True
+                            elif level == 2 and "não controladores" in ds:
+                                b["minority_equity"] = val_b
                             elif level == 1 and ds.startswith("patrimônio líquido"):
                                 b["equity"] = val_b
                         elif kind in ("dfc", "dfc_md"):
@@ -256,6 +284,13 @@ def parse_cvm_dfp_zip_bytes(
                                 add("capex")
                             elif cd.startswith("6.03.") and ("dividendo" in ds or "juros sobre capital" in ds or "jcp" in ds):
                                 add("dividends")
+
+        for fname in [n for n in names if "composicao_capital" in n.lower()]:
+            with zf.open(fname, "r") as fobj:
+                for row in csv.DictReader(io.TextIOWrapper(fobj, encoding="latin-1", errors="replace"), delimiter=";"):
+                    key = (_clean_cnpj(row.get("CNPJ_CIA")), int((row.get("DT_REFER") or "0")[:4] or 0))
+                    if key in buckets:
+                        buckets[key]["shares"] = _shares_outstanding(row)
 
     results: list[dict] = []
     for (cnpj, yr), b in sorted(buckets.items(), key=lambda x: (x[0][0], x[0][1])):
@@ -295,6 +330,9 @@ def parse_cvm_dfp_zip_bytes(
                     "capex": round(abs(capex), 3) if capex is not None else None,
                     "free_cash_flow": round(fcf, 3) if fcf is not None else None,
                     "dividends_paid": round(abs(b["dividends"]), 3) if b["dividends"] is not None else None,
+                    "shares": b["shares"],
+                    "net_income_parent": round(b["net_income_parent"], 3) if b["net_income_parent"] is not None else None,
+                    "equity_parent": round(b["equity"] - b["minority_equity"], 3) if b["equity"] is not None else None,
                 }
             )
     return results
@@ -341,7 +379,7 @@ def parse_cvm_fii_zip_bytes(
             }
         return latest[cnpj]
 
-    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+    with _open_zip(zip_bytes) as zf:
         names = zf.namelist()
         # 1. geral -> fund_name, reference_date
         for fname in [n for n in names if "geral" in n.lower() and n.lower().endswith(".csv")]:
@@ -470,6 +508,9 @@ def upsert_cvm_statements(db: Session, parsed_rows: list[dict]) -> list[str]:
         existing.capex = r["capex"]
         existing.free_cash_flow = r["free_cash_flow"]
         existing.dividends_paid = r["dividends_paid"]
+        existing.shares = r["shares"] or existing.shares  # the previous year in a newer file has no share count
+        existing.net_income_parent = r["net_income_parent"]
+        existing.equity_parent = r["equity_parent"]
         existing.source = "cvm_dfp"
         existing.updated_at = now
         synced_tickers.add(r["ticker"])

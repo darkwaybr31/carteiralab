@@ -6,7 +6,7 @@ import {
   parseTerminalCommand,
   resolveTerminalSymbol,
 } from '../src/utils/terminalCommands.ts';
-import { formatNative, safeExternalHref } from '../src/utils/format.ts';
+import { formatDecimal, formatNative, safeExternalHref } from '../src/utils/format.ts';
 
 test('Command Bar parses legacy B3 aliases and Bloomberg function commands', () => {
   assert.deepEqual(parseTerminalCommand('EMBR3 RV', 'GP'), {
@@ -70,4 +70,35 @@ test('safeExternalHref blocks javascript: and data: XSS URLs', () => {
   assert.equal(safeExternalHref('data:text/html,<script>alert(1)</script>'), undefined);
   assert.equal(safeExternalHref(''), undefined);
   assert.equal(safeExternalHref(null), undefined);
+});
+
+test('Decimals follow the Brazilian format', () => {
+  assert.equal(formatDecimal(1234.5), '1.234,50');
+  assert.equal(formatDecimal(-0.256, 1), '-0,3');
+  assert.equal(formatDecimal(17.5, 0), '18');
+});
+
+test('Every label of the app points to a control', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../src/components/', import.meta.url);
+  for (const file of readdirSync(dir)) {
+    const source = readFileSync(new URL(file, dir), 'utf8');
+    for (const [, id] of source.matchAll(/htmlFor="([^"]+)"/g)) {
+      assert.ok(source.includes(`id="${id}"`), `${file}: label without control ${id}`);
+    }
+    const ids = [...source.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(new Set(ids).size, ids.length, `${file}: repeated id`);
+  }
+});
+
+test('Localized text never feeds a number or an input', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../src/components/', import.meta.url);
+  for (const file of readdirSync(dir)) {
+    const source = readFileSync(new URL(file, dir), 'utf8');
+    // "1.234,50" is not a valid number: Number() gives NaN and <input type="number"> shows nothing
+    assert.doesNotMatch(source, /(Number|parseFloat|String|useState[^(]*)\(\s*format(Decimal|BRL|Pct)\(/, file);
+    assert.doesNotMatch(source, /value=\{\s*format(Decimal|BRL|Pct)\(/, file);
+    assert.doesNotMatch(source, /const \w*(Value|Price|Qty|Amount) = [^;]*formatDecimal\(/, file);
+  }
 });

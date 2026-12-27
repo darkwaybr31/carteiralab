@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Database, Download, Plus, RotateCcw, Upload, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { BackupInfo } from '../types';
+import { formatDecimal } from '../utils/format';
 
 interface BackupModalProps {
   onClose: () => void;
@@ -10,7 +11,7 @@ interface BackupModalProps {
 
 const formatSize = (bytes: number) =>
   bytes >= 1024 * 1024
-    ? `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`
+    ? `${formatDecimal(bytes / 1024 / 1024, 1)} MB`
     : `${Math.ceil(bytes / 1024)} KB`;
 
 const secondaryBtn =

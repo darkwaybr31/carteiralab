@@ -569,6 +569,7 @@ class ScreenerItem(BaseModel):
     sector: str
     price: float
     price_from_catalog: bool = False
+    fundamentals_source: str = "Catálogo"  # or "CVM 2025"
     pe_ratio: float | None = None
     pb_ratio: float | None = None
     ev_ebitda: float | None = None
@@ -1542,7 +1543,7 @@ class IpsCheckItemOut(BaseModel):
 class PolicyStatementOut(PolicyStatementUpdate):
     id: int = 1
     updated_at: datetime | None = None
-    adherence_score_pct: int = 100
+    adherence_score_pct: int | None = None  # None while the portfolio is empty
     checks: list[IpsCheckItemOut] = []
 
 

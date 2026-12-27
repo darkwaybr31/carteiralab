@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 import html
+import math
+
 from sqlalchemy.orm import Session
 
-from app.models import AlertRule, InvestmentDecisionLog, PolicyStatement, StudyChecklist
+from app.models import AlertRule, Asset, InvestmentDecisionLog, PolicyStatement, SplitEvent, StudyChecklist
 from app.schemas import (
     AlertRuleCreate,
     AlertRuleEvaluatedOut,
@@ -23,12 +25,15 @@ from app.schemas import (
     PolicyStatementUpdate,
 )
 from app.services.dividends import build_dividends_summary
+from app.services.fiscal import fmt_number, fmt_signed
 from app.services.performance import build_portfolio_performance
 from app.services.portfolio import build_portfolio_summary
 from app.services.quant_lab import build_quant_lab
 from app.services.risk import build_risk_analysis
-from app.services.fiscal import fmt_number
 from app.services.taxes_br import build_tax_report
+
+
+SELL_ACTIONS = ("venda",)  # a falling price proves the decision right
 
 
 def ensure_default_ips(db: Session) -> PolicyStatement:
@@ -47,6 +52,8 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
     active_holdings = [h for h in summary.holdings if h.current_value_brl > 1.0]
 
     checks: list[IpsCheckItemOut] = []
+    if not active_holdings:
+        return _policy_out(ips, None, checks)  # nothing to measure against the policy yet
 
     # 1) Max single asset weight
     if active_holdings:
@@ -61,8 +68,8 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
                 rule_key="max_single_asset",
                 label="Limite Máximo por Ativo Individual",
                 status=status_1,
-                current_value=f"{top.ticker}: {top.current_weight_pct:.1f}%",
-                limit_value=f"≤ {ips.max_single_asset_pct:.1f}%",
+                current_value=f"{top.ticker}: {fmt_number(top.current_weight_pct, 1)}%",
+                limit_value=f"≤ {fmt_number(ips.max_single_asset_pct, 1)}%",
                 detail=(
                     f"{top.ticker} ultrapassou o teto individual definido no IPS."
                     if status_1 == "breach"
@@ -85,10 +92,10 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
                 rule_key="max_sector",
                 label="Limite Máximo por Setor (Renda Variável)",
                 status=status_2,
-                current_value=f"{top_sec}: {top_sec_w:.1f}%",
-                limit_value=f"≤ {ips.max_sector_pct:.1f}%",
+                current_value=f"{top_sec}: {fmt_number(top_sec_w, 1)}%",
+                limit_value=f"≤ {fmt_number(ips.max_sector_pct, 1)}%",
                 detail=(
-                    f"Setor '{top_sec}' excede o limite setorial de {ips.max_sector_pct:.1f}%."
+                    f"Setor '{top_sec}' excede o limite setorial de {fmt_number(ips.max_sector_pct, 1)}%."
                     if status_2 == "breach"
                     else f"Concentração setorial controlada (maior: {top_sec})."
                 ),
@@ -107,8 +114,8 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
             rule_key="min_usd",
             label="Proteção Cambial Mínima (USD)",
             status=status_3,
-            current_value=f"{usd_w:.1f}% em USD",
-            limit_value=f"≥ {ips.min_usd_exposure_pct:.1f}%",
+            current_value=f"{fmt_number(usd_w, 1)}% em USD",
+            limit_value=f"≥ {fmt_number(ips.min_usd_exposure_pct, 1)}%",
             detail=(
                 "Exposição cambial abaixo da meta mínima do IPS — priorize aportes internacionais."
                 if status_3 != "ok"
@@ -130,7 +137,7 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
                 if low_score
                 else "100% aprovados"
             ),
-            limit_value=f"Nota ≥ {ips.min_quality_score:.1f}",
+            limit_value=f"Nota ≥ {fmt_number(ips.min_quality_score, 1)}",
             detail=(
                 "Revise a tese dos ativos com nota inferior ao mínimo exigido no IPS."
                 if low_score
@@ -148,11 +155,11 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
             label="Banda de Tolerância por Classe (Rebalanceamento)",
             status=status_5,
             current_value=(
-                ", ".join(f"{c.label} ({c.diff_pct:+.1f} p.p.)" for c in breached_classes[:2])
+                ", ".join(f"{c.label} ({fmt_signed(c.diff_pct, 1)} p.p.)" for c in breached_classes[:2])
                 if breached_classes
                 else "Todas dentro da banda"
             ),
-            limit_value=f"± {ips.rebalance_band_pp:.1f} p.p.",
+            limit_value=f"± {fmt_number(ips.rebalance_band_pp, 1)} p.p.",
             detail=(
                 "Há classes fora da banda de tolerância: use a Calculadora de Rebalanceamento para convergir via aporte."
                 if breached_classes
@@ -161,12 +168,11 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
         )
     )
 
-    if checks:
-        pts = sum(1.0 if c.status == "ok" else (0.5 if c.status == "warning" else 0.0) for c in checks)
-        adherence = int(round((pts / len(checks)) * 100.0))
-    else:
-        adherence = 100
+    pts = sum(1.0 if c.status == "ok" else (0.5 if c.status == "warning" else 0.0) for c in checks)
+    return _policy_out(ips, int(round((pts / len(checks)) * 100.0)), checks)
 
+
+def _policy_out(ips: PolicyStatement, adherence: int | None, checks: list[IpsCheckItemOut]) -> PolicyStatementOut:
     return PolicyStatementOut(
         id=ips.id,
         investor_profile=ips.investor_profile,  # type: ignore[arg-type]
@@ -198,9 +204,21 @@ def update_ips(db: Session, payload: PolicyStatementUpdate) -> PolicyStatementOu
 # ------------------------------------------------------------
 # Decision Journal (Pre-Mortem & Post-Mortem)
 # ------------------------------------------------------------
+def _splits_by_ticker(db: Session) -> dict[str, list[SplitEvent]]:
+    by_symbol: dict[str, list[SplitEvent]] = {}
+    for event in db.query(SplitEvent).all():
+        by_symbol.setdefault(event.symbol, []).append(event)
+    return {a.ticker.upper(): by_symbol.get(a.yahoo_symbol or "", []) for a in db.query(Asset).all()}
+
+
+def _new_shares_since(day: date, splits: list[SplitEvent]) -> float:
+    return math.prod(e.factor for e in splits if e.event_date > day)
+
+
 def list_decision_logs(db: Session) -> list[DecisionLogOut]:
     summary = build_portfolio_summary(db)
     price_by_ticker = {h.ticker.upper(): h.current_price_native for h in summary.holdings}
+    splits_by_ticker = _splits_by_ticker(db)
     today = date.today()
     rows = (
         db.query(InvestmentDecisionLog)
@@ -212,7 +230,9 @@ def list_decision_logs(db: Session) -> list[DecisionLogOut]:
         cur_p = price_by_ticker.get(r.ticker.upper())
         ret_pct = None
         if cur_p is not None and r.price_at_decision and r.price_at_decision > 0:
-            ret_pct = round(((cur_p / r.price_at_decision) - 1.0) * 100.0, 2)
+            # Quotes are adjusted for later splits; the price written down on that day was not
+            change = cur_p * _new_shares_since(r.decision_date, splits_by_ticker.get(r.ticker.upper(), [])) / r.price_at_decision - 1.0
+            ret_pct = round((-change if r.action in SELL_ACTIONS else change) * 100.0, 2)
         due = bool(r.review_date and r.review_date <= today and r.postmortem_outcome == "em_andamento")
         out.append(
             DecisionLogOut(
@@ -311,25 +331,25 @@ def evaluate_alert_rules(db: Session) -> list[AlertRuleEvaluatedOut]:
 
         if r.rule_type == "price_below":
             if h is not None:
-                cur_label = f"{h.currency} {h.current_price_native:.2f}"
+                cur_label = f"{h.currency} {fmt_number(h.current_price_native, 2)}"
                 if r.is_active and h.current_price_native <= r.threshold:
                     triggered = True
                     severity = "good"
-                    msg = f"Oportunidade: {h.ticker} está em {cur_label} (abaixo do alvo {r.threshold:.2f})."
+                    msg = f"Oportunidade: {h.ticker} está em {cur_label} (abaixo do alvo {fmt_number(r.threshold, 2)})."
                 else:
-                    msg = f"Aguardando {h.ticker} atingir ≤ {r.threshold:.2f} (atual: {cur_label})."
+                    msg = f"Aguardando {h.ticker} atingir ≤ {fmt_number(r.threshold, 2)} (atual: {cur_label})."
             else:
                 msg = f"Ativo {tk or '?'} não encontrado na carteira."
 
         elif r.rule_type == "price_above":
             if h is not None:
-                cur_label = f"{h.currency} {h.current_price_native:.2f}"
+                cur_label = f"{h.currency} {fmt_number(h.current_price_native, 2)}"
                 if r.is_active and h.current_price_native >= r.threshold:
                     triggered = True
                     severity = "warning"
-                    msg = f"Alvo atingido: {h.ticker} superou {r.threshold:.2f} (atual: {cur_label})."
+                    msg = f"Alvo atingido: {h.ticker} superou {fmt_number(r.threshold, 2)} (atual: {cur_label})."
                 else:
-                    msg = f"Monitorando {h.ticker} ≥ {r.threshold:.2f} (atual: {cur_label})."
+                    msg = f"Monitorando {h.ticker} ≥ {fmt_number(r.threshold, 2)} (atual: {cur_label})."
             else:
                 msg = f"Ativo {tk or '?'} não encontrado na carteira."
 
@@ -338,13 +358,13 @@ def evaluate_alert_rules(db: Session) -> list[AlertRuleEvaluatedOut]:
                 ck = checklists_by_asset.get(h.asset_id)
                 if ck and ck.fair_price and h.current_price_native > 0:
                     mos = ((ck.fair_price / h.current_price_native) - 1.0) * 100.0
-                    cur_label = f"{mos:+.1f}%"
+                    cur_label = f"{fmt_signed(mos, 1)}%"
                     if r.is_active and mos >= r.threshold:
                         triggered = True
                         severity = "good"
-                        msg = f"Margem de Segurança atrativa em {h.ticker}: {mos:+.1f}% (alvo ≥ {r.threshold:.1f}%)."
+                        msg = f"Margem de Segurança atrativa em {h.ticker}: {fmt_signed(mos, 1)}% (alvo ≥ {fmt_number(r.threshold, 1)}%)."
                     else:
-                        msg = f"MoS atual de {h.ticker}: {mos:+.1f}% vs. gatilho {r.threshold:.1f}%."
+                        msg = f"MoS atual de {h.ticker}: {fmt_signed(mos, 1)}% vs. gatilho {fmt_number(r.threshold, 1)}%."
                 else:
                     msg = f"Defina um Preço-Teto no Checklist de {h.ticker} para monitorar Margem de Segurança."
             else:
@@ -352,24 +372,26 @@ def evaluate_alert_rules(db: Session) -> list[AlertRuleEvaluatedOut]:
 
         elif r.rule_type == "weight_above":
             if h is not None:
-                cur_label = f"{h.current_weight_pct:.1f}%"
+                cur_label = f"{fmt_number(h.current_weight_pct, 1)}%"
                 if r.is_active and h.current_weight_pct >= r.threshold:
                     triggered = True
                     severity = "warning"
-                    msg = f"Concentração: {h.ticker} atingiu {h.current_weight_pct:.1f}% (limite {r.threshold:.1f}%)."
+                    msg = f"Concentração: {h.ticker} atingiu {fmt_number(h.current_weight_pct, 1)}% (limite {fmt_number(r.threshold, 1)}%)."
                 else:
-                    msg = f"Peso atual de {h.ticker}: {h.current_weight_pct:.1f}% (limite {r.threshold:.1f}%)."
+                    msg = f"Peso atual de {h.ticker}: {fmt_number(h.current_weight_pct, 1)}% (limite {fmt_number(r.threshold, 1)}%)."
+            elif tk is not None:
+                msg = f"Ativo {tk} não encontrado na carteira."
             else:
                 active = [x for x in summary.holdings if x.current_value_brl > 1.0]
                 if active:
                     top = max(active, key=lambda x: x.current_weight_pct)
-                    cur_label = f"{top.ticker} ({top.current_weight_pct:.1f}%)"
+                    cur_label = f"{top.ticker} ({fmt_number(top.current_weight_pct, 1)}%)"
                     if r.is_active and top.current_weight_pct >= r.threshold:
                         triggered = True
                         severity = "warning"
-                        msg = f"Concentração global: {top.ticker} está com {top.current_weight_pct:.1f}% (teto {r.threshold:.1f}%)."
+                        msg = f"Concentração global: {top.ticker} está com {fmt_number(top.current_weight_pct, 1)}% (teto {fmt_number(r.threshold, 1)}%)."
                     else:
-                        msg = f"Maior posição ({top.ticker}: {top.current_weight_pct:.1f}%) abaixo do teto de {r.threshold:.1f}%."
+                        msg = f"Maior posição ({top.ticker}: {fmt_number(top.current_weight_pct, 1)}%) abaixo do teto de {fmt_number(r.threshold, 1)}%."
 
         elif r.rule_type == "tax_acoes_near_limit":
             cur_sales = tax.acoes_month_sales_brl
@@ -417,7 +439,7 @@ def create_alert_rule(db: Session, payload: AlertRuleCreate) -> AlertRuleEvaluat
 # Institutional Portfolio Tear-Sheet (Standalone Printable HTML/PDF)
 # ------------------------------------------------------------
 def _fmt_brl(v: float) -> str:
-    return f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"R$ {fmt_number(v)}"
 
 
 def build_tearsheet_html(db: Session) -> str:
@@ -440,10 +462,10 @@ def build_tearsheet_html(db: Session) -> str:
         <tr>
           <td><strong>{esc(h.ticker)}</strong><br><span class="muted">{esc(h.name)}</span></td>
           <td>{esc(h.asset_class_label)}</td>
-          <td class="num">{h.current_weight_pct:.1f}% <span class="muted">(meta {h.target_weight_pct:.1f}%)</span></td>
+          <td class="num">{fmt_number(h.current_weight_pct, 1)}% <span class="muted">(meta {fmt_number(h.target_weight_pct, 1)}%)</span></td>
           <td class="num">{_fmt_brl(h.cost_basis_brl)}</td>
           <td class="num"><strong>{_fmt_brl(h.current_value_brl)}</strong></td>
-          <td class="num {'pos' if h.pnl_brl >= 0 else 'neg'}">{h.pnl_pct:+.2f}%</td>
+          <td class="num {'pos' if h.pnl_brl >= 0 else 'neg'}">{fmt_signed(h.pnl_pct, 2)}%</td>
         </tr>
         """
         for h in summary.holdings
@@ -454,7 +476,7 @@ def build_tearsheet_html(db: Session) -> str:
         f"""
         <tr>
           <td><strong>{esc(s.name)}</strong></td>
-          <td class="num {'neg' if s.portfolio_impact_pct < 0 else 'pos'}">{s.portfolio_impact_pct:+.2f}%</td>
+          <td class="num {'neg' if s.portfolio_impact_pct < 0 else 'pos'}">{fmt_signed(s.portfolio_impact_pct, 2)}%</td>
           <td class="num">{_fmt_brl(s.portfolio_impact_brl)}</td>
           <td class="num">{_fmt_brl(s.post_shock_value_brl)}</td>
         </tr>
@@ -486,8 +508,9 @@ def build_tearsheet_html(db: Session) -> str:
         for j in journal
     ) or '<tr><td colspan="4" class="muted">Nenhuma decisão registrada no Diário ainda.</td></tr>'
 
-    xirr_str = f"{m.xirr_annual_pct:+.2f}% a.a." if m.xirr_annual_pct is not None else "N/D"
-    twr_ann_str = f"{m.twr_annual_pct:+.2f}% a.a." if m.twr_annual_pct is not None else "N/D"
+    xirr_str = f"{fmt_signed(m.xirr_annual_pct, 2)}% a.a." if m.xirr_annual_pct is not None else "N/D"
+    adherence_str = f"{ips.adherence_score_pct}%" if ips.adherence_score_pct is not None else "N/D"
+    twr_ann_str = f"{fmt_signed(m.twr_annual_pct, 2)}% a.a." if m.twr_annual_pct is not None else "N/D"
 
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -533,7 +556,7 @@ def build_tearsheet_html(db: Session) -> str:
       </div>
       <div style="text-align:right">
         <div style="font-weight:700;font-size:13px;">Data-base: {today_str}</div>
-        <div class="muted">USD/BRL R$ {summary.indicators.usd_brl:.2f} · CDI {summary.indicators.cdi_annual:.2f}% · IPCA {summary.indicators.ipca_annual:.2f}%</div>
+        <div class="muted">USD/BRL R$ {fmt_number(summary.indicators.usd_brl, 2)} · CDI {fmt_number(summary.indicators.cdi_annual, 2)}% · IPCA {fmt_number(summary.indicators.ipca_annual, 2)}%</div>
       </div>
     </div>
 
@@ -545,7 +568,7 @@ def build_tearsheet_html(db: Session) -> str:
       </div>
       <div class="card">
         <div class="card-k">Resultado Acumulado</div>
-        <div class="card-v {'pos' if summary.total_pnl_brl >= 0 else 'neg'}">{summary.total_pnl_pct:+.2f}%</div>
+        <div class="card-v {'pos' if summary.total_pnl_brl >= 0 else 'neg'}">{fmt_signed(summary.total_pnl_pct, 2)}%</div>
         <div class="muted">{_fmt_brl(summary.total_pnl_brl)} · Proventos {_fmt_brl(summary.total_dividends_brl)}</div>
       </div>
       <div class="card">
@@ -555,20 +578,20 @@ def build_tearsheet_html(db: Session) -> str:
       </div>
       <div class="card">
         <div class="card-k">Aderência ao IPS</div>
-        <div class="card-v {'pos' if ips.adherence_score_pct >= 80 else 'neg'}">{ips.adherence_score_pct}%</div>
-        <div class="muted">Perfil {esc(ips.investor_profile)} · USD {summary.usd_exposure_pct:.1f}%</div>
+        <div class="card-v {'pos' if (ips.adherence_score_pct or 0) >= 80 else 'neg'}">{adherence_str}</div>
+        <div class="muted">Perfil {esc(ips.investor_profile)} · USD {fmt_number(summary.usd_exposure_pct, 1)}%</div>
       </div>
     </div>
 
     <div class="grid">
       <div class="card">
         <div class="card-k">Volatilidade / Sharpe</div>
-        <div class="card-v">{rm.annualized_vol_pct:.2f}% / {rm.sharpe_ratio:.2f}</div>
-        <div class="muted">Sortino: {rm.sortino_ratio:.2f} · Beta IBOV: {rm.beta_vs_ibov:.2f}</div>
+        <div class="card-v">{fmt_number(rm.annualized_vol_pct, 2)}% / {fmt_number(rm.sharpe_ratio, 2)}</div>
+        <div class="muted">Sortino: {fmt_number(rm.sortino_ratio, 2)} · Beta IBOV: {fmt_number(rm.beta_vs_ibov, 2)}</div>
       </div>
       <div class="card">
         <div class="card-k">Max Drawdown / VaR 95%</div>
-        <div class="card-v neg">{rm.max_drawdown_pct:.2f}%</div>
+        <div class="card-v neg">{fmt_number(rm.max_drawdown_pct, 2)}%</div>
         <div class="muted">VaR 95% diário: {_fmt_brl(rm.var_95_daily_brl)}</div>
       </div>
       <div class="card">

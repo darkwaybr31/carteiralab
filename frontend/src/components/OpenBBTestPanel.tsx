@@ -21,7 +21,13 @@ import {
 } from 'recharts';
 import { useOpenBB } from '../hooks/useOpenBB';
 import type { OpenBBProvider } from '../types';
-import { formatDateBR, formatNative, formatPct, safeExternalHref } from '../utils/format';
+import {
+  formatDateBR,
+  formatDecimal,
+  formatNative,
+  formatPct,
+  safeExternalHref,
+} from '../utils/format';
 
 const SAMPLE_SYMBOLS = ['ITUB4.SA', 'WEGE3.SA', 'PETR4.SA', 'HGLG11.SA', 'AAPL', 'VOO', 'BTC-USD'];
 
@@ -157,10 +163,10 @@ export function OpenBBTestPanel() {
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
         <form onSubmit={handleRun} className="grid grid-cols-1 gap-3 md:grid-cols-12">
           <div className="md:col-span-3">
-            <label className="block text-[11px] font-semibold text-slate-600">
+            <label htmlFor="open-b-b-test-panel-1" className="block text-[11px] font-semibold text-slate-600">
               Ticker / Símbolo
             </label>
-            <input
+            <input id="open-b-b-test-panel-1"
               type="text"
               value={symbol}
               onChange={(e) => setSymbol(e.target.value)}
@@ -170,8 +176,8 @@ export function OpenBBTestPanel() {
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-600">Provider OpenBB v5</label>
-            <select
+            <label htmlFor="open-b-b-test-panel-2" className="block text-[11px] font-semibold text-slate-600">Provider OpenBB v5</label>
+            <select id="open-b-b-test-panel-2"
               value={provider}
               onChange={(e) => setProvider(e.target.value as OpenBBProvider)}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
@@ -184,8 +190,8 @@ export function OpenBBTestPanel() {
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-600">Histórico</label>
-            <select
+            <label htmlFor="open-b-b-test-panel-3" className="block text-[11px] font-semibold text-slate-600">Histórico</label>
+            <select id="open-b-b-test-panel-3"
               value={days}
               onChange={(e) => setDays(Number(e.target.value))}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
@@ -198,12 +204,12 @@ export function OpenBBTestPanel() {
           </div>
 
           <div className="md:col-span-3">
-            <label className="block text-[11px] font-semibold text-slate-600">
+            <label htmlFor="open-b-b-test-panel-4" className="block text-[11px] font-semibold text-slate-600">
               URL OpenBB API (opcional)
             </label>
             <div className="relative mt-1">
               <Plug className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
+              <input id="open-b-b-test-panel-4"
                 type="text"
                 value={customApiUrl}
                 onChange={(e) => setCustomApiUrl(e.target.value)}
@@ -319,9 +325,9 @@ export function OpenBBTestPanel() {
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
-                  { label: 'P/L', val: fundamentals?.pe_ratio != null ? `${fundamentals.pe_ratio.toFixed(2)}x` : '—' },
-                  { label: 'P/VP', val: fundamentals?.pb_ratio != null ? `${fundamentals.pb_ratio.toFixed(2)}x` : '—' },
-                  { label: 'EV/EBITDA', val: fundamentals?.ev_ebitda != null ? `${fundamentals.ev_ebitda.toFixed(2)}x` : '—' },
+                  { label: 'P/L', val: fundamentals?.pe_ratio != null ? `${formatDecimal(fundamentals.pe_ratio, 2)}x` : '—' },
+                  { label: 'P/VP', val: fundamentals?.pb_ratio != null ? `${formatDecimal(fundamentals.pb_ratio, 2)}x` : '—' },
+                  { label: 'EV/EBITDA', val: fundamentals?.ev_ebitda != null ? `${formatDecimal(fundamentals.ev_ebitda, 2)}x` : '—' },
                   {
                     label: 'Dividend Yield',
                     val: fundamentals?.dividend_yield_pct != null ? formatPct(fundamentals.dividend_yield_pct) : '—',

@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import NamedTuple
 
@@ -13,6 +14,7 @@ DEFAULT_INDICATORS = {
     "IPCA_ANNUAL": 4.65,
 }
 
+PARALLEL_DOWNLOADS = 6  # more than this and Yahoo starts refusing requests
 BCB_WINDOW_DAYS = 3650  # just under the 10-year limit
 
 BENCHMARK_YAHOO_SYMBOLS = ["^BVSP", "^GSPC", "USDBRL=X"]
@@ -254,39 +256,38 @@ def refresh_market_data(db: Session, include_history: bool = True) -> tuple[int,
             if include_history:
                 history_saved += _upsert_history_points(db, "BCB:IPCA", ipca_dated, "bcb")
 
-        # 4. Benchmarks history (^BVSP, ^GSPC, USDBRL=X)
-        if include_history:
-            for b_sym in BENCHMARK_YAHOO_SYMBOLS:
-                pts = _fetch_yahoo_history(client, b_sym, history_start).closes
-                history_saved += _upsert_history_points(db, b_sym, pts, "yahoo")
-
-        # 5. Asset quotes + history
-        assets = db.query(Asset).all()
+        # 4. Benchmarks and assets: download in parallel, then write from this thread (the session is not thread-safe)
+        symbols: dict[int, str] = {}
+        assets = [a for a in db.query(Asset).all() if a.asset_class != "renda_fixa"]
         for asset in assets:
-            if asset.asset_class == "renda_fixa":
-                continue
             symbol = asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class, asset.currency)
-            if not symbol:
-                continue
-            if include_history:
-                pts, splits = _fetch_yahoo_history(client, symbol, history_start)
-                upsert_split_events(db, symbol, splits)
-                if pts:
-                    history_saved += _upsert_history_points(db, symbol, pts, "yahoo")
-                    asset.last_price = round(pts[-1][1], 6 if asset.asset_class == "cripto" else 2)
-                    asset.price_updated_at = now
-                    asset.price_source = "live"
-                    updated_assets += 1
-                    continue
+            if symbol:
+                symbols[asset.id] = symbol
 
-            price = _fetch_yahoo_price(client, symbol)
-            if price is not None:
-                asset.last_price = round(price, 6 if asset.asset_class == "cripto" else 2)
-                asset.price_updated_at = now
-                asset.price_source = "live"
-                updated_assets += 1
-            else:
+        def download(symbol: str) -> tuple[YahooHistory, float | None]:
+            history = _fetch_yahoo_history(client, symbol, history_start) if include_history else YahooHistory([], [])
+            if history.closes:
+                return history, history.closes[-1][1]
+            return history, None if symbol in BENCHMARK_YAHOO_SYMBOLS else _fetch_yahoo_price(client, symbol)
+
+        wanted = list(dict.fromkeys([*(BENCHMARK_YAHOO_SYMBOLS if include_history else []), *symbols.values()]))
+        with ThreadPoolExecutor(max_workers=PARALLEL_DOWNLOADS) as pool:
+            downloads = dict(zip(wanted, pool.map(download, wanted)))
+
+        for symbol, (history, _) in downloads.items():
+            history_saved += _upsert_history_points(db, symbol, history.closes, "yahoo")
+            if symbol not in BENCHMARK_YAHOO_SYMBOLS:
+                upsert_split_events(db, symbol, history.splits)
+
+        for asset in assets:
+            price = downloads[symbols[asset.id]][1] if asset.id in symbols else None
+            if price is None:
                 failed_assets.append(asset.ticker)
+                continue
+            asset.last_price = round(price, 6 if asset.asset_class == "cripto" else 2)
+            asset.price_updated_at = now
+            asset.price_source = "live"
+            updated_assets += 1
 
     db.commit()
     return updated_assets, failed_assets, history_saved

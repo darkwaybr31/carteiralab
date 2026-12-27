@@ -240,7 +240,7 @@ export function GovernancePanel({
               }`}
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              IPS ({ips?.adherence_score_pct ?? 100}%)
+              IPS{ips?.adherence_score_pct != null ? ` (${ips.adherence_score_pct}%)` : ''}
             </button>
             <button
               onClick={() => setSubTab('journal')}
@@ -265,7 +265,7 @@ export function GovernancePanel({
               <Bell className="h-3.5 w-3.5" />
               Alertas
               {triggeredCount > 0 && (
-                <span className="rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white">
+                <span className="rounded-full bg-rose-700 px-1.5 text-[10px] font-bold text-white">
                   {triggeredCount}
                 </span>
               )}
@@ -287,14 +287,14 @@ export function GovernancePanel({
                   </div>
                   <div
                     className={`mt-1 text-3xl font-extrabold tabular-nums ${
-                      ips.adherence_score_pct >= 80
+                      (ips.adherence_score_pct ?? 0) >= 80
                         ? 'text-emerald-600'
-                        : ips.adherence_score_pct >= 60
+                        : (ips.adherence_score_pct ?? 0) >= 60
                           ? 'text-amber-600'
                           : 'text-rose-600'
                     }`}
                   >
-                    {ips.adherence_score_pct}%
+                    {ips.adherence_score_pct != null ? `${ips.adherence_score_pct}%` : 'Não aplicável'}
                   </div>
                 </div>
                 <span className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-semibold capitalize text-slate-700">
@@ -305,17 +305,22 @@ export function GovernancePanel({
               <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                 <div
                   className={`h-full rounded-full transition-all ${
-                    ips.adherence_score_pct >= 80
+                    (ips.adherence_score_pct ?? 0) >= 80
                       ? 'bg-emerald-500'
-                      : ips.adherence_score_pct >= 60
+                      : (ips.adherence_score_pct ?? 0) >= 60
                         ? 'bg-amber-500'
                         : 'bg-rose-500'
                   }`}
-                  style={{ width: `${ips.adherence_score_pct}%` }}
+                  style={{ width: `${ips.adherence_score_pct ?? 0}%` }}
                 />
               </div>
 
               <div className="mt-4 space-y-2.5">
+                {ips.checks.length === 0 && (
+                  <p className="text-xs text-slate-500">
+                    Registre a primeira compra para comparar a carteira com a sua política.
+                  </p>
+                )}
                 {ips.checks.map((c) => (
                   <div
                     key={c.rule_key}
@@ -373,8 +378,8 @@ export function GovernancePanel({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
               <div>
-                <label className="font-semibold text-slate-700">Perfil de Risco</label>
-                <select
+                <label htmlFor="governance-panel-1" className="font-semibold text-slate-700">Perfil de Risco</label>
+                <select id="governance-panel-1"
                   value={ipsDraft.investor_profile}
                   onChange={(e) =>
                     setIpsDraft({
@@ -390,8 +395,8 @@ export function GovernancePanel({
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Horizonte (anos)</label>
-                <input
+                <label htmlFor="governance-panel-2" className="font-semibold text-slate-700">Horizonte (anos)</label>
+                <input id="governance-panel-2"
                   type="number"
                   min={1}
                   max={60}
@@ -401,8 +406,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Meta Aporte Mensal (R$)</label>
-                <input
+                <label htmlFor="governance-panel-3" className="font-semibold text-slate-700">Meta Aporte Mensal (R$)</label>
+                <input id="governance-panel-3"
                   type="number"
                   min={0}
                   step={100}
@@ -417,8 +422,8 @@ export function GovernancePanel({
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 text-xs">
               <div>
-                <label className="font-semibold text-slate-700">Máx/Ativo (%)</label>
-                <input
+                <label htmlFor="governance-panel-4" className="font-semibold text-slate-700">Máx/Ativo (%)</label>
+                <input id="governance-panel-4"
                   type="number"
                   min={1}
                   max={100}
@@ -431,8 +436,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Máx/Setor (%)</label>
-                <input
+                <label htmlFor="governance-panel-5" className="font-semibold text-slate-700">Máx/Setor (%)</label>
+                <input id="governance-panel-5"
                   type="number"
                   min={5}
                   max={100}
@@ -443,8 +448,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Mín USD (%)</label>
-                <input
+                <label htmlFor="governance-panel-6" className="font-semibold text-slate-700">Mín USD (%)</label>
+                <input id="governance-panel-6"
                   type="number"
                   min={0}
                   max={100}
@@ -457,8 +462,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Nota Mínima</label>
-                <input
+                <label htmlFor="governance-panel-7" className="font-semibold text-slate-700">Nota Mínima</label>
+                <input id="governance-panel-7"
                   type="number"
                   min={0}
                   max={10}
@@ -471,8 +476,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Banda (±p.p.)</label>
-                <input
+                <label htmlFor="governance-panel-8" className="font-semibold text-slate-700">Banda (±p.p.)</label>
+                <input id="governance-panel-8"
                   type="number"
                   min={1}
                   max={25}
@@ -487,8 +492,8 @@ export function GovernancePanel({
             </div>
 
             <div className="text-xs">
-              <label className="font-semibold text-slate-700">Declaração de Missão &amp; Filosofia</label>
-              <textarea
+              <label htmlFor="governance-panel-9" className="font-semibold text-slate-700">Declaração de Missão &amp; Filosofia</label>
+              <textarea id="governance-panel-9"
                 rows={3}
                 value={ipsDraft.mission_statement}
                 onChange={(e) => setIpsDraft({ ...ipsDraft, mission_statement: e.target.value })}
@@ -497,8 +502,8 @@ export function GovernancePanel({
             </div>
 
             <div className="text-xs">
-              <label className="font-semibold text-slate-700">Critérios Objetivos de Saída / Venda</label>
-              <textarea
+              <label htmlFor="governance-panel-10" className="font-semibold text-slate-700">Critérios Objetivos de Saída / Venda</label>
+              <textarea id="governance-panel-10"
                 rows={3}
                 value={ipsDraft.sell_criteria}
                 onChange={(e) => setIpsDraft({ ...ipsDraft, sell_criteria: e.target.value })}
@@ -521,8 +526,8 @@ export function GovernancePanel({
             </h3>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-6 text-xs">
               <div>
-                <label className="font-semibold text-slate-700">Ticker</label>
-                <input
+                <label htmlFor="governance-panel-11" className="font-semibold text-slate-700">Ticker</label>
+                <input id="governance-panel-11"
                   type="text"
                   required
                   value={jTicker}
@@ -532,8 +537,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Decisão</label>
-                <select
+                <label htmlFor="governance-panel-12" className="font-semibold text-slate-700">Decisão</label>
+                <select id="governance-panel-12"
                   value={jAction}
                   onChange={(e) => setJAction(e.target.value as DecisionLog['action'])}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
@@ -545,8 +550,8 @@ export function GovernancePanel({
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Data</label>
-                <input
+                <label htmlFor="governance-panel-13" className="font-semibold text-slate-700">Data</label>
+                <input id="governance-panel-13"
                   type="date"
                   value={jDate}
                   onChange={(e) => setJDate(e.target.value)}
@@ -554,8 +559,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Preço na Data</label>
-                <input
+                <label htmlFor="governance-panel-14" className="font-semibold text-slate-700">Preço na Data</label>
+                <input id="governance-panel-14"
                   type="number"
                   step="any"
                   value={jPrice}
@@ -565,8 +570,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Convicção (1–5)</label>
-                <input
+                <label htmlFor="governance-panel-15" className="font-semibold text-slate-700">Convicção (1–5)</label>
+                <input id="governance-panel-15"
                   type="number"
                   min={1}
                   max={5}
@@ -576,8 +581,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Revisão Post-Mortem</label>
-                <input
+                <label htmlFor="governance-panel-16" className="font-semibold text-slate-700">Revisão Post-Mortem</label>
+                <input id="governance-panel-16"
                   type="date"
                   value={jReviewDate}
                   onChange={(e) => setJReviewDate(e.target.value)}
@@ -588,10 +593,10 @@ export function GovernancePanel({
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
               <div>
-                <label className="font-semibold text-slate-700">
+                <label htmlFor="governance-panel-17" className="font-semibold text-slate-700">
                   Por que estou tomando esta decisão? (Tese)
                 </label>
-                <textarea
+                <textarea id="governance-panel-17"
                   rows={2}
                   required
                   value={jRationale}
@@ -601,10 +606,10 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">
+                <label htmlFor="governance-panel-18" className="font-semibold text-slate-700">
                   Pre-Mortem: o que invalidaria esta tese em 12 meses?
                 </label>
-                <textarea
+                <textarea id="governance-panel-18"
                   rows={2}
                   required
                   value={jPremortem}
@@ -662,7 +667,7 @@ export function GovernancePanel({
                               : 'bg-rose-50 text-rose-700'
                           }`}
                         >
-                          Desde decisão: {formatPct(j.return_since_decision_pct, true)}
+                          {j.action === 'venda' ? 'Resultado da venda' : 'Desde decisão'}: {formatPct(j.return_since_decision_pct, true)}
                         </span>
                       )}
                       {j.review_due && (
@@ -725,8 +730,8 @@ export function GovernancePanel({
             </h3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 text-xs">
               <div>
-                <label className="font-semibold text-slate-700">Tipo de Gatilho</label>
-                <select
+                <label htmlFor="governance-panel-19" className="font-semibold text-slate-700">Tipo de Gatilho</label>
+                <select id="governance-panel-19"
                   value={aType}
                   onChange={(e) => setAType(e.target.value as AlertRuleType)}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
@@ -741,10 +746,10 @@ export function GovernancePanel({
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700">
+                <label htmlFor="governance-panel-20" className="font-semibold text-slate-700">
                   Ticker {aType === 'weight_above' ? '(vazio = qualquer)' : ''}
                 </label>
-                <input
+                <input id="governance-panel-20"
                   type="text"
                   disabled={aType === 'tax_acoes_near_limit'}
                   value={aType === 'tax_acoes_near_limit' ? '' : aTicker}
@@ -754,8 +759,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Gatilho (Valor / %)</label>
-                <input
+                <label htmlFor="governance-panel-21" className="font-semibold text-slate-700">Gatilho (Valor / %)</label>
+                <input id="governance-panel-21"
                   type="number"
                   step="any"
                   required
@@ -765,8 +770,8 @@ export function GovernancePanel({
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Descrição Curta</label>
-                <input
+                <label htmlFor="governance-panel-22" className="font-semibold text-slate-700">Descrição Curta</label>
+                <input id="governance-panel-22"
                   type="text"
                   value={aLabel}
                   onChange={(e) => setALabel(e.target.value)}

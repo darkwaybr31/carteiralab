@@ -24,7 +24,7 @@ import type {
   TickerLookupResponse,
   ValuationResponse,
 } from '../types';
-import { CLASS_META, formatNative, formatPct } from '../utils/format';
+import { CLASS_META, formatDecimal, formatNative, formatPct } from '../utils/format';
 
 export type StudySubTab = 'screener' | 'valuation' | 'checklists';
 
@@ -451,13 +451,15 @@ export function ScreenerPanel({
             <form onSubmit={handleLookup} className="flex flex-wrap items-center gap-2.5">
               <input
                 type="text"
-                value={lookupTicker}
+                aria-label="Ticker para pesquisar"
+                  value={lookupTicker}
                 onChange={(e) => setLookupTicker(e.target.value)}
                 placeholder="Ex: VALE3, MXRF11, AAPL, QQQ, SOL..."
                 className="w-full max-w-xs rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold uppercase focus:border-slate-900 focus:outline-none"
               />
               <select
-                value={lookupClass}
+                aria-label="Classe do ativo pesquisado"
+                  value={lookupClass}
                 onChange={(e) => setLookupClass(e.target.value as AssetClass)}
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700"
               >
@@ -560,7 +562,7 @@ export function ScreenerPanel({
                       Adicionar à Carteira
                     </button>
                   )}
-                  <button
+                  <button aria-label="Fechar"
                     onClick={() => setSelectedXray(null)}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
                   >
@@ -610,6 +612,11 @@ export function ScreenerPanel({
                     <div className="text-[11px] text-slate-500">Preço Atual</div>
                     <div className="mt-1 text-base font-bold text-slate-900 tabular-nums">
                       {formatNative(selectedXray.price, selectedXray.currency)}
+                      {selectedXray.asset_class === 'acoes_br' && (
+                        <span className="ml-2 text-[10px] font-normal text-slate-500">
+                          Indicadores: {selectedXray.fundamentals_source}
+                        </span>
+                      )}
                       {selectedXray.price_from_catalog && (
                         <span title="Preço de referência do catálogo. Adicione o ativo à carteira e atualize as cotações para usar o preço atual." className="ml-1 text-[10px] font-normal text-slate-500">
                           ref.
@@ -681,7 +688,7 @@ export function ScreenerPanel({
               <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6">
                 {(selectedXray.asset_class === 'fiis'
                   ? [
-                      { label: 'P/VP', val: selectedXray.pb_ratio ? `${selectedXray.pb_ratio.toFixed(2)}x` : '—' },
+                      { label: 'P/VP', val: selectedXray.pb_ratio ? `${formatDecimal(selectedXray.pb_ratio, 2)}x` : '—' },
                       { label: 'VPA', val: selectedXray.vpa ? formatNative(selectedXray.vpa, selectedXray.currency) : '—' },
                       { label: 'DY 12m', val: selectedXray.dividend_yield_pct ? formatPct(selectedXray.dividend_yield_pct) : '—' },
                       { label: 'Vacância', val: selectedXray.vacancy_pct !== null ? formatPct(selectedXray.vacancy_pct) : '—' },
@@ -689,15 +696,15 @@ export function ScreenerPanel({
                       { label: 'Ativos / CRIs', val: selectedXray.properties_count !== null ? String(selectedXray.properties_count) : '—' },
                     ]
                   : [
-                      { label: 'P/L', val: selectedXray.pe_ratio ? `${selectedXray.pe_ratio.toFixed(1)}x` : '—' },
-                      { label: 'P/VP', val: selectedXray.pb_ratio ? `${selectedXray.pb_ratio.toFixed(2)}x` : '—' },
-                      { label: 'EV/EBITDA', val: selectedXray.ev_ebitda ? `${selectedXray.ev_ebitda.toFixed(1)}x` : '—' },
+                      { label: 'P/L', val: selectedXray.pe_ratio ? `${formatDecimal(selectedXray.pe_ratio, 1)}x` : '—' },
+                      { label: 'P/VP', val: selectedXray.pb_ratio ? `${formatDecimal(selectedXray.pb_ratio, 2)}x` : '—' },
+                      { label: 'EV/EBITDA', val: selectedXray.ev_ebitda ? `${formatDecimal(selectedXray.ev_ebitda, 1)}x` : '—' },
                       { label: 'ROE', val: selectedXray.roe_pct ? formatPct(selectedXray.roe_pct) : '—' },
                       { label: 'ROIC', val: selectedXray.roic_pct ? formatPct(selectedXray.roic_pct) : '—' },
                       { label: 'Margem Líq.', val: selectedXray.net_margin_pct ? formatPct(selectedXray.net_margin_pct) : '—' },
                       { label: 'Margem EBITDA', val: selectedXray.ebitda_margin_pct ? formatPct(selectedXray.ebitda_margin_pct) : '—' },
-                      { label: 'Dív.Líq / EBITDA', val: selectedXray.debt_ebitda !== null ? `${selectedXray.debt_ebitda.toFixed(1)}x` : '—' },
-                      { label: 'Liq. Corrente', val: selectedXray.current_liquidity ? `${selectedXray.current_liquidity.toFixed(2)}x` : '—' },
+                      { label: 'Dív.Líq / EBITDA', val: selectedXray.debt_ebitda !== null ? `${formatDecimal(selectedXray.debt_ebitda, 1)}x` : '—' },
+                      { label: 'Liq. Corrente', val: selectedXray.current_liquidity ? `${formatDecimal(selectedXray.current_liquidity, 2)}x` : '—' },
                       { label: 'Payout', val: selectedXray.payout_pct ? formatPct(selectedXray.payout_pct) : '—' },
                       { label: 'CAGR Rec. 5a', val: selectedXray.revenue_cagr_5y_pct ? formatPct(selectedXray.revenue_cagr_5y_pct) : '—' },
                       { label: 'CAGR Lucro 5a', val: selectedXray.earnings_cagr_5y_pct ? formatPct(selectedXray.earnings_cagr_5y_pct) : '—' },
@@ -776,8 +783,8 @@ export function ScreenerPanel({
 
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600">Classe</label>
-                <select
+                <label htmlFor="screener-panel-1" className="block text-[11px] font-semibold text-slate-600">Classe</label>
+                <select id="screener-panel-1"
                   value={classFilter}
                   onChange={(e) => setClassFilter(e.target.value as 'all' | AssetClass)}
                   className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
@@ -791,8 +798,8 @@ export function ScreenerPanel({
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600">DY Mín. (%)</label>
-                <input
+                <label htmlFor="screener-panel-2" className="block text-[11px] font-semibold text-slate-600">DY Mín. (%)</label>
+                <input id="screener-panel-2"
                   type="number"
                   step="0.5"
                   value={minDy}
@@ -802,8 +809,8 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600">P/L Máx.</label>
-                <input
+                <label htmlFor="screener-panel-3" className="block text-[11px] font-semibold text-slate-600">P/L Máx.</label>
+                <input id="screener-panel-3"
                   type="number"
                   step="1"
                   value={maxPe}
@@ -813,8 +820,8 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600">P/VP Máx.</label>
-                <input
+                <label htmlFor="screener-panel-4" className="block text-[11px] font-semibold text-slate-600">P/VP Máx.</label>
+                <input id="screener-panel-4"
                   type="number"
                   step="0.1"
                   value={maxPb}
@@ -824,8 +831,8 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600">ROE Mín. (%)</label>
-                <input
+                <label htmlFor="screener-panel-5" className="block text-[11px] font-semibold text-slate-600">ROE Mín. (%)</label>
+                <input id="screener-panel-5"
                   type="number"
                   step="1"
                   value={minRoe}
@@ -835,8 +842,8 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600">Dív/EBITDA Máx.</label>
-                <input
+                <label htmlFor="screener-panel-6" className="block text-[11px] font-semibold text-slate-600">Dív/EBITDA Máx.</label>
+                <input id="screener-panel-6"
                   type="number"
                   step="0.5"
                   value={maxDebt}
@@ -846,8 +853,8 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600">Ordenar por</label>
-                <select
+                <label htmlFor="screener-panel-7" className="block text-[11px] font-semibold text-slate-600">Ordenar por</label>
+                <select id="screener-panel-7"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                   className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
@@ -915,9 +922,9 @@ export function ScreenerPanel({
                             )}
                           </td>
                           <td className="px-2.5 py-3 text-right tabular-nums text-slate-700">
-                            <div>{item.pe_ratio !== null ? `${item.pe_ratio.toFixed(1)}x` : '—'}</div>
+                            <div>{item.pe_ratio !== null ? `${formatDecimal(item.pe_ratio, 1)}x` : '—'}</div>
                             <div className="text-[11px] text-slate-400">
-                              {item.pb_ratio !== null ? `${item.pb_ratio.toFixed(2)}x` : '—'}
+                              {item.pb_ratio !== null ? `${formatDecimal(item.pb_ratio, 2)}x` : '—'}
                             </div>
                           </td>
                           <td className="px-2.5 py-3 text-right tabular-nums text-slate-700">
@@ -1025,6 +1032,7 @@ export function ScreenerPanel({
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-slate-500">Carregar ativo:</span>
                 <select
+                  aria-label="Carregar indicadores de um ativo"
                   value={valTicker}
                   onChange={(e) => {
                     const found = items.find((i) => i.ticker === e.target.value);
@@ -1045,10 +1053,10 @@ export function ScreenerPanel({
 
             <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-8" className="block text-xs font-semibold text-slate-700">
                   Preço Atual ({valCurrency})
                 </label>
-                <input
+                <input id="screener-panel-8"
                   type="number"
                   step="0.01"
                   min={0.01}
@@ -1058,10 +1066,10 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-9" className="block text-xs font-semibold text-slate-700">
                   LPA (Lucro/Ação 12m)
                 </label>
-                <input
+                <input id="screener-panel-9"
                   type="number"
                   step="0.01"
                   value={valLpa}
@@ -1070,10 +1078,10 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-10" className="block text-xs font-semibold text-slate-700">
                   VPA (Patrimônio/Ação)
                 </label>
-                <input
+                <input id="screener-panel-10"
                   type="number"
                   step="0.01"
                   value={valVpa}
@@ -1082,10 +1090,10 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-11" className="block text-xs font-semibold text-slate-700">
                   DPA (Dividendo/Ação 12m)
                 </label>
-                <input
+                <input id="screener-panel-11"
                   type="number"
                   step="0.01"
                   min={0}
@@ -1095,10 +1103,10 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-12" className="block text-xs font-semibold text-slate-700">
                   Yield Alvo Bazin (%)
                 </label>
-                <input
+                <input id="screener-panel-12"
                   type="number"
                   step="0.5"
                   min={2}
@@ -1110,10 +1118,10 @@ export function ScreenerPanel({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-13" className="block text-xs font-semibold text-slate-700">
                   Constante Graham
                 </label>
-                <input
+                <input id="screener-panel-13"
                   type="number"
                   step="0.5"
                   min={10}
@@ -1124,10 +1132,10 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-14" className="block text-xs font-semibold text-slate-700">
                   Taxa Desconto / TMA (%)
                 </label>
-                <input
+                <input id="screener-panel-14"
                   type="number"
                   step="0.5"
                   min={5}
@@ -1138,10 +1146,10 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-15" className="block text-xs font-semibold text-slate-700">
                   Crescimento LPA (% a.a.)
                 </label>
-                <input
+                <input id="screener-panel-15"
                   type="number"
                   step="0.5"
                   min={-5}
@@ -1152,10 +1160,10 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-16" className="block text-xs font-semibold text-slate-700">
                   Cresc. Perpétuo g (%)
                 </label>
-                <input
+                <input id="screener-panel-16"
                   type="number"
                   step="0.25"
                   min={0}
@@ -1166,10 +1174,10 @@ export function ScreenerPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="screener-panel-17" className="block text-xs font-semibold text-slate-700">
                   Anos Projeção FCD
                 </label>
-                <input
+                <input id="screener-panel-17"
                   type="number"
                   min={3}
                   max={10}
@@ -1221,7 +1229,7 @@ export function ScreenerPanel({
                   <div className="rounded-xl bg-slate-50 px-3 py-2">
                     <div className="text-[10px] text-slate-400">P/L Implícito</div>
                     <div className="font-bold text-slate-800">
-                      {valResult.implied_pe !== null ? `${valResult.implied_pe.toFixed(1)}x` : '—'}
+                      {valResult.implied_pe !== null ? `${formatDecimal(valResult.implied_pe, 1)}x` : '—'}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-50 px-3 py-2">
@@ -1300,7 +1308,7 @@ export function ScreenerPanel({
                       <div className="mt-2 flex items-baseline gap-2">
                         <span className="text-3xl font-bold text-slate-900 tabular-nums">
                           {valResult.reverse_dcf.implied_growth_5y_pct !== null
-                            ? `${valResult.reverse_dcf.implied_growth_5y_pct.toFixed(1)}% a.a.`
+                            ? `${formatDecimal(valResult.reverse_dcf.implied_growth_5y_pct, 1)}% a.a.`
                             : 'N/D'}
                         </span>
                         <span className="text-xs text-slate-500">crescimento embutido (5a)</span>
@@ -1309,8 +1317,8 @@ export function ScreenerPanel({
                         {valResult.reverse_dcf.verdict}
                       </p>
                       <div className="mt-3 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-500 tabular-nums">
-                        Premissas: TMA de <strong>{valResult.reverse_dcf.discount_rate_pct.toFixed(1)}%</strong> e perpetuidade de{' '}
-                        <strong>{valResult.reverse_dcf.terminal_growth_pct.toFixed(1)}%</strong>. Compare com o CAGR histórico da empresa para avaliar se o mercado está otimista ou conservador.
+                        Premissas: TMA de <strong>{formatDecimal(valResult.reverse_dcf.discount_rate_pct, 1)}%</strong> e perpetuidade de{' '}
+                        <strong>{formatDecimal(valResult.reverse_dcf.terminal_growth_pct, 1)}%</strong>. Compare com o CAGR histórico da empresa para avaliar se o mercado está otimista ou conservador.
                       </div>
                     </div>
                   )}
@@ -1335,14 +1343,14 @@ export function ScreenerPanel({
                             <tr className="text-[10px] font-bold uppercase text-slate-500">
                               <th className="p-1.5 text-left">TMA \ g</th>
                               {gVals.map((g) => (
-                                <th key={g} className="p-1.5">g {g.toFixed(1)}%</th>
+                                <th key={g} className="p-1.5">g {formatDecimal(g, 1)}%</th>
                               ))}
                             </tr>
                           </thead>
                           <tbody>
                             {keVals.map((ke) => (
                               <tr key={ke} className="border-t border-slate-100">
-                                <td className="p-1.5 text-left font-bold text-slate-700">{ke.toFixed(1)}%</td>
+                                <td className="p-1.5 text-left font-bold text-slate-700">{formatDecimal(ke, 1)}%</td>
                                 {gVals.map((g) => {
                                   const cell = valResult.sensitivity_matrix?.find(
                                     (c) => c.discount_rate_pct === ke && c.terminal_growth_pct === g
@@ -1572,10 +1580,10 @@ export function ScreenerPanel({
                 {/* Fair price + 1-click Graham/Bazin fill + Margin of Safety */}
                 <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label htmlFor="screener-panel-18" className="block text-xs font-semibold text-slate-700">
                       Preço-Teto / Preço Justo ({activeChecklist.currency})
                     </label>
-                    <input
+                    <input id="screener-panel-18"
                       type="number"
                       step="any"
                       min={0}
@@ -1637,10 +1645,10 @@ export function ScreenerPanel({
                 {/* Thesis & Risks */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label htmlFor="screener-panel-19" className="block text-xs font-semibold text-slate-700">
                       Tese de Investimento (Por que sou sócio?)
                     </label>
-                    <textarea
+                    <textarea id="screener-panel-19"
                       rows={4}
                       value={thesisNotes}
                       onChange={(e) => setThesisNotes(e.target.value)}
@@ -1649,10 +1657,10 @@ export function ScreenerPanel({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label htmlFor="screener-panel-20" className="block text-xs font-semibold text-slate-700">
                       Riscos &amp; Gatilhos de Saída (Quando vender?)
                     </label>
-                    <textarea
+                    <textarea id="screener-panel-20"
                       rows={4}
                       value={risksNotes}
                       onChange={(e) => setRisksNotes(e.target.value)}

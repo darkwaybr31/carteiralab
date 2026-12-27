@@ -133,6 +133,11 @@ def fmt_number(value: float, decimals: int = 2) -> str:
     return f"{value:,.{decimals}f}".translate(str.maketrans(",.", ".,"))
 
 
+def fmt_signed(value: float, decimals: int = 2) -> str:
+    """2.5 -> '+2,50'"""
+    return f"{'+' if value >= 0 else ''}{fmt_number(value, decimals)}"
+
+
 def fmt_quantity(value: float) -> str:
     """Up to 8 decimals, without trailing zeros or scientific notation."""
     text = fmt_number(value, 8).rstrip("0")

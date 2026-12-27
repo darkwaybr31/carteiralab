@@ -69,6 +69,7 @@ export function HoldingsTable({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Buscar ativo"
             placeholder="Buscar ticker, nome ou setor..."
             className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none"
           />
@@ -228,6 +229,7 @@ export function HoldingsTable({
 
                     <td className="px-3 py-3.5 text-center align-top">
                       <select
+                        aria-label={`Nota de ${h.ticker}`}
                         value={Math.round(h.target_score)}
                         disabled={updatingId === h.asset_id}
                         onChange={(e) => handleScoreChange(h.asset_id, Number(e.target.value))}

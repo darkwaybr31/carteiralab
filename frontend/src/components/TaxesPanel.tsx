@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { MonthlyTaxRow, TaxReportResponse } from '../types';
-import { formatBRL, formatDateBR, formatQty } from '../utils/format';
+import { formatBRL, formatDateBR, formatDecimal, formatQty } from '../utils/format';
 
 interface TaxesPanelProps {
   portfolioVersion: number;
@@ -221,7 +221,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
                   : 'bg-emerald-50 text-emerald-700'
               }`}
             >
-              {data.acoes_exemption_used_pct.toFixed(1)}% usado
+              {formatDecimal(data.acoes_exemption_used_pct, 1)}% usado
             </span>
           </div>
 

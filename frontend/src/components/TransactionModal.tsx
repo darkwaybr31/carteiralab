@@ -7,6 +7,7 @@ import type {
   TransactionUpdatePayload,
   TxType,
 } from '../types';
+import { formatDecimal } from '../utils/format';
 
 export interface TransactionPrefill {
   asset_id: number;
@@ -102,7 +103,7 @@ export function TransactionModal({
       if (qtyNum > maxAvailable + 1e-6) {
         setError(
           isRendaFixa
-            ? `Resgate excede o valor atual na curva (R$ ${maxAvailable.toFixed(2)}).`
+            ? `Resgate excede o valor atual na curva (R$ ${formatDecimal(maxAvailable, 2)}).`
             : `Quantidade de venda excede o saldo disponível (${maxAvailable}).`
         );
         return;
@@ -170,8 +171,8 @@ export function TransactionModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Ativo</label>
-              <select
+              <label htmlFor="transaction-modal-1" className="block text-xs font-semibold text-slate-700">Ativo</label>
+              <select id="transaction-modal-1"
                 value={assetId}
                 disabled={Boolean(editing)}
                 onChange={(e) => handleAssetChange(Number(e.target.value))}
@@ -186,8 +187,8 @@ export function TransactionModal({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Operação</label>
-              <select
+              <label htmlFor="transaction-modal-2" className="block text-xs font-semibold text-slate-700">Operação</label>
+              <select id="transaction-modal-2"
                 value={txType}
                 onChange={(e) => setTxType(e.target.value as TxType)}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
@@ -206,8 +207,8 @@ export function TransactionModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Data</label>
-              <input
+              <label htmlFor="transaction-modal-3" className="block text-xs font-semibold text-slate-700">Data</label>
+              <input id="transaction-modal-3"
                 type="date"
                 required
                 value={tradeDate}
@@ -217,7 +218,7 @@ export function TransactionModal({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">
+              <label htmlFor="transaction-modal-4" className="block text-xs font-semibold text-slate-700">
                 {txType === 'split'
                   ? 'Fator Multiplicador (ex: 2 p/ 1:2, 0.1 p/ 10:1)'
                   : txType === 'bonus'
@@ -226,7 +227,7 @@ export function TransactionModal({
                       ? 'Valor Aplicado (R$)'
                       : 'Quantidade'}
               </label>
-              <input
+              <input id="transaction-modal-4"
                 type="number"
                 required
                 step="any"
@@ -238,7 +239,7 @@ export function TransactionModal({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">
+              <label htmlFor="transaction-modal-5" className="block text-xs font-semibold text-slate-700">
                 {txType === 'split'
                   ? 'Preço Unit. (não aplicável)'
                   : txType === 'bonus'
@@ -251,7 +252,7 @@ export function TransactionModal({
                         ? 'PU (use 1)'
                         : `Preço Unit. (${selectedAsset?.currency ?? 'BRL'})`}
               </label>
-              <input
+              <input id="transaction-modal-5"
                 type="number"
                 required={txType !== 'split'}
                 disabled={txType === 'split'}
@@ -266,12 +267,12 @@ export function TransactionModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700">
+              <label htmlFor="transaction-modal-6" className="block text-xs font-semibold text-slate-700">
                 {isJcp
                   ? 'IR retido na fonte (R$)'
                   : `Taxas / Corretagem (${selectedAsset?.currency ?? 'BRL'})`}
               </label>
-              <input
+              <input id="transaction-modal-6"
                 type="number"
                 step="any"
                 min={0}
@@ -288,10 +289,10 @@ export function TransactionModal({
 
             {isUsd && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label htmlFor="transaction-modal-7" className="block text-xs font-semibold text-slate-700">
                   Câmbio USD/BRL na Data
                 </label>
-                <input
+                <input id="transaction-modal-7"
                   type="number"
                   step="0.0001"
                   min={0.1}
@@ -304,8 +305,8 @@ export function TransactionModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">Observação</label>
-            <input
+            <label htmlFor="transaction-modal-8" className="block text-xs font-semibold text-slate-700">Observação</label>
+            <input id="transaction-modal-8"
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}

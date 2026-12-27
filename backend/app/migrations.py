@@ -25,8 +25,14 @@ class Migration:
     apply: Callable[[sqlite3.Connection], None] | None = None
 
 
+def _add_cvm_per_share_columns(conn: sqlite3.Connection) -> None:
+    for column in ("shares", "net_income_parent", "equity_parent"):
+        conn.execute(f"ALTER TABLE cvm_statement_cache ADD COLUMN {column} FLOAT")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline"),  # schema of the first public release
+    Migration(2, "cvm per-share figures", _add_cvm_per_share_columns),
 )
 
 

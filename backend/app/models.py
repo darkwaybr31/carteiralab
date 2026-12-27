@@ -171,6 +171,9 @@ class CvmStatementCache(Base):
     capex: Mapped[float | None] = mapped_column(Float, nullable=True)
     free_cash_flow: Mapped[float | None] = mapped_column(Float, nullable=True)
     dividends_paid: Mapped[float | None] = mapped_column(Float, nullable=True)
+    shares: Mapped[float | None] = mapped_column(Float, nullable=True)  # outstanding, in units
+    net_income_parent: Mapped[float | None] = mapped_column(Float, nullable=True)  # controlling shareholders only
+    equity_parent: Mapped[float | None] = mapped_column(Float, nullable=True)
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="cvm_dfp")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

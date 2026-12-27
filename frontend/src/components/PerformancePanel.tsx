@@ -17,7 +17,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { PerformancePeriod, PerformanceResponse } from '../types';
-import { formatBRL, formatDateBR, formatPct } from '../utils/format';
+import { formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
 
 interface PerformancePanelProps {
   portfolioVersion: number;
@@ -211,7 +211,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
             <Award className="h-4 w-4 text-emerald-600" />
           </div>
           <div className="mt-2.5 text-2xl font-bold text-slate-900 tabular-nums">
-            {m.pct_of_cdi !== null ? `${m.pct_of_cdi.toFixed(0)}% do CDI` : '—'}
+            {m.pct_of_cdi !== null ? `${formatDecimal(m.pct_of_cdi, 0)}% do CDI` : '—'}
           </div>
           <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
             CDI no período: <strong className="text-slate-700">{formatPct(m.cdi_return_pct, true)}</strong>
@@ -254,7 +254,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
             }`}
           >
             {m.alpha_vs_ibov_pct > 0 ? '+' : ''}
-            {m.alpha_vs_ibov_pct.toFixed(2).replace('.', ',')} p.p.
+            {formatDecimal(m.alpha_vs_ibov_pct, 2)} p.p.
           </div>
           <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
             IBOV: <strong className="text-slate-700">{formatPct(m.ibov_return_pct, true)}</strong> · S&amp;P (BRL):{' '}
@@ -306,7 +306,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
               }`}
             >
               {m.behavior_gap_pct != null
-                ? `${m.behavior_gap_pct > 0 ? '+' : ''}${m.behavior_gap_pct.toFixed(2).replace('.', ',')} p.p.`
+                ? `${m.behavior_gap_pct > 0 ? '+' : ''}${formatDecimal(m.behavior_gap_pct, 2)} p.p.`
                 : '—'}
             </div>
             <p className="mt-1 text-[11px] text-slate-500">
@@ -368,14 +368,14 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                 tickLine={false}
               />
               <YAxis
-                tickFormatter={(v) => `${Number(v).toFixed(0)}%`}
+                tickFormatter={(v) => `${formatDecimal(Number(v), 0)}%`}
                 tick={{ fontSize: 11, fill: '#64748b' }}
                 axisLine={false}
                 tickLine={false}
               />
               <Tooltip
                 labelFormatter={(label) => formatDateBR(String(label))}
-                formatter={(value) => [`${Number(value).toFixed(2)}%`]}
+                formatter={(value) => [`${formatDecimal(Number(value), 2)}%`]}
                 contentStyle={{
                   borderRadius: '12px',
                   border: '1px solid #e2e8f0',
@@ -440,7 +440,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                 tickLine={false}
               />
               <YAxis
-                tickFormatter={(v) => `R$ ${(Number(v) / 1000).toFixed(0)}k`}
+                tickFormatter={(v) => `R$ ${formatDecimal(Number(v) / 1000, 0)}k`}
                 tick={{ fontSize: 11, fill: '#64748b' }}
                 axisLine={false}
                 tickLine={false}
@@ -521,7 +521,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                   />
                   <YAxis
                     width={64}
-                    tickFormatter={(v) => `R$ ${(Number(v) / 1000).toFixed(1)}k`}
+                    tickFormatter={(v) => `R$ ${formatDecimal(Number(v) / 1000, 1)}k`}
                     tick={{ fontSize: 11, fill: '#64748b' }}
                     axisLine={false}
                     tickLine={false}
@@ -566,7 +566,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                       <div className="text-right">
                         <span className="font-bold text-emerald-600">{formatBRL(row.total_pnl_brl)}</span>
                         <span className="ml-1.5 text-[10px] text-slate-400">
-                          (+{row.contribution_pct.toFixed(1)} p.p.)
+                          (+{formatDecimal(row.contribution_pct, 1)} p.p.)
                         </span>
                       </div>
                     </div>
@@ -589,7 +589,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                         <div className="text-right">
                           <span className="font-bold text-rose-600">{formatBRL(row.total_pnl_brl)}</span>
                           <span className="ml-1.5 text-[10px] text-slate-400">
-                            ({row.contribution_pct.toFixed(1)} p.p.)
+                            ({formatDecimal(row.contribution_pct, 1)} p.p.)
                           </span>
                         </div>
                       </div>

@@ -79,7 +79,9 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
   const [earnings, setEarnings] = useState<EarningsAnalysis | null>(null);
   const [ownership, setOwnership] = useState<OwnershipAnalysis | null>(null);
   const [optionsData, setOptionsData] = useState<OptionsMonitor | null>(null);
-  const [loading, setLoading] = useState<boolean>(false);
+  // One entry per request in flight: the first to finish must not hide that the others are still running
+  const [pending, setPending] = useState<ReadonlySet<ModuleKey>>(new Set());
+  const loading = pending.size > 0;
   const [error, setError] = useState<string | null>(null);
   const [moduleErrors, setModuleErrors] = useState<Partial<Record<ModuleKey, string | null>>>({});
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
@@ -91,6 +93,16 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
     const ctrl = new AbortController();
     controllersRef.current[key] = ctrl;
     return ctrl;
+  }, []);
+
+  const setBusy = useCallback((key: ModuleKey, busy: boolean) => {
+    setPending((prev) => {
+      if (prev.has(key) === busy) return prev;
+      const next = new Set(prev);
+      if (busy) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   }, []);
 
   const clearModuleError = useCallback((key: ModuleKey) => {
@@ -140,7 +152,7 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
     async (symbol: string, provider: OpenBBProvider = defaultProvider, overrideUrl?: string) => {
       const ctrl = startController('quote');
       const t0 = performance.now();
-      setLoading(true);
+      setBusy('quote', true);
       setError(null);
       try {
         const res = await api.getOpenBBQuote(symbol, provider, overrideUrl ?? apiUrl, ctrl.signal);
@@ -154,17 +166,17 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
         setError(err instanceof Error ? err.message : 'Erro ao buscar cotação no OpenBB.');
         return null;
       } finally {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if (!ctrl.signal.aborted) setBusy('quote', false);
       }
     },
-    [defaultProvider, apiUrl, startController]
+    [defaultProvider, apiUrl, startController, setBusy]
   );
 
   const fetchFundamentals = useCallback(
     async (symbol: string, provider: OpenBBProvider = defaultProvider, overrideUrl?: string) => {
       const ctrl = startController('fundamentals');
       const t0 = performance.now();
-      setLoading(true);
+      setBusy('fundamentals', true);
       setError(null);
       try {
         const res = await api.getOpenBBFundamentals(symbol, provider, overrideUrl ?? apiUrl, ctrl.signal);
@@ -178,10 +190,10 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
         setError(err instanceof Error ? err.message : 'Erro ao buscar fundamentos no OpenBB.');
         return null;
       } finally {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if (!ctrl.signal.aborted) setBusy('fundamentals', false);
       }
     },
-    [defaultProvider, apiUrl, startController]
+    [defaultProvider, apiUrl, startController, setBusy]
   );
 
   const fetchHistory = useCallback(
@@ -193,7 +205,7 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
     ) => {
       const ctrl = startController('history');
       const t0 = performance.now();
-      setLoading(true);
+      setBusy('history', true);
       setError(null);
       try {
         const res = await api.getOpenBBHistory(symbol, provider, days, overrideUrl ?? apiUrl, ctrl.signal);
@@ -207,10 +219,10 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
         setError(err instanceof Error ? err.message : 'Erro ao buscar histórico no OpenBB.');
         return null;
       } finally {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if (!ctrl.signal.aborted) setBusy('history', false);
       }
     },
-    [defaultProvider, apiUrl, startController]
+    [defaultProvider, apiUrl, startController, setBusy]
   );
 
   const fetchNews = useCallback(
@@ -222,7 +234,7 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
     ) => {
       const ctrl = startController('news');
       const t0 = performance.now();
-      setLoading(true);
+      setBusy('news', true);
       setError(null);
       try {
         const res = await api.getOpenBBNews(symbol, provider, limit, overrideUrl ?? apiUrl, ctrl.signal);
@@ -236,10 +248,10 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
         setError(err instanceof Error ? err.message : 'Erro ao buscar notícias no OpenBB.');
         return null;
       } finally {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if (!ctrl.signal.aborted) setBusy('news', false);
       }
     },
-    [defaultProvider, apiUrl, startController]
+    [defaultProvider, apiUrl, startController, setBusy]
   );
 
   const runFullScan = useCallback(
@@ -254,7 +266,7 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
 
       const ctrl = startController('scan');
       const t0 = performance.now();
-      setLoading(true);
+      setBusy('scan', true);
       setError(null);
       try {
         const url = overrideUrl ?? apiUrl;
@@ -279,10 +291,10 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
         setError(err instanceof Error ? err.message : 'Erro ao executar consulta OpenBB.');
         return null;
       } finally {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if (!ctrl.signal.aborted) setBusy('scan', false);
       }
     },
-    [defaultProvider, apiUrl, startController]
+    [defaultProvider, apiUrl, startController, setBusy]
   );
 
   const fetchTerminal = useCallback(
@@ -298,7 +310,7 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
       if (!clean) return null;
       const ctrl = startController('terminal');
       const t0 = performance.now();
-      setLoading(true);
+      setBusy('terminal', true);
       setError(null);
       clearModuleError('terminal');
       try {
@@ -328,10 +340,10 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
         setModuleError('terminal', msg);
         return null;
       } finally {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if (!ctrl.signal.aborted) setBusy('terminal', false);
       }
     },
-    [defaultProvider, apiUrl, startController, clearModuleError, setModuleError]
+    [defaultProvider, apiUrl, startController, setBusy, clearModuleError, setModuleError]
   );
 
   const fetchCompare = useCallback(

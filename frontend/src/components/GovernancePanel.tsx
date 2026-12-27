@@ -2,12 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
-  BookMarked,
   CheckCircle2,
   FileText,
   Plus,
   Save,
-  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -22,6 +20,9 @@ import type {
 import { formatDateBR, formatPct } from '../utils/format';
 
 interface GovernancePanelProps {
+  tab: 'ips' | 'journal' | 'alerts';
+  /** Keeps the counters of the menu in step with what is done here. */
+  onCountsChange: (counts: { alerts: number; reviews: number }) => void;
   portfolioVersion: number;
   holdings: HoldingPosition[];
   onNotify: (msg: string) => void;
@@ -36,11 +37,12 @@ const RULE_TYPE_LABELS: Record<AlertRuleType, string> = {
 };
 
 export function GovernancePanel({
+  tab: subTab,
+  onCountsChange,
   portfolioVersion,
   holdings,
   onNotify,
 }: GovernancePanelProps) {
-  const [subTab, setSubTab] = useState<'ips' | 'journal' | 'alerts'>('ips');
   const [ips, setIps] = useState<PolicyStatement | null>(null);
   const [ipsDraft, setIpsDraft] = useState<PolicyStatementUpdate | null>(null);
   const [savingIps, setSavingIps] = useState(false);
@@ -200,6 +202,10 @@ export function GovernancePanel({
   const triggeredCount = alerts.filter((a) => a.triggered).length;
   const dueReviewCount = journal.filter((j) => j.review_due).length;
 
+  useEffect(() => {
+    if (!loading) onCountsChange({ alerts: triggeredCount, reviews: dueReviewCount });
+  }, [loading, triggeredCount, dueReviewCount, onCountsChange]);
+
   if (loading && !ips) {
     return (
       <div className="flex h-64 items-center justify-center text-sm text-slate-500">
@@ -231,46 +237,6 @@ export function GovernancePanel({
             <FileText className="h-3.5 w-3.5" />
             Exportar Tear-Sheet (HTML / PDF)
           </a>
-
-          <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
-            <button
-              onClick={() => setSubTab('ips')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                subTab === 'ips' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              IPS{ips?.adherence_score_pct != null ? ` (${ips.adherence_score_pct}%)` : ''}
-            </button>
-            <button
-              onClick={() => setSubTab('journal')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                subTab === 'journal' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <BookMarked className="h-3.5 w-3.5" />
-              Diário ({journal.length})
-              {dueReviewCount > 0 && (
-                <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-slate-950">
-                  {dueReviewCount}
-                </span>
-              )}
-            </button>
-            <button
-              onClick={() => setSubTab('alerts')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                subTab === 'alerts' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Bell className="h-3.5 w-3.5" />
-              Alertas
-              {triggeredCount > 0 && (
-                <span className="rounded-full bg-rose-700 px-1.5 text-[10px] font-bold text-white">
-                  {triggeredCount}
-                </span>
-              )}
-            </button>
-          </div>
         </div>
       </div>
 
@@ -625,6 +591,7 @@ export function GovernancePanel({
                 type="text"
                 value={jCatalyst}
                 onChange={(e) => setJCatalyst(e.target.value)}
+                aria-label="Catalisador esperado"
                 placeholder="Catalisador esperado (opcional)"
                 className="flex-1 min-w-[220px] rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
@@ -839,6 +806,7 @@ export function GovernancePanel({
                   </button>
                   <button
                     onClick={() => handleDeleteAlert(al.id)}
+                    aria-label={`Excluir alerta ${al.label}`}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

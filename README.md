@@ -44,8 +44,13 @@ py -3.12 -m venv .venv-openbb
 ```
 A configuração local do OpenBB v5 fica em `openbb.toml`. Provedores v5 suportados: `nasdaq` (padrão), `cboe`, `sec`, `tmx`, `federal_reserve`, `fred` e `ecb` (os provedores legados da v4 como `yfinance`, `fmp`, `polygon` e `intrinio` foram removidos no OpenBB v5).
 
+## Navegação
+- O menu lateral mostra todas as telas; no celular, as áreas ficam na barra inferior.
+- **Ctrl+K** busca ativos, telas e ações. No Terminal, a tecla `/` continua abrindo os comandos.
+- Cada tela tem endereço próprio (ex.: `#/impostos`, `#/terminal/WEGE3.SA/FA`), então F5, Voltar e favoritos funcionam.
+
 ## Backup e segurança dos dados
-- O botão **Backup** (ícone de banco de dados, no topo) baixa, salva e restaura todos os dados. As cópias locais ficam em `backend/data/backups/`.
+- Em **Configurações → Backup**, você baixa, salva e restaura todos os dados. As cópias locais ficam em `backend/data/backups/`.
 - O app salva uma cópia automática antes de restaurar um backup, de restaurar a carteira de exemplo e de atualizar a estrutura do banco. São mantidas as 10 cópias automáticas mais recentes; as manuais nunca são apagadas.
 - A API só aceita alterações vindas de páginas locais (`localhost` / `127.0.0.1`). Para liberar outro endereço, defina `CARTEIRALAB_ALLOWED_HOSTS` (nomes separados por vírgula).
 - `CARTEIRALAB_DATA_DIR` muda a pasta do banco. Mudanças em tabelas existentes devem ser registradas em `backend/app/migrations.py`.

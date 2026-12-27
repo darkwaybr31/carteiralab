@@ -1,10 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Pencil, Search, Trash2 } from 'lucide-react';
 import type { AssetClass, HoldingPosition } from '../types';
+import type { Route } from '../utils/navigation';
 import { CLASS_META, formatBRL, formatNative, formatPct, formatQty } from '../utils/format';
 
 interface HoldingsTableProps {
   holdings: HoldingPosition[];
+  /** The address may ask for one asset; a new object means it was asked again. */
+  route: Route;
   onEditAsset: (holding: HoldingPosition) => void;
   onUpdateScore: (assetId: number, score: number) => Promise<void>;
   onDeleteAsset: (assetId: number, ticker: string) => Promise<void>;
@@ -21,6 +24,7 @@ const CLASS_FILTERS: Array<{ value: 'all' | AssetClass; label: string }> = [
 
 export function HoldingsTable({
   holdings,
+  route,
   onEditAsset,
   onUpdateScore,
   onDeleteAsset,
@@ -29,6 +33,15 @@ export function HoldingsTable({
   const [query, setQuery] = useState('');
   const [expandedThesisId, setExpandedThesisId] = useState<number | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+
+  const tableRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (route.kind !== 'page' || !route.ticker) return;
+    setQuery(route.ticker);
+    setSelectedClass('all');
+    tableRef.current?.scrollIntoView({ block: 'start' });
+  }, [route]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -54,7 +67,7 @@ export function HoldingsTable({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+    <div ref={tableRef} className="scroll-mt-18 rounded-2xl border border-slate-200/80 bg-white shadow-xs">
       <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-semibold text-slate-900">Posições &amp; Notas da Carteira</h2>

@@ -198,6 +198,11 @@ export function RebalancerPanel({
                 <CheckCircle2 className="h-4 w-4" />
                 <span>{formatBRL(result.allocated_brl)}</span>
               </div>
+              {result.unallocated_brl >= 0.01 && (
+                <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+                  Sobra {formatBRL(result.unallocated_brl)}: não compra mais uma unidade inteira
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
@@ -235,7 +240,7 @@ export function RebalancerPanel({
                     <th className="px-3 py-3 text-right">Meta</th>
                     <th className="px-3 py-3 text-right">Déficit p/ Meta</th>
                     <th className="px-3 py-3 text-right">Aporte Sugerido</th>
-                    <th className="px-3 py-3 text-right">Qtd Estimada</th>
+                    <th className="px-3 py-3 text-right">Quantidade</th>
                     <th className="py-3 pr-5 pl-3 text-right">Ação</th>
                   </tr>
                 </thead>
@@ -243,7 +248,7 @@ export function RebalancerPanel({
                   {result.suggestions.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-10 text-center text-sm text-slate-400">
-                        Nenhuma sugestão encontrada. Verifique se há ativos com nota maior que zero.
+                        Nenhuma sugestão encontrada. Verifique se há ativos com nota maior que zero, ou aumente o aporte: o valor pode ser menor que o preço de uma ação.
                       </td>
                     </tr>
                   ) : (
@@ -281,7 +286,8 @@ export function RebalancerPanel({
                             </span>
                           </td>
                           <td className="px-3 py-3.5 text-right font-medium text-slate-700 tabular-nums">
-                            ~{formatQty(s.estimated_units, s.asset_class)}
+                            {Number.isInteger(s.estimated_units) ? '' : '~'}
+                            {formatQty(s.estimated_units, s.asset_class)}
                           </td>
                           <td className="py-3.5 pr-5 pl-3 text-right">
                             <button

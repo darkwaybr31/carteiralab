@@ -13,7 +13,7 @@ from app.schemas import (
     PerformancePoint,
     PerformanceResponse,
 )
-from app.services.balance import apply_to_quantity, replay_key
+from app.services.balance import effective_date, factor_between, replay_key, share_adjustments
 from app.services.fiscal import INCOME_TYPES, income_net_brl
 from app.services.fixed_income import calculate_fixed_income_position
 from app.services.market_data import get_indicators_dict, infer_yahoo_symbol
@@ -85,6 +85,25 @@ def compute_xirr(cashflows: list[tuple[date, float]]) -> float | None:
     return round(0.5 * (lo + hi) * 100.0, 2)
 
 
+def _realized_and_invested(db: Session, remaining_cost: dict[int, float]) -> tuple[dict[int, float], dict[int, float]]:
+    """Per asset: result of what was sold, and everything ever put in (purchases plus attributed bonus cost)."""
+    realized: dict[int, float] = {}
+    invested: dict[int, float] = {}
+    for asset in db.query(Asset).options(selectinload(Asset.transactions)).all():
+        proceeds = cost = 0.0
+        for tx in asset.transactions:
+            if tx.tx_type == "buy":
+                cost += (tx.quantity * tx.unit_price + tx.fees) * tx.fx_rate
+            elif tx.tx_type == "bonus":
+                cost += tx.quantity * max(0.0, tx.unit_price) * tx.fx_rate
+            elif tx.tx_type == "sell":
+                proceeds += (tx.quantity * tx.unit_price - tx.fees) * tx.fx_rate
+        invested[asset.id] = cost
+        if any(tx.tx_type == "sell" for tx in asset.transactions):
+            realized[asset.id] = proceeds - (cost - remaining_cost.get(asset.id, 0.0))
+    return realized, invested
+
+
 def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut | None:
     """Decompose portfolio PnL into Local Asset Price Return, Dividends, and USD/BRL FX Effect.
 
@@ -93,13 +112,16 @@ def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut |
       = Q * (P_now - P_avg) * FX_avg  [Local Price Return in BRL]
       + Q * P_now * (FX_now - FX_avg) [FX Effect in BRL]
     Exact algebraic identity with zero unexplained residual.
+
+    Sold shares add a realized result: net proceeds minus their average cost, both in BRL (exchange rate included).
     """
     summary = build_portfolio_summary(db)
     if not summary.holdings:
         return None
 
     usd_now = summary.indicators.usd_brl
-    total_cost_base = max(summary.total_cost_brl, 1.0)
+    realized, invested = _realized_and_invested(db, {h.asset_id: h.cost_basis_brl for h in summary.holdings})
+    total_cost_base = max(sum(invested.values()), 1.0)
 
     by_class_acc: dict[str, dict[str, float]] = {}
     asset_rows: list[AttributionRowOut] = []
@@ -107,6 +129,7 @@ def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut |
     tot_price = 0.0
     tot_div = 0.0
     tot_fx = 0.0
+    tot_realized = 0.0
 
     for h in summary.holdings:
         if h.currency == "USD" and h.quantity > 1e-9 and h.avg_price_native > 1e-9:
@@ -118,18 +141,21 @@ def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut |
             fx_brl = 0.0
 
         div_brl = h.dividends_brl
-        total_pnl = local_price_brl + div_brl + fx_brl
+        realized_brl = realized.get(h.asset_id, 0.0)
+        total_pnl = local_price_brl + div_brl + fx_brl + realized_brl
 
         tot_price += local_price_brl
         tot_div += div_brl
         tot_fx += fx_brl
+        tot_realized += realized_brl
 
         cls = h.asset_class
         if cls not in by_class_acc:
-            by_class_acc[cls] = {"price": 0.0, "div": 0.0, "fx": 0.0}
+            by_class_acc[cls] = {"price": 0.0, "div": 0.0, "fx": 0.0, "realized": 0.0}
         by_class_acc[cls]["price"] += local_price_brl
         by_class_acc[cls]["div"] += div_brl
         by_class_acc[cls]["fx"] += fx_brl
+        by_class_acc[cls]["realized"] += realized_brl
 
         cls_color = ASSET_CLASSES.get(cls, {}).get("color", "#64748b")
         asset_rows.append(
@@ -140,6 +166,7 @@ def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut |
                 price_return_brl=round(local_price_brl, 2),
                 dividends_brl=round(div_brl, 2),
                 fx_effect_brl=round(fx_brl, 2),
+                realized_brl=round(realized_brl, 2),
                 total_pnl_brl=round(total_pnl, 2),
                 contribution_pct=round((total_pnl / total_cost_base) * 100.0, 2),
             )
@@ -150,7 +177,7 @@ def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut |
         acc = by_class_acc.get(cls)
         if not acc:
             continue
-        cls_pnl = acc["price"] + acc["div"] + acc["fx"]
+        cls_pnl = sum(acc.values())
         by_class_rows.append(
             AttributionRowOut(
                 key=cls,
@@ -159,6 +186,7 @@ def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut |
                 price_return_brl=round(acc["price"], 2),
                 dividends_brl=round(acc["div"], 2),
                 fx_effect_brl=round(acc["fx"], 2),
+                realized_brl=round(acc["realized"], 2),
                 total_pnl_brl=round(cls_pnl, 2),
                 contribution_pct=round((cls_pnl / total_cost_base) * 100.0, 2),
             )
@@ -173,7 +201,8 @@ def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut |
         total_price_return_brl=round(tot_price, 2),
         total_dividends_brl=round(tot_div, 2),
         total_fx_effect_brl=round(tot_fx, 2),
-        total_pnl_brl=round(tot_price + tot_div + tot_fx, 2),
+        total_realized_brl=round(tot_realized, 2),
+        total_pnl_brl=round(tot_price + tot_div + tot_fx + tot_realized, 2),
         by_class=by_class_rows,
         top_contributors=top_contributors,
         top_detractors=top_detractors,
@@ -222,29 +251,6 @@ def _deterministic_wave(key: str, step: int, amplitude: float) -> float:
     )
 
 
-def _effective_date(day: date, last: date) -> date:
-    """Weekend transactions take effect on the next weekday of the timeline."""
-    if day.weekday() >= 5:
-        day += timedelta(days=7 - day.weekday())
-    return min(day, last)
-
-
-def _share_adjustments(asset: Asset, last: date) -> list[tuple[date, float]]:
-    """(effective date, factor) of each split and bonus: how many shares one old share became."""
-    adjustments: list[tuple[date, float]] = []
-    quantity = 0.0
-    for tx in sorted(asset.transactions, key=lambda t: (*replay_key(t), t.id or 0)):
-        after = apply_to_quantity(quantity, tx.tx_type, tx.quantity)
-        if tx.tx_type in ("split", "bonus") and quantity > 1e-9 and after > 1e-9:
-            adjustments.append((_effective_date(tx.trade_date, last), after / quantity))
-        quantity = after
-    return adjustments
-
-
-def _factor_between(adjustments: list[tuple[date, float]], after: date, until: date) -> float:
-    return math.prod(f for day, f in adjustments if after < day <= until)
-
-
 def _build_price_series(
     asset: Asset,
     timeline: list[date],
@@ -257,7 +263,7 @@ def _build_price_series(
     history, use an estimated curve through the transaction prices.
     """
     dates, values = history
-    adjustments = _share_adjustments(asset, timeline[-1])
+    adjustments = share_adjustments(asset, timeline[-1])
     adjusted_until = dates[-1] if dates else timeline[-1]
     estimated: dict[date, float] = {}
     if not dates or timeline[0] < dates[0]:
@@ -270,8 +276,8 @@ def _build_price_series(
             price = _lookup_forward_fill(dates, values, d) or float(asset.last_price or 0.0)
         else:
             price = estimated[d]
-        price *= _factor_between(adjustments, d, adjusted_until)
-        prices[d] = price / _factor_between(adjustments, adjusted_until, d)
+        price *= factor_between(adjustments, d, adjusted_until)
+        prices[d] = price / factor_between(adjustments, adjusted_until, d)
     return prices
 
 
@@ -286,16 +292,16 @@ def _build_synthetic_asset_series(
     and the asset's current last_price so charts work seamlessly before live sync.
     Prices are adjusted for the splits up to ``adjusted_until`` (default: today), like market history. ``end`` joins the curve to the first real quote.
     """
-    adjustments = _share_adjustments(asset, timeline[-1])
+    adjustments = share_adjustments(asset, timeline[-1])
     adjusted_until = adjusted_until or timeline[-1]
     anchors: list[tuple[date, float]] = []
     for tx in sorted(asset.transactions, key=lambda t: (t.trade_date, t.id)):
         if tx.tx_type in ("buy", "sell") and tx.unit_price > 0:
-            day = _effective_date(tx.trade_date, timeline[-1])
+            day = effective_date(tx.trade_date, timeline[-1])
             if end is None or day < end[0]:
-                factor = _factor_between(adjustments, day, adjusted_until)
+                factor = factor_between(adjustments, day, adjusted_until)
                 if tx.tx_type == "buy" and any(d == day for d, _ in adjustments):
-                    factor *= _factor_between(adjustments, day - timedelta(days=1), day)  # replays buy, then split
+                    factor *= factor_between(adjustments, day - timedelta(days=1), day)  # replays buy, then split
                 anchors.append((day, float(tx.unit_price) / factor))
 
     end_date = end[0] if end else timeline[-1]
@@ -458,7 +464,7 @@ def _compute_daily_performance_core(
         all_txs,
         key=lambda t: (*replay_key(t), t.id),
     ):
-        tx_by_date.setdefault(_effective_date(tx.trade_date, timeline[-1]), []).append((asset_map[tx.asset_id], tx))
+        tx_by_date.setdefault(effective_date(tx.trade_date, timeline[-1]), []).append((asset_map[tx.asset_id], tx))
 
     # Replay portfolio daily & compute TWR share price ("cota")
     qty_by_asset: dict[int, float] = {a.id: 0.0 for a in assets}

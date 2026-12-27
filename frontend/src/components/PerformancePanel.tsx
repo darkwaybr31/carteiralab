@@ -310,7 +310,9 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                 : '—'}
             </div>
             <p className="mt-1 text-[11px] text-slate-500">
-              {(m.behavior_gap_pct ?? 0) >= 0
+              {m.behavior_gap_pct == null
+                ? 'Não foi possível calcular o XIRR neste período.'
+                : m.behavior_gap_pct >= 0
                 ? 'Timing de aportes positivo: você reforçou em bons momentos.'
                 : 'Aportes concentrados após altas; manter disciplina mensal reduz o gap.'}
             </p>
@@ -484,7 +486,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                 Atribuição de Resultado &amp; Efeito Câmbio (USD/BRL)
               </h3>
               <p className="text-xs text-slate-500">
-                Decompõe seu resultado em Valorização Local, Proventos Recebidos e Variação Cambial do Dólar
+                Valorização e câmbio do que você ainda tem, mais proventos e o lucro das vendas já feitas
               </p>
             </div>
             <div className="flex flex-wrap gap-2 text-xs tabular-nums">
@@ -496,6 +498,9 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
               </span>
               <span className="rounded-lg bg-violet-50 px-2.5 py-1 text-violet-700">
                 Efeito Câmbio: <strong>{formatBRL(data.attribution.total_fx_effect_brl)}</strong>
+              </span>
+              <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-amber-700">
+                Vendas realizadas: <strong>{formatBRL(data.attribution.total_realized_brl)}</strong>
               </span>
             </div>
           </div>
@@ -534,6 +539,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                   <Bar dataKey="price_return_brl" name="Valorização Local" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={28} />
                   <Bar dataKey="dividends_brl" name="Proventos" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={28} />
                   <Bar dataKey="fx_effect_brl" name="Efeito Câmbio (USD/BRL)" fill="#8b5cf6" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="realized_brl" name="Vendas realizadas" fill="#f59e0b" radius={[4, 4, 0, 0]} maxBarSize={28} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

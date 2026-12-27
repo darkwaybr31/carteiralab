@@ -36,6 +36,7 @@ from app.schemas import (
 from app.services.br_official_data import (
     fetch_bcb_focus_expectations,
     fetch_tesouro_direto_yield_curve,
+    last_known_nominal_rate,
 )
 from app.services.cvm_data import get_cached_cvm_financials
 from app.services.fundamental_pro import build_fundamental_pro_diagnostics
@@ -188,6 +189,14 @@ def _fetch_v5_statement_triple(
     return out_lists[0], out_lists[1], out_lists[2]
 
 
+def _brazil_risk_free_pct(db: Session | None) -> float | None:
+    """10-year Tesouro Prefixado when the curve was already read, otherwise the stored CDI."""
+    ten_years = last_known_nominal_rate("10A")
+    if ten_years is not None or db is None:
+        return ten_years
+    return get_indicators_dict(db)[0]["CDI_ANNUAL"]
+
+
 def fetch_financial_statements(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -210,6 +219,7 @@ def fetch_financial_statements(
             catalog_roic_pct=cat.get("roic_pct") if cat else None,
             current_price=float(cat["price"]) if cat else None,
             eps=cat.get("lpa") if cat else None,
+            risk_free_pct=_brazil_risk_free_pct(db),
         )
         return FinancialStatementsOut(
             symbol=sym,
@@ -362,6 +372,7 @@ def fetch_financial_statements(
                 catalog_roic_pct=cat.get("roic_pct") if cat else None,
                 current_price=float(cat["price"]) if cat else None,
                 eps=cat.get("lpa") if cat else None,
+                risk_free_pct=_brazil_risk_free_pct(db) if currency == "BRL" else None,
             )
             return FinancialStatementsOut(
                 symbol=sym,

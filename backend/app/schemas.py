@@ -110,6 +110,7 @@ class TransactionOut(BaseModel):
     total_native: float
     total_brl: float
     notes: str | None
+    price_warning: str | None = None
 
 
 class AllocationTargetItem(BaseModel):
@@ -144,6 +145,7 @@ class HoldingPosition(BaseModel):
     rf_indexer: str | None
     rf_rate: float | None
     rf_maturity_date: str | None
+    is_closed: bool = False  # bought and fully sold
     quantity: float
     avg_price_native: float
     current_price_native: float
@@ -279,6 +281,7 @@ class AttributionRowOut(BaseModel):
     price_return_brl: float
     dividends_brl: float
     fx_effect_brl: float
+    realized_brl: float = 0.0
     total_pnl_brl: float
     contribution_pct: float
 
@@ -287,6 +290,7 @@ class PerformanceAttributionOut(BaseModel):
     total_price_return_brl: float
     total_dividends_brl: float
     total_fx_effect_brl: float
+    total_realized_brl: float = 0.0
     total_pnl_brl: float
     by_class: list[AttributionRowOut] = []
     top_contributors: list[AttributionRowOut] = []
@@ -564,6 +568,7 @@ class ScreenerItem(BaseModel):
     currency: CurrencyLiteral
     sector: str
     price: float
+    price_from_catalog: bool = False
     pe_ratio: float | None = None
     pb_ratio: float | None = None
     ev_ebitda: float | None = None
@@ -1108,7 +1113,7 @@ class WaccEvaOut(BaseModel):
 class PiotroskiCriterionOut(BaseModel):
     code: str
     label: str
-    passed: bool
+    passed: bool | None  # None: no data to evaluate
     detail: str
 
 

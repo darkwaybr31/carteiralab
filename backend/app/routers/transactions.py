@@ -19,6 +19,7 @@ from app.services.b3_importer import (
     decode_b3_preview_payload,
     preview_b3_import,
 )
+from app.services.price_check import price_warnings
 
 router = APIRouter(prefix="/api/transactions", tags=["Transactions"])
 
@@ -30,7 +31,7 @@ def _validate_balance(db: Session, asset: Asset, transactions: list[Transaction]
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
 
-def _serialize_tx(tx: Transaction) -> TransactionOut:
+def _serialize_tx(tx: Transaction, price_warning: str | None = None) -> TransactionOut:
     if tx.tx_type == "split":
         total_native = 0.0
     elif tx.tx_type == "bonus":
@@ -54,6 +55,7 @@ def _serialize_tx(tx: Transaction) -> TransactionOut:
         total_native=round(total_native, 2),
         total_brl=round(total_brl, 2),
         notes=tx.notes,
+        price_warning=price_warning,
     )
 
 
@@ -85,7 +87,8 @@ def list_transactions(db: Session = Depends(get_db)):
         .order_by(Transaction.trade_date.desc(), Transaction.id.desc())
         .all()
     )
-    return [_serialize_tx(tx) for tx in rows]
+    warnings = price_warnings(db, rows)
+    return [_serialize_tx(tx, warnings.get(tx.id)) for tx in rows]
 
 
 @router.post("", response_model=TransactionOut, status_code=status.HTTP_201_CREATED)
@@ -126,7 +129,7 @@ def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)
     db.commit()
     db.refresh(tx)
     tx.asset = asset
-    return _serialize_tx(tx)
+    return _serialize_tx(tx, price_warnings(db, [tx]).get(tx.id))
 
 
 @router.put("/{tx_id}", response_model=TransactionOut)
@@ -153,7 +156,7 @@ def update_transaction(tx_id: int, payload: TransactionUpdate, db: Session = Dep
 
     db.commit()
     db.refresh(tx)
-    return _serialize_tx(tx)
+    return _serialize_tx(tx, price_warnings(db, [tx]).get(tx.id))
 
 
 @router.delete("/{tx_id}", status_code=status.HTTP_204_NO_CONTENT)

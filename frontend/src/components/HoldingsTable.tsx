@@ -136,6 +136,14 @@ export function HoldingsTable({
                             >
                               {meta.label.replace(' (B3)', '')}
                             </span>
+                            {h.is_closed && (
+                              <span
+                                title="Totalmente vendido: não entra na meta nem recebe sugestão de aporte. Uma nova compra o reativa."
+                                className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                              >
+                                Encerrado
+                              </span>
+                            )}
                             {h.rf_indexer && h.rf_rate !== null && (
                               <span className="rounded-md bg-emerald-100/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
                                 {h.rf_indexer === 'CDI'
@@ -214,7 +222,7 @@ export function HoldingsTable({
                         }`}
                       >
                         {formatPct(h.weight_diff_pct, true)}
-                        {isUnderweight ? ' (aportar)' : isOverweight ? ' (acima)' : ' (ok)'}
+                        {h.is_closed ? '' : isUnderweight ? ' (aportar)' : isOverweight ? ' (acima)' : ' (ok)'}
                       </div>
                     </td>
 

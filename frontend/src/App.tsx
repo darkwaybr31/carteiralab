@@ -214,7 +214,7 @@ export default function App() {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    toastTimerRef.current = window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4000);
+    toastTimerRef.current = window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), msg.length > 80 ? 9000 : 4000);
   };
 
   const loadAll = useCallback(async () => {
@@ -311,15 +311,15 @@ export default function App() {
   };
 
   const handleCreateTransaction = async (payload: TransactionCreatePayload) => {
-    await api.createTransaction(payload);
+    const saved = await api.createTransaction(payload);
     await loadAll();
-    showToast('Transação registrada.');
+    showToast(saved.price_warning ?? 'Transação registrada.');
   };
 
   const handleUpdateTransaction = async (txId: number, payload: TransactionUpdatePayload) => {
-    await api.updateTransaction(txId, payload);
+    const saved = await api.updateTransaction(txId, payload);
     await loadAll();
-    showToast('Transação atualizada.');
+    showToast(saved.price_warning ?? 'Transação atualizada.');
   };
 
   const handleDeleteTransaction = async (txId: number) => {

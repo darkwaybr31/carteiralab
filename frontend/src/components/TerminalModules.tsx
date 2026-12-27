@@ -560,7 +560,7 @@ export function TerminalFaView({
                         : 'bg-rose-500/20 text-rose-400'
                   }`}
                 >
-                  PIOTROSKI F-SCORE: {qd.piotroski.score}/{qd.piotroski.max_score} ({qd.piotroski.grade.toUpperCase()})
+                  PIOTROSKI ADAPTADO: {qd.piotroski.score}/{qd.piotroski.max_score} ({qd.piotroski.grade.toUpperCase()})
                 </span>
               )}
             </div>
@@ -677,13 +677,15 @@ export function TerminalFaView({
                   <div
                     key={c.code}
                     className={`flex items-center justify-between gap-2 rounded px-2.5 py-1.5 ${
-                      c.passed
+                      c.passed === null
+                        ? 'bg-slate-500/10 text-slate-400'
+                        : c.passed
                         ? 'bg-emerald-500/10 text-emerald-400'
                         : 'bg-rose-500/10 text-rose-400'
                     }`}
                   >
                     <span className="truncate font-bold">
-                      {c.passed ? '✓' : '✗'} {c.code} {c.label}
+                      {c.passed === null ? '–' : c.passed ? '✓' : '✗'} {c.code} {c.label}
                     </span>
                     <span className="shrink-0 opacity-80">{c.detail}</span>
                   </div>

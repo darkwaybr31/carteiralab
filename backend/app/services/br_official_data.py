@@ -153,6 +153,12 @@ def fetch_tesouro_direto_yield_curve(
     return result
 
 
+def last_known_nominal_rate(tenor: str) -> float | None:
+    """Rate from the last curve read, without going to the network."""
+    cached = _cache_get("tesouro_curve", float("inf"))
+    return cached[0].get(tenor, {}).get("nominal") if cached is not None else None  # type: ignore[index]
+
+
 def fetch_bcb_focus_expectations() -> tuple[list[FocusExpectationRow], str]:
     """Fetch official Boletim Focus market expectations via BCB Olinda OData API (keyless)."""
     cached = _cache_get("bcb_focus", 21600.0)

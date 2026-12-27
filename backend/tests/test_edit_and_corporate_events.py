@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
-from app.models import SplitEvent
+from app.models import HistoricalPrice, SplitEvent
 from app.services import market_data
 
 
@@ -214,3 +214,31 @@ def test_yahoo_split_events_are_parsed():
     result = {"events": {"splits": {"a": {"date": 1742302800, "numerator": 110.0, "denominator": 100.0}, "b": {"date": 1, "numerator": 1, "denominator": 0}}}}
     assert market_data._parse_yahoo_splits(result) == [(date(2025, 3, 18), 1.1)]
     assert market_data._parse_yahoo_splits({}) == []
+
+
+# --- Price typed far from the market -------------------------------------------------------------------------
+
+
+def quote(db, symbol, day, close):
+    db.add(HistoricalPrice(symbol=symbol, price_date=date.fromisoformat(day), close_price=close))
+    db.commit()
+
+
+def test_price_far_from_the_quote_is_flagged(client, db):
+    asset = new_asset(client, "ETH", "cripto", currency="USD")
+    quote(db, "ETH-USD", "2026-12-21", 1485.67)
+    wrong = new_tx(client, asset, "buy", "2026-12-21", 10, 3450.0, fx_rate=5.68)
+    assert "US$ 3.450,00" in wrong["price_warning"] and "US$ 1.485,67" in wrong["price_warning"]
+    assert client.get("/api/transactions").json()[0]["price_warning"] == wrong["price_warning"]
+    fixed = client.put(f"/api/transactions/{wrong['id']}", json=body("buy", "2026-12-21", 10, 1490.0, fx_rate=5.68))
+    assert fixed.json()["price_warning"] is None
+
+
+def test_price_check_considers_later_splits_and_missing_quotes(client, db):
+    asset = new_asset(client, "MGLU3")
+    quote(db, "MGLU3.SA", "2024-01-10", 20.0)  # adjusted for the 10:1 reverse split of May
+    quote(db, "MGLU3.SA", "2024-06-10", 12.0)
+    publish(db, "MGLU3.SA", "2024-05-27", 0.1)
+    assert new_tx(client, asset, "buy", "2024-01-12", 1000, 2.05)["price_warning"] is None
+    assert new_tx(client, asset, "buy", "2024-03-10", 10, 99.0)["price_warning"] is None  # no quote near that day
+    assert new_tx(client, asset, "dividend", "2024-01-12", 1000, 0.01)["price_warning"] is None

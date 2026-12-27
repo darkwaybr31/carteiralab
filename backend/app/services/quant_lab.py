@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import random
+import zlib
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Asset
@@ -258,6 +259,42 @@ def _optimize_min_variance(cov: list[list[float]], iters: int = 250) -> list[flo
     return w
 
 
+def _optimize_max_sharpe(mu: list[float], cov: list[list[float]], rf: float, sweeps: int = 5000) -> list[float]:
+    """Exact long-only tangency portfolio.
+
+    The Sharpe ratio does not depend on leverage, so the weights are proportional to the y >= 0 that maximizes
+    excess'y - y'Cov y / 2. That problem is convex and coordinate ascent reaches its only optimum.
+    """
+    n = len(mu)
+    excess = [m - rf for m in mu]
+    if max(excess) <= 0:
+        # Nothing beats the risk-free rate: the least bad portfolio is a single asset
+        best = max(range(n), key=lambda i: excess[i] / math.sqrt(cov[i][i]))
+        return [1.0 if i == best else 0.0 for i in range(n)]
+    y = [0.0] * n
+    for _ in range(sweeps):
+        change = 0.0
+        for i in range(n):
+            others = sum(cov[i][j] * y[j] for j in range(n) if j != i)
+            new = max(0.0, (excess[i] - others) / cov[i][i])
+            change = max(change, abs(new - y[i]))
+            y[i] = new
+        if change <= 1e-10 * max(y):
+            break
+    total = sum(y)
+    return [v / total for v in y]
+
+
+def _bond_annual_return(asset: Asset, cdi: float, ipca: float) -> float:
+    """Annual return of a bond from its indexer: % of CDI, IPCA plus spread, or the fixed rate."""
+    indexer = (asset.rf_indexer or "CDI").upper()
+    if indexer == "CDI":
+        share = 1.0 if asset.rf_rate is None else asset.rf_rate / 100.0
+        return (1.0 + ((1.0 + cdi) ** (1.0 / 252.0) - 1.0) * share) ** 252 - 1.0
+    spread = (asset.rf_rate or 0.0) / 100.0
+    return (1.0 + ipca) * (1.0 + spread) - 1.0 if indexer == "IPCA" else spread
+
+
 def _optimize_risk_parity(cov: list[list[float]], iters: int = 120) -> list[float]:
     """Iterative Equal Risk Contribution (ERC) initialized at inverse-volatility."""
     n = len(cov)
@@ -283,6 +320,7 @@ def _build_efficient_frontier(
     db: Session,
     summary,
     cdi_annual: float,
+    ipca_annual: float,
 ) -> tuple[list[FrontierPointOut], list[FrontierPortfolioOut]]:
     active = [h for h in summary.holdings if h.current_value_brl > 1.0]
     active.sort(key=lambda h: h.current_value_brl, reverse=True)
@@ -317,11 +355,13 @@ def _build_efficient_frontier(
             continue
         if asset.asset_class == "renda_fixa":
             idx = (asset.rf_indexer or "CDI").upper()
-            base_rate = rf_ann if idx == "CDI" else ((asset.rf_rate or cdi_annual) / 100.0)
-            daily_mu = (1.0 + base_rate) ** (1.0 / 252.0) - 1.0
+            daily_mu = (1.0 + _bond_annual_return(asset, rf_ann, ipca_annual / 100.0)) ** (1.0 / 252.0) - 1.0
             vol_d = 0.0002 if idx == "CDI" else 0.0022
-            rng_rf = random.Random(hash(asset.ticker) & 0xFFFFFFFF)
-            rets = [daily_mu + rng_rf.gauss(0.0, vol_d) for _ in range(len(timeline) - 1)]
+            # crc32, unlike hash(), gives the same series after a restart; the noise must not shift the average
+            rng_rf = random.Random(zlib.crc32(asset.ticker.encode()))
+            noise = [rng_rf.gauss(0.0, vol_d) for _ in range(len(timeline) - 1)]
+            drift = sum(noise) / len(noise)
+            rets = [daily_mu + e - drift for e in noise]
         else:
             sym = asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class, asset.currency)
             h_dates, h_vals = _load_symbol_history(db, sym) if sym else ([], [])
@@ -354,7 +394,7 @@ def _build_efficient_frontier(
 
     # Sample annualized expected return (winsorized to realistic [-25%, +45%] bounds to avoid sample-noise explosion)
     means_d = [sum(r) / t_len for r in returns_matrix]
-    mu_ann = [max(-0.25, min(0.45, m * 252.0)) for m in means_d]
+    mu_ann = [max(-0.25, min(0.45, (1.0 + m) ** 252 - 1.0)) for m in means_d]
 
     # Sample annualized covariance matrix + light shrinkage (5%) for numerical stability
     cov_ann: list[list[float]] = [[0.0] * n for _ in range(n)]
@@ -374,13 +414,12 @@ def _build_efficient_frontier(
     w_min_var = _optimize_min_variance(cov_ann)
     w_risk_parity = _optimize_risk_parity(cov_ann)
 
-    # Deterministic random simplex cloud (120 portfolios) + track Max Sharpe
+    # Deterministic random simplex cloud, only to draw the feasible region
     rng = random.Random(42)
     cloud: list[FrontierPointOut] = []
-    best_sharpe = -999.0
-    w_max_sharpe = w_current[:]
+    w_max_sharpe = _optimize_max_sharpe(mu_ann, cov_ann, rf_ann)
 
-    # Seed search with corner & blended portfolios + random Dirichlet draws
+    # Corner & blended portfolios + random Dirichlet draws
     candidates: list[list[float]] = [w_current, w_min_var, w_risk_parity]
     for i in range(n):
         e = [0.0] * n
@@ -395,9 +434,6 @@ def _build_efficient_frontier(
 
     for idx, w in enumerate(candidates):
         ret, vol, sh = _portfolio_stats(w, mu_ann, cov_ann, rf_ann)
-        if sh > best_sharpe:
-            best_sharpe = sh
-            w_max_sharpe = w
         if idx >= 3 and len(cloud) < 110:
             cloud.append(
                 FrontierPointOut(
@@ -656,7 +692,7 @@ def build_quant_lab(db: Session, api_url: str | None = None) -> QuantLabResponse
     cdi_annual = ind_values["CDI_ANNUAL"]
 
     stress_tests = _compute_stress_tests(summary)
-    frontier_cloud, frontier_strategies = _build_efficient_frontier(db, summary, cdi_annual)
+    frontier_cloud, frontier_strategies = _build_efficient_frontier(db, summary, cdi_annual, ind_values["IPCA_ANNUAL"])
     fama_french = _compute_fama_french_attribution(db, summary, api_url=api_url)
 
     return QuantLabResponse(

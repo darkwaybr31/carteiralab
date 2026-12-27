@@ -128,7 +128,9 @@ def calculate_fixed_income_position(
     eff_ref_date = min(ref_date, maturity_date) if maturity_date else ref_date
 
     indexer = (asset.rf_indexer or "CDI").upper()
-    rate = 100.0 if asset.rf_rate is None else float(asset.rf_rate)
+    # Without a rate: 100% of CDI, or the index alone (a missing spread must not become 100% a year)
+    default_rate = 100.0 if indexer == "CDI" else 0.0
+    rate = default_rate if asset.rf_rate is None else float(asset.rf_rate)
 
     # Track active lots as [trade_date, units, unit_cost_brl]
     lots: list[list] = []

@@ -1,6 +1,8 @@
 """Chronological balance check shared by manual transactions and the B3 importer."""
 
 from collections.abc import Iterable
+from datetime import date, timedelta
+import math
 
 from sqlalchemy.orm import Session
 
@@ -74,3 +76,26 @@ def _validate_fixed_income(db: Session, asset: Asset, ordered: list[Transaction]
                     f"em {tx.trade_date.isoformat()} (valor disponível na curva: R$ {available:.2f})."
                 )
         so_far.append(tx)
+
+
+def effective_date(day: date, last: date) -> date:
+    """Weekend transactions take effect on the next weekday of the timeline."""
+    if day.weekday() >= 5:
+        day += timedelta(days=7 - day.weekday())
+    return min(day, last)
+
+
+def share_adjustments(asset: Asset, last: date) -> list[tuple[date, float]]:
+    """(effective date, factor) of each split and bonus: how many shares one old share became."""
+    adjustments: list[tuple[date, float]] = []
+    quantity = 0.0
+    for tx in sorted(asset.transactions, key=lambda t: (*replay_key(t), t.id or 0)):
+        after = apply_to_quantity(quantity, tx.tx_type, tx.quantity)
+        if tx.tx_type in ("split", "bonus") and quantity > 1e-9 and after > 1e-9:
+            adjustments.append((effective_date(tx.trade_date, last), after / quantity))
+        quantity = after
+    return adjustments
+
+
+def factor_between(adjustments: list[tuple[date, float]], after: date, until: date) -> float:
+    return math.prod(f for day, f in adjustments if after < day <= until)

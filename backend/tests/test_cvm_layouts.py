@@ -85,7 +85,8 @@ def test_missing_debt_is_not_scored_as_zero_leverage():
     years = [FinancialYearRow(year=str(y), revenue=10, net_income=1, total_assets=100, equity=10) for y in (2024, 2025)]
     diagnostics = build_fundamental_pro_diagnostics(years, currency="BRL", asset_class="acoes_br", sector="Financeiro")
     f5 = next(c for c in diagnostics.piotroski.criteria if c.code == "F5")
-    assert f5.passed is False and "0.0%" not in f5.detail
+    assert f5.passed is None and f5.detail == "Sem dados"
+    assert diagnostics.piotroski.max_score == sum(c.passed is not None for c in diagnostics.piotroski.criteria) < 9
 
 
 def fii(prefix, *versions):

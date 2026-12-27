@@ -138,6 +138,11 @@ export function TransactionsPanel({
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-slate-700">
                       {tx.tx_type === 'split' ? '—' : formatNative(tx.unit_price, tx.currency)}
+                      {tx.price_warning && (
+                        <div title={tx.price_warning} className="text-[10px] font-semibold text-amber-700">
+                          Longe da cotação
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-slate-500">
                       {tx.currency === 'USD' ? `R$ ${tx.fx_rate.toFixed(2)}` : '—'}

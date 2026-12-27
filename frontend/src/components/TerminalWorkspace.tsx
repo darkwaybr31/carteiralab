@@ -432,7 +432,7 @@ export function TerminalWorkspace({
         sector: 'Terminal Watchlist',
         target_score: 5,
         thesis_notes: 'Adicionado via CarteiraLab Terminal (OpenBB).',
-        last_price: terminal.quote.price,
+        last_price: terminal.data_origin === 'live' ? terminal.quote.price : null,
       });
       onNotify(`${ticker} adicionado à carteira!`);
     } finally {

@@ -312,7 +312,8 @@ export function ScreenerPanel({
         sector: item.sector,
         target_score: 6,
         thesis_notes: item.summary,
-        last_price: item.asset_class === 'renda_fixa' ? 1 : item.price,
+        // The catalog price is old: storing it would suggest it as today's purchase price
+        last_price: item.asset_class === 'renda_fixa' ? 1 : item.price_from_catalog ? null : item.price,
         rf_indexer: item.asset_class === 'renda_fixa' ? (item.ticker.includes('IPCA') ? 'IPCA' : 'CDI') : null,
         rf_rate: item.asset_class === 'renda_fixa' ? (item.ticker.includes('IPCA') ? 6.35 : 100) : null,
       });
@@ -609,6 +610,11 @@ export function ScreenerPanel({
                     <div className="text-[11px] text-slate-500">Preço Atual</div>
                     <div className="mt-1 text-base font-bold text-slate-900 tabular-nums">
                       {formatNative(selectedXray.price, selectedXray.currency)}
+                      {selectedXray.price_from_catalog && (
+                        <span title="Preço de referência do catálogo. Adicione o ativo à carteira e atualize as cotações para usar o preço atual." className="ml-1 text-[10px] font-normal text-slate-500">
+                          ref.
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 text-[10px] text-slate-400">
                       {selectedXray.lpa ? `LPA ${formatNative(selectedXray.lpa, selectedXray.currency)}` : selectedXray.sector}
@@ -902,6 +908,11 @@ export function ScreenerPanel({
                           </td>
                           <td className="px-2.5 py-3 text-right font-semibold text-slate-900 tabular-nums">
                             {formatNative(item.price, item.currency)}
+                            {item.price_from_catalog && (
+                              <span title="Preço de referência do catálogo. Adicione o ativo à carteira e atualize as cotações para usar o preço atual." className="ml-1 text-[10px] font-normal text-slate-500">
+                                ref.
+                              </span>
+                            )}
                           </td>
                           <td className="px-2.5 py-3 text-right tabular-nums text-slate-700">
                             <div>{item.pe_ratio !== null ? `${item.pe_ratio.toFixed(1)}x` : '—'}</div>

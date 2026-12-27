@@ -38,6 +38,7 @@ export interface HoldingPosition {
   rf_indexer: RfIndexer | null;
   rf_rate: number | null;
   rf_maturity_date: string | null;
+  is_closed: boolean;
   quantity: number;
   avg_price_native: number;
   current_price_native: number;
@@ -90,6 +91,7 @@ export interface TransactionItem {
   total_native: number;
   total_brl: number;
   notes: string | null;
+  price_warning: string | null;
 }
 
 export interface RebalanceRequest {
@@ -218,6 +220,7 @@ export interface AttributionRow {
   price_return_brl: number;
   dividends_brl: number;
   fx_effect_brl: number;
+  realized_brl: number;
   total_pnl_brl: number;
   contribution_pct: number;
 }
@@ -226,6 +229,7 @@ export interface PerformanceAttribution {
   total_price_return_brl: number;
   total_dividends_brl: number;
   total_fx_effect_brl: number;
+  total_realized_brl: number;
   total_pnl_brl: number;
   by_class: AttributionRow[];
   top_contributors: AttributionRow[];
@@ -505,6 +509,7 @@ export interface ScreenerItem {
   currency: Currency;
   sector: string;
   price: number;
+  price_from_catalog: boolean;
   pe_ratio: number | null;
   pb_ratio: number | null;
   ev_ebitda: number | null;
@@ -1033,7 +1038,7 @@ export interface WaccEva {
 export interface PiotroskiCriterion {
   code: string;
   label: string;
-  passed: boolean;
+  passed: boolean | null;
   detail: string;
 }
 

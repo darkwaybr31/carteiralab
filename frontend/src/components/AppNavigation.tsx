@@ -55,7 +55,8 @@ const AREA_ICONS: Record<AreaKey, typeof Wallet> = {
 export type NavBadges = Partial<Record<PageKey, { count: number; label: string }>>;
 
 interface NavProps {
-  activePage: PageKey;
+  /** Null on the page of an asset. */
+  activePage: PageKey | null;
   badges: NavBadges;
 }
 

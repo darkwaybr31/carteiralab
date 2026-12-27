@@ -13,6 +13,7 @@ import {
 import { api } from '../api/client';
 import type { RebalanceResponse, RebalanceSuggestion } from '../types';
 import { CLASS_META, formatBRL, formatDecimal, formatPct, formatQty } from '../utils/format';
+import { TickerLink } from './TickerLink';
 
 interface RebalancerPanelProps {
   portfolioVersion: number;
@@ -258,7 +259,7 @@ export function RebalancerPanel({
                         <tr key={s.asset_id} className="hover:bg-slate-50/70">
                           <td className="py-3.5 pr-3 pl-5">
                             <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-900">{s.ticker}</span>
+                              <TickerLink ticker={s.ticker} />
                               <span
                                 className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${meta.badge}`}
                               >

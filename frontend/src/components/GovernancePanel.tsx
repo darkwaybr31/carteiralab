@@ -18,9 +18,12 @@ import type {
   PolicyStatementUpdate,
 } from '../types';
 import { formatDateBR, formatPct } from '../utils/format';
+import { TickerLink } from './TickerLink';
 
 interface GovernancePanelProps {
   tab: 'ips' | 'journal' | 'alerts';
+  /** Fills the forms when the page of an asset sent the user here. */
+  ticker: string | null;
   /** Keeps the counters of the menu in step with what is done here. */
   onCountsChange: (counts: { alerts: number; reviews: number }) => void;
   portfolioVersion: number;
@@ -38,6 +41,7 @@ const RULE_TYPE_LABELS: Record<AlertRuleType, string> = {
 
 export function GovernancePanel({
   tab: subTab,
+  ticker,
   onCountsChange,
   portfolioVersion,
   holdings,
@@ -69,6 +73,12 @@ export function GovernancePanel({
   const [aThreshold, setAThreshold] = useState('35');
   const [aLabel, setALabel] = useState('');
   const [savingAlert, setSavingAlert] = useState(false);
+
+  useEffect(() => {
+    if (!ticker) return;
+    setJTicker(ticker);
+    setATicker(ticker);
+  }, [ticker]);
 
   const loadAll = async () => {
     setLoading(true);
@@ -619,7 +629,7 @@ export function GovernancePanel({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-extrabold text-slate-900">{j.ticker}</span>
+                      <TickerLink ticker={j.ticker} className="text-sm font-extrabold text-slate-900" />
                       <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700">
                         {j.action}
                       </span>

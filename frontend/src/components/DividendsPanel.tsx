@@ -13,6 +13,7 @@ import {
 import { api } from '../api/client';
 import type { DividendsSummaryResponse } from '../types';
 import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
+import { TickerLink } from './TickerLink';
 
 interface DividendsPanelProps {
   portfolioVersion: number;
@@ -324,7 +325,7 @@ export function DividendsPanel({ portfolioVersion, onAddDividend }: DividendsPan
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-slate-900">{ev.ticker}</span>
+                          <TickerLink ticker={ev.ticker} />
                           <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-600">
                             {ev.basis === 'historico' ? 'Histórico' : 'Catálogo'}
                           </span>
@@ -389,7 +390,7 @@ export function DividendsPanel({ portfolioVersion, onAddDividend }: DividendsPan
                     <tr key={item.asset_id} className="hover:bg-slate-50/70">
                       <td className="py-3.5 pr-3 pl-5">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-900">{item.ticker}</span>
+                          <TickerLink ticker={item.ticker} />
                           <span
                             className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${meta.badge}`}
                           >

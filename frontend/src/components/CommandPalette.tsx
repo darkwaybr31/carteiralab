@@ -3,7 +3,7 @@ import { LineChart, Search } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { HoldingPosition } from '../types';
 import { CLASS_META } from '../utils/format';
-import { NAV_AREAS, matchScore, pageHref, terminalHref } from '../utils/navigation';
+import { NAV_AREAS, assetHref, marketSymbol, matchScore, pageHref, terminalHref } from '../utils/navigation';
 import { PAGE_ICONS } from './AppNavigation';
 
 export interface PaletteAction {
@@ -25,11 +25,6 @@ const ITEM =
 const heading = (text: string) => (
   <span className="block px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">{text}</span>
 );
-
-function yahooSymbol(h: HoldingPosition): string {
-  if (h.asset_class === 'cripto') return `${h.ticker}-USD`;
-  return h.currency === 'BRL' ? `${h.ticker}.SA` : h.ticker;
-}
 
 export function CommandPalette({ holdings, actions, onNavigate, onClose }: CommandPaletteProps) {
   const [search, setSearch] = useState('');
@@ -81,7 +76,7 @@ export function CommandPalette({ holdings, actions, onNavigate, onClose }: Comma
               key={h.asset_id}
               value={`${h.ticker} ${h.name}`}
               keywords={[h.sector, CLASS_META[h.asset_class].label]}
-              onSelect={choose(() => onNavigate(pageHref('overview', h.ticker)))}
+              onSelect={choose(() => onNavigate(assetHref(h.ticker)))}
               className={ITEM}
             >
               <span className="w-16 shrink-0 font-bold">{h.ticker}</span>
@@ -120,7 +115,7 @@ export function CommandPalette({ holdings, actions, onNavigate, onClose }: Comma
                   key={h.asset_id}
                   value={`${h.ticker} no Terminal`}
                   keywords={[h.name, 'gráfico']}
-                  onSelect={choose(() => onNavigate(terminalHref(yahooSymbol(h))))}
+                  onSelect={choose(() => onNavigate(terminalHref(marketSymbol(h))))}
                   className={ITEM}
                 >
                   <LineChart className="h-4 w-4 shrink-0" />

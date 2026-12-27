@@ -22,6 +22,7 @@ import { api } from '../api/client';
 import type { RiskAnalysisResponse, RiskPeriod } from '../types';
 import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
 import { QuantLabSection } from './QuantLabSection';
+import { TickerLink } from './TickerLink';
 
 interface RiskPanelProps {
   portfolioVersion: number;
@@ -478,7 +479,7 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
                   <tr key={a.asset_id} className="hover:bg-slate-50/70">
                     <td className="py-3 pr-3 pl-5">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-900">{a.ticker}</span>
+                        <TickerLink ticker={a.ticker} />
                         <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${meta.badge}`}>
                           {meta.label.replace(' (B3)', '')}
                         </span>

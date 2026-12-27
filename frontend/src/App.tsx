@@ -13,6 +13,9 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { TransactionModal, type TransactionPrefill } from './components/TransactionModal';
 import { TransactionsPanel } from './components/TransactionsPanel';
 
+const AssetPage = lazy(() =>
+  import('./components/AssetPage').then((m) => ({ default: m.AssetPage }))
+);
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
@@ -61,6 +64,7 @@ import type {
   TransactionUpdatePayload,
 } from './types';
 
+import { assetFromScreener } from './utils/assets';
 import { useRoute } from './hooks/useRoute';
 import { pageHref, terminalHref } from './utils/navigation';
 
@@ -70,17 +74,18 @@ export default function App() {
   );
   const { route, navigate } = useRoute();
   const activePage = route.kind === 'page' ? route.page.key : null;
+  const pageTitle = route.kind === 'page' ? route.page.label : route.kind === 'asset' ? route.ticker : 'Terminal';
   const lastPageHref = useRef(pageHref('overview')); // where "leave the Terminal" goes
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [governanceCounts, setGovernanceCounts] = useState({ alerts: 0, reviews: 0 });
 
   useEffect(() => {
-    document.title = `${route.kind === 'page' ? route.page.label : 'Terminal'} · CarteiraLab`;
-    if (route.kind === 'page') {
-      lastPageHref.current = pageHref(route.page.key);
-      if (!route.ticker) window.scrollTo(0, 0);
+    document.title = `${pageTitle} · CarteiraLab`;
+    if (route.kind !== 'terminal') {
+      lastPageHref.current = window.location.hash;
+      window.scrollTo(0, 0);
     }
-  }, [route]);
+  }, [route, pageTitle]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -424,7 +429,7 @@ export default function App() {
       >
         Pular para o conteúdo
       </a>
-      <Sidebar activePage={activePage ?? 'overview'} badges={badges} />
+      <Sidebar activePage={activePage} badges={badges} />
 
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
@@ -438,7 +443,7 @@ export default function App() {
                 <TrendingUp className="h-4 w-4" />
               </a>
               <h1 className="hidden truncate text-base font-bold tracking-tight text-slate-900 sm:block">
-                {route.kind === 'page' ? route.page.label : 'Terminal'}
+                {pageTitle}
               </h1>
             </div>
 
@@ -544,8 +549,9 @@ export default function App() {
             }
           >
             <div className="space-y-5">
-            {(activePage === 'overview' || activePage === 'transactions' || activePage === 'performance') && (
+            {(route.kind === 'asset' || activePage === 'overview' || activePage === 'transactions' || activePage === 'performance') && (
               <CorporateEventsNotice
+                ticker={route.kind === 'asset' ? route.ticker : undefined}
                 portfolioVersion={version}
                 onNotify={showToast}
                 onRegister={(event) => {
@@ -565,6 +571,30 @@ export default function App() {
               />
             )}
 
+            {route.kind === 'asset' && (
+              <AssetPage
+                ticker={route.ticker}
+                holding={summary.holdings.find((h) => h.ticker.toUpperCase() === route.ticker) ?? null}
+                transactions={transactions.filter((tx) => tx.ticker.toUpperCase() === route.ticker)}
+                portfolioVersion={version}
+                onNewTransaction={(assetId) => {
+                  setTxPrefill({ asset_id: assetId });
+                  setTxModalOpen(true);
+                }}
+                onEditAsset={(h) => {
+                  setEditingHolding(h);
+                  setAssetModalOpen(true);
+                }}
+                onEditTransaction={(tx) => {
+                  setEditingTx(tx);
+                  setTxModalOpen(true);
+                }}
+                onDeleteTransaction={handleDeleteTransaction}
+                onAddToPortfolio={(item) => handleCreateAsset(assetFromScreener(item))}
+                onNotify={showToast}
+              />
+            )}
+
             {activePage === 'overview' && (
               <>
                 <KpiCards summary={summary} />
@@ -574,7 +604,6 @@ export default function App() {
                 />
                 <HoldingsTable
                   holdings={summary.holdings}
-                  route={route}
                   onEditAsset={(h) => {
                     setEditingHolding(h);
                     setAssetModalOpen(true);
@@ -615,6 +644,7 @@ export default function App() {
             {(activePage === 'ips' || activePage === 'journal' || activePage === 'alerts') && (
               <GovernancePanel
                 tab={activePage}
+                ticker={route.kind === 'page' ? route.ticker : null}
                 onCountsChange={setGovernanceCounts}
                 portfolioVersion={version}
                 holdings={summary.holdings}
@@ -656,6 +686,7 @@ export default function App() {
             {(activePage === 'screener' || activePage === 'valuation' || activePage === 'checklists') && (
               <ScreenerPanel
                 activeSubTab={activePage}
+                ticker={route.kind === 'page' ? route.ticker : null}
                 onSubTabChange={(next) => navigate(pageHref(next))}
                 portfolioVersion={version}
                 onQuickAddAsset={handleCreateAsset}
@@ -687,7 +718,7 @@ export default function App() {
       </main>
       </div>
 
-      {route.kind === 'page' && <BottomBar activeArea={route.area.key} badges={badges} />}
+      <BottomBar activeArea={route.kind === 'page' ? route.area.key : 'carteira'} badges={badges} />
       {palette}
 
       {/* Modals */}

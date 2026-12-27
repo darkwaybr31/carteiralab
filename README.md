@@ -46,6 +46,7 @@ A configuração local do OpenBB v5 fica em `openbb.toml`. Provedores v5 suporta
 
 ## Navegação
 - O menu lateral mostra todas as telas; no celular, as áreas ficam na barra inferior.
+- Clicar no código de um ativo abre a página dele: posição, preço, extrato, indicadores, tese, alertas, diário e notícias.
 - **Ctrl+K** busca ativos, telas e ações. No Terminal, a tecla `/` continua abrindo os comandos.
 - Cada tela tem endereço próprio (ex.: `#/impostos`, `#/terminal/WEGE3.SA/FA`), então F5, Voltar e favoritos funcionam.
 

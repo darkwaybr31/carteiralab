@@ -3,9 +3,12 @@ import { GitBranch } from 'lucide-react';
 import { api } from '../api/client';
 import type { MissingCorporateEvent } from '../types';
 import { formatDateBR } from '../utils/format';
+import { TickerLink } from './TickerLink';
 
 interface CorporateEventsNoticeProps {
   portfolioVersion: number;
+  /** Only the events of this asset. */
+  ticker?: string;
   onRegister: (event: MissingCorporateEvent) => void;
   onNotify: (msg: string) => void;
 }
@@ -21,8 +24,8 @@ function describe(event: MissingCorporateEvent): string {
   return `${label}: ${formatNumber(event.quantity_before)} → ${after} ações`;
 }
 
-export function CorporateEventsNotice({ portfolioVersion, onRegister, onNotify }: CorporateEventsNoticeProps) {
-  const [events, setEvents] = useState<MissingCorporateEvent[]>([]);
+export function CorporateEventsNotice({ portfolioVersion, ticker, onRegister, onNotify }: CorporateEventsNoticeProps) {
+  const [allEvents, setEvents] = useState<MissingCorporateEvent[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +51,7 @@ export function CorporateEventsNotice({ portfolioVersion, onRegister, onNotify }
     }
   };
 
+  const events = ticker ? allEvents.filter((e) => e.ticker.toUpperCase() === ticker) : allEvents;
   if (events.length === 0) return null;
 
   return (
@@ -66,7 +70,7 @@ export function CorporateEventsNotice({ portfolioVersion, onRegister, onNotify }
         {events.map((event) => (
           <li key={`${event.id}-${event.asset_id}`} className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong>{event.ticker}</strong> em {formatDateBR(event.event_date)} — {describe(event)}
+              <TickerLink ticker={event.ticker} className="font-bold" /> em {formatDateBR(event.event_date)} — {describe(event)}
             </span>
             <span className="flex gap-2">
               <button

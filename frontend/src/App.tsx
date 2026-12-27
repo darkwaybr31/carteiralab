@@ -32,6 +32,7 @@ import { BackupModal } from './components/BackupModal';
 import { HoldingsTable } from './components/HoldingsTable';
 import { KpiCards } from './components/KpiCards';
 import type { StudySubTab } from './components/ScreenerPanel';
+import { B3ReconcileModal } from './components/B3ReconcileModal';
 import { CorporateEventsNotice } from './components/CorporateEventsNotice';
 import { TransactionModal, type TransactionPrefill } from './components/TransactionModal';
 import { TransactionsPanel } from './components/TransactionsPanel';
@@ -184,6 +185,7 @@ export default function App() {
   const [assetModalOpen, setAssetModalOpen] = useState(false);
   const [editingHolding, setEditingHolding] = useState<HoldingPosition | null>(null);
   const [txModalOpen, setTxModalOpen] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [txPrefill, setTxPrefill] = useState<TransactionPrefill | null>(null);
 
@@ -655,6 +657,7 @@ export default function App() {
             {activeSubTab === 'transactions' && (
               <TransactionsPanel
                 transactions={transactions}
+                onOpenReconcile={() => setReconcileOpen(true)}
                 onEditTransaction={(tx) => {
                   setEditingTx(tx);
                   setTxModalOpen(true);
@@ -758,6 +761,28 @@ export default function App() {
           }}
           onCreate={handleCreateAsset}
           onUpdate={handleUpdateAsset}
+        />
+      )}
+
+      {reconcileOpen && (
+        <B3ReconcileModal
+          portfolioVersion={version}
+          onClose={() => setReconcileOpen(false)}
+          onRegister={(row) => {
+            if (row.asset_id === null || row.suggested_type === null) return;
+            setTxPrefill({
+              asset_id: row.asset_id,
+              tx_type: row.suggested_type,
+              // Empty on purpose: today's date would put the trade in the wrong tax month
+              trade_date: row.suggested_date ?? '',
+              quantity: row.suggested_quantity ?? undefined,
+              // The statement has no trade price either: both come from the trade note
+              unit_price: row.suggested_type === 'buy' || row.suggested_type === 'sell' ? undefined : 0,
+              blank_price: true,
+              notes: 'Ajuste após conferência com a B3',
+            });
+            setTxModalOpen(true);
+          }}
         />
       )}
 

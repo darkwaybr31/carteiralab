@@ -1,7 +1,7 @@
 export type AssetClass = 'acoes_br' | 'fiis' | 'renda_fixa' | 'internacional' | 'cripto';
 export type Currency = 'BRL' | 'USD';
 export type RfIndexer = 'PRE' | 'CDI' | 'IPCA';
-export type TxType = 'buy' | 'sell' | 'dividend' | 'split' | 'bonus';
+export type TxType = 'buy' | 'sell' | 'dividend' | 'jcp' | 'split' | 'bonus';
 
 export interface MarketIndicators {
   usd_brl: number;
@@ -308,7 +308,7 @@ export interface DividendsSummaryResponse {
 
 export interface MonthlyTaxRow {
   month: string;
-  regime: 'acoes_br' | 'fiis' | 'cripto_br';
+  regime: 'acoes_br' | 'etf_bdr' | 'day_trade' | 'fiis' | 'cripto_br';
   darf_code: string;
   gross_sales_brl: number;
   realized_pnl_brl: number;
@@ -318,6 +318,15 @@ export interface MonthlyTaxRow {
   tax_due_brl: number;
   exempt: boolean;
   note: string;
+}
+
+export interface DarfMonth {
+  month: string;
+  darf_code: string;
+  tax_brl: number;
+  carried_in_brl: number;
+  payable_brl: number;
+  due_date: string;
 }
 
 export interface AnnualExteriorTaxRow {
@@ -352,8 +361,9 @@ export interface IrpfPositionRow {
   rfb_code: string;
   quantity: number;
   avg_cost_brl: number;
+  previous_cost_brl: number;
   total_cost_brl: number;
-  current_value_brl: number;
+  current_value_brl: number | null;
   discrimination: string;
 }
 
@@ -361,6 +371,7 @@ export interface TaxReportResponse {
   reference_year: number;
   crypto_custody: 'nacional' | 'exterior';
   current_month: string;
+  position_date: string;
   acoes_month_sales_brl: number;
   acoes_exemption_limit_brl: number;
   acoes_remaining_exempt_brl: number;
@@ -369,6 +380,7 @@ export interface TaxReportResponse {
   cripto_exemption_limit_brl: number;
   cripto_remaining_exempt_brl: number;
   loss_carryforward_acoes_brl: number;
+  loss_carryforward_day_trade_brl: number;
   loss_carryforward_fiis_brl: number;
   loss_carryforward_exterior_brl: number;
   total_darf_due_year_brl: number;
@@ -376,10 +388,15 @@ export interface TaxReportResponse {
   exempt_dividends_year_brl: number;
   exempt_fii_income_year_brl: number;
   exterior_dividends_year_brl: number;
+  bdr_dividends_year_brl: number;
+  jcp_gross_year_brl: number;
+  jcp_withheld_year_brl: number;
   monthly_apurations: MonthlyTaxRow[];
+  darf_schedule: DarfMonth[];
   exterior_annual: AnnualExteriorTaxRow[];
   harvest_opportunities: TaxLossHarvestCandidate[];
   irpf_positions: IrpfPositionRow[];
+  warnings: string[];
   disclaimer: string;
 }
 

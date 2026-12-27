@@ -7,6 +7,7 @@ from app.schemas import (
     MarketIndicatorsOut,
     PortfolioSummaryOut,
 )
+from app.services.fiscal import INCOME_TYPES, income_net_brl
 from app.services.fixed_income import calculate_fixed_income_position
 from app.services.market_data import get_indicators_dict
 
@@ -59,9 +60,9 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
 
     for asset in assets:
         dividends_brl = sum(
-            tx.quantity * tx.unit_price * tx.fx_rate
+            income_net_brl(tx)
             for tx in asset.transactions
-            if tx.tx_type == "dividend"
+            if tx.tx_type in INCOME_TYPES
         )
         total_dividends_brl += dividends_brl
 

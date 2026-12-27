@@ -10,6 +10,7 @@ from app.schemas import (
     ProjectedDividendMonth,
     UpcomingDividendEvent,
 )
+from app.services.fiscal import INCOME_TYPES, income_net_brl
 from app.services.portfolio import build_portfolio_summary
 from app.services.screener import SCREENER_UNIVERSE
 
@@ -132,7 +133,7 @@ def build_dividends_summary(db: Session) -> DividendsSummaryResponse:
     div_txs = (
         db.query(Transaction)
         .options(joinedload(Transaction.asset))
-        .filter(Transaction.tx_type == "dividend")
+        .filter(Transaction.tx_type.in_(INCOME_TYPES))
         .order_by(Transaction.trade_date.asc(), Transaction.id.asc())
         .all()
     )
@@ -148,7 +149,7 @@ def build_dividends_summary(db: Session) -> DividendsSummaryResponse:
     tx_months_by_asset: dict[int, set[int]] = {}
 
     for tx in div_txs:
-        amount_brl = float(tx.quantity * tx.unit_price * tx.fx_rate)
+        amount_brl = income_net_brl(tx)
         total_received += amount_brl
         in_12m = tx.trade_date >= cutoff_12m
         if in_12m:

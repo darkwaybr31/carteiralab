@@ -45,10 +45,16 @@ export function TransactionModal({
         : ''
   );
   const [fees, setFees] = useState<string>('0');
+  // Tax withheld on JCP; null until typed, so the estimate follows the amounts and the date
+  const [jcpTax, setJcpTax] = useState<string | null>(null);
   const [fxRate, setFxRate] = useState<string>(String(usdBrl));
   const [notes, setNotes] = useState<string>(prefill?.notes ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isJcp = txType === 'jcp';
+  const jcpRate = tradeDate >= '2026-01-01' ? 0.175 : 0.15;
+  const jcpTaxValue = jcpTax ?? ((Number(quantity) || 0) * (Number(unitPrice) || 0) * jcpRate).toFixed(2);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -103,7 +109,11 @@ export function TransactionModal({
         trade_date: tradeDate,
         quantity: Number(quantity),
         unit_price: txType === 'split' ? 0 : Number(unitPrice),
-        fees: txType === 'split' || txType === 'bonus' ? 0 : Number(fees) || 0,
+        fees: isJcp
+          ? Number(jcpTaxValue) || 0
+          : txType === 'split' || txType === 'bonus'
+            ? 0
+            : Number(fees) || 0,
         fx_rate: isUsd ? Number(fxRate) || usdBrl : 1.0,
         notes: notes.trim() || null,
       });
@@ -166,6 +176,9 @@ export function TransactionModal({
                 <option value="buy">Compra / Aplicação</option>
                 <option value="sell">Venda / Resgate</option>
                 <option value="dividend">Provento / Dividendo</option>
+                {(selectedAsset?.asset_class === 'acoes_br' || isJcp) && (
+                  <option value="jcp">Juros sobre Capital Próprio (JCP)</option>
+                )}
                 <option value="split">Desdobramento / Grupamento (Split)</option>
                 <option value="bonus">Bonificação em Ações</option>
               </select>
@@ -211,7 +224,9 @@ export function TransactionModal({
                   ? 'Preço Unit. (não aplicável)'
                   : txType === 'bonus'
                     ? `Custo Atribuído / Ação (${selectedAsset?.currency ?? 'BRL'})`
-                    : txType === 'dividend'
+                    : isJcp
+                      ? 'Valor BRUTO por ação (BRL)'
+                      : txType === 'dividend'
                       ? `Valor por cota (${selectedAsset?.currency ?? 'BRL'})`
                       : isRendaFixa
                         ? 'PU (use 1)'
@@ -233,16 +248,23 @@ export function TransactionModal({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-semibold text-slate-700">
-                Taxas / Corretagem ({selectedAsset?.currency ?? 'BRL'})
+                {isJcp
+                  ? 'IR retido na fonte (R$)'
+                  : `Taxas / Corretagem (${selectedAsset?.currency ?? 'BRL'})`}
               </label>
               <input
                 type="number"
                 step="any"
                 min={0}
-                value={fees}
-                onChange={(e) => setFees(e.target.value)}
+                value={isJcp ? jcpTaxValue : fees}
+                onChange={(e) => (isJcp ? setJcpTax(e.target.value) : setFees(e.target.value))}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-slate-900 focus:outline-none"
               />
+              {isJcp && (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Estimado em {(jcpRate * 100).toLocaleString('pt-BR')}% do bruto. Ajuste pelo informe, se for diferente.
+                </p>
+              )}
             </div>
 
             {isUsd && (

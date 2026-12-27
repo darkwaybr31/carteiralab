@@ -13,6 +13,7 @@ from app.schemas import (
     PerformancePoint,
     PerformanceResponse,
 )
+from app.services.fiscal import INCOME_TYPES, income_net_brl
 from app.services.fixed_income import calculate_fixed_income_position
 from app.services.market_data import get_indicators_dict, infer_yahoo_symbol
 from app.services.portfolio import build_portfolio_summary
@@ -470,8 +471,8 @@ def _compute_daily_performance_core(
                     ratio = sold / qty_by_asset[asset.id]
                     cost_brl_by_asset[asset.id] -= cost_brl_by_asset[asset.id] * ratio
                     qty_by_asset[asset.id] = max(0.0, qty_by_asset[asset.id] - sold)
-            elif tx.tx_type == "dividend":
-                dividends_today_brl += tx.quantity * tx.unit_price * tx.fx_rate
+            elif tx.tx_type in INCOME_TYPES:
+                dividends_today_brl += income_net_brl(tx)
 
         # 2. Value portfolio at end of day d
         total_value_brl = 0.0

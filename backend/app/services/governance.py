@@ -27,6 +27,7 @@ from app.services.performance import build_portfolio_performance
 from app.services.portfolio import build_portfolio_summary
 from app.services.quant_lab import build_quant_lab
 from app.services.risk import build_risk_analysis
+from app.services.fiscal import fmt_number
 from app.services.taxes_br import build_tax_report
 
 
@@ -372,13 +373,13 @@ def evaluate_alert_rules(db: Session) -> list[AlertRuleEvaluatedOut]:
 
         elif r.rule_type == "tax_acoes_near_limit":
             cur_sales = tax.acoes_month_sales_brl
-            cur_label = f"R$ {cur_sales:,.2f}"
+            cur_label = f"R$ {fmt_number(cur_sales)}"
             if r.is_active and cur_sales >= r.threshold:
                 triggered = True
                 severity = "warning"
-                msg = f"Atenção fiscal: vendas de Ações BR em {tax.current_month} somam R$ {cur_sales:,.2f} (limite isento R$ 20.000,00)."
+                msg = f"Atenção fiscal: vendas de Ações BR em {tax.current_month} somam R$ {fmt_number(cur_sales)} (limite isento R$ 20.000,00)."
             else:
-                msg = f"Vendas de Ações BR no mês: R$ {cur_sales:,.2f} (restam R$ {tax.acoes_remaining_exempt_brl:,.2f} isentos)."
+                msg = f"Vendas de Ações BR no mês: R$ {fmt_number(cur_sales)} (restam R$ {fmt_number(tax.acoes_remaining_exempt_brl)} isentos)."
 
         out.append(
             AlertRuleEvaluatedOut(

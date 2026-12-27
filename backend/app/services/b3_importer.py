@@ -34,6 +34,13 @@ from app.schemas import (
     B3ImportRowOut,
 )
 from app.services.balance import apply_to_quantity, exceeds_balance, replay_key, validate_balance_sequence
+from app.services.fiscal import (
+    B3_BOND_ETFS,
+    B3_EQUITY_ETFS,
+    B3_UNITS,
+    is_option_ticker,
+    jcp_withholding_rate,
+)
 from app.services.fixed_income import count_business_days
 from app.services.market_data import infer_yahoo_symbol
 from app.services.market_universe import find_market_entry, resolve_ticker_alias
@@ -47,12 +54,7 @@ SETTLEMENT_LAGS = (2, 1, 3)  # business days between trade and settlement; D+2 i
 Cell = str | float  # XLSX numeric cells stay numeric, so "1.125" is never read as 1125
 TxKey = tuple[str, str, str, float, float]
 
-KNOWN_B3_UNITS = {
-    "TAEE11", "KLBN11", "SANB11", "BPAC11", "SAPR11", "ALUP11", "ENGI11", "IGTI11", "BIDI11",
-}
-KNOWN_B3_ETFS = {
-    "BOVA11", "IVVB11", "SMAL11", "HASH11", "DIVO11", "NASD11", "WRLD11", "IMAB11", "B5P211", "FIXA11",
-}
+PRIVATE_BONDS = {"CDB", "RDB", "LCI", "LCA", "LCD", "LIG", "CRI", "CRA", "DEB", "LC", "LF"}
 
 
 def _strip_accents(text: str) -> str:
@@ -110,6 +112,18 @@ def _parse_br_date(raw: str | float | int | None) -> date | None:
     return None
 
 
+def _fixed_income_ticker(product: str) -> str | None:
+    """Unique ticker for a bond, so that two CDBs or two Treasury issues never merge into one asset."""
+    text = _strip_accents(product or "").strip().upper()
+    if text.startswith("TESOURO"):
+        text = text.replace("COM JUROS SEMESTRAIS", "JS")
+        return re.sub(r"[^A-Z0-9]", "", text)[:32]
+    parts = [p.strip() for p in text.split(" - ")]
+    if len(parts) > 1 and parts[0] in PRIVATE_BONDS:
+        return f"{parts[0]}-{re.sub(r'[^A-Z0-9]', '', parts[1])}"[:32]
+    return None
+
+
 def _extract_b3_ticker_and_name(raw_code: str, raw_product: str = "") -> tuple[str, str]:
     """Extract clean B3 ticker from either 'WEGE3F' or 'WEGE3 - WEG S.A.'."""
     cand = (raw_code or "").strip()
@@ -123,6 +137,10 @@ def _extract_b3_ticker_and_name(raw_code: str, raw_product: str = "") -> tuple[s
         parts = [p.strip() for p in cand.split(" - ", 1)]
         cand = parts[0]
         name = parts[1]
+
+    fixed_income = _fixed_income_ticker(raw_product or raw_code)
+    if fixed_income:
+        return fixed_income, (raw_product or raw_code).strip()
 
     tk = re.sub(r"[^A-Za-z0-9]", "", cand).upper()
     # Fractional lot suffix (e.g. WEGE3F -> WEGE3, TAEE11F -> TAEE11)
@@ -146,9 +164,9 @@ def _infer_b3_asset_class(ticker: str, product_text: str = "") -> str:
     entry = find_market_entry(tk)
     if entry and entry.get("asset_class") in ("acoes_br", "fiis", "renda_fixa", "internacional", "cripto"):
         return entry["asset_class"]
-    if "tesouro" in prod_l or "cdb" in prod_l or "lci" in prod_l or "lca" in prod_l or "debenture" in prod_l:
+    if "tesouro" in prod_l or "cdb" in prod_l or "lci" in prod_l or "lca" in prod_l or "debenture" in prod_l or _fixed_income_ticker(product_text):
         return "renda_fixa"
-    if tk in KNOWN_B3_UNITS or tk in KNOWN_B3_ETFS:
+    if tk in B3_UNITS | B3_EQUITY_ETFS | B3_BOND_ETFS:
         return "acoes_br"
     if re.match(r"^[A-Z]{4}11$", tk):
         if "fii" in prod_l or "imob" in prod_l or "fundo" in prod_l or not prod_l:
@@ -156,6 +174,34 @@ def _infer_b3_asset_class(ticker: str, product_text: str = "") -> str:
     if re.match(r"^[A-Z]{4}(?:34|35|39)$", tk):
         return "internacional"
     return "acoes_br"
+
+
+def _fixed_income_terms(ticker: str, asset_class: str) -> dict:
+    """Indexer implied by a Treasury name. The contracted spread is unknown, so it starts at zero."""
+    if asset_class != "renda_fixa" or not ticker.startswith("TESOURO"):
+        return {}
+    if "PREFIXADO" in ticker:
+        return {"rf_indexer": "PRE", "rf_rate": 0.0}
+    if any(word in ticker for word in ("IPCA", "RENDA", "EDUCA")):
+        return {"rf_indexer": "IPCA", "rf_rate": 0.0}
+    return {"rf_indexer": "CDI", "rf_rate": 100.0} if "SELIC" in ticker else {}
+
+
+def _split_jcp(
+    qty: float | None, price: float | None, net: float | None, paid_on: date
+) -> tuple[float, float, float, str | None] | None:
+    """Return (quantity, gross unit price, tax withheld, warning). B3 reports the unit price gross and the total net."""
+    rate = jcp_withholding_rate(paid_on)
+    if qty and qty > 0 and price and price > 0:
+        gross = qty * price
+        if net is not None and gross * 0.7 <= net < gross - 0.005:
+            return qty, price, round(gross - net, 2), None
+        return qty, price, round(gross * rate, 2), "IR do JCP estimado: o extrato não mostra o valor retido."
+    if net is not None and net > 0:
+        qty = qty if qty and qty > 0 else 1.0
+        gross = net / (1.0 - rate)
+        return qty, round(gross / qty, 6), round(gross - net, 2), "Valor bruto e IR do JCP estimados a partir do líquido."
+    return None
 
 
 def _col_letters_to_idx(col_ref: str) -> int:
@@ -281,7 +327,7 @@ def _map_b3_movement_to_tx_type(raw_mov: str, raw_direction: str = "") -> tuple[
     if "dividendo" in m:
         return "dividend", "Dividendo (B3)"
     if "juros sobre capital" in m or "jcp" in m:
-        return "dividend", "JCP (B3)"
+        return "jcp", "JCP (B3)"
     if "rendimento" in m:
         return "dividend", "Rendimento FII/Ativo (B3)"
     if "compra" in m and "venda" not in m:
@@ -302,6 +348,8 @@ def _map_b3_movement_to_tx_type(raw_mov: str, raw_direction: str = "") -> tuple[
 def _tx_key(ticker: str, tx_type: str, trade_date: date, quantity: float, unit_price: float) -> TxKey:
     if tx_type == "split":  # one event per day, whatever factor was recorded
         return ticker, tx_type, trade_date.isoformat(), 0.0, 0.0
+    if tx_type == "jcp":  # older imports stored JCP as a dividend
+        tx_type = "dividend"
     return ticker, tx_type, trade_date.isoformat(), round(float(quantity), 4), round(float(unit_price), 4)
 
 
@@ -554,6 +602,7 @@ def preview_b3_import(
         price = _number(col_price)
         val = _number(col_val)
         fees = _number(col_fees) or 0.0
+        row_warning: str | None = None
 
         if tx_type == "split":
             # Kept as reported here; _replay_and_check turns share counts into a factor
@@ -568,6 +617,12 @@ def preview_b3_import(
             if price is None:
                 price = (val / qty) if (val is not None and val >= 0 and qty > 0) else 0.0
             total_brl = round(qty * price, 2)
+        elif tx_type == "jcp":
+            income = _split_jcp(qty, price, val, dt)
+            if income is None:
+                continue
+            qty, price, fees, row_warning = income
+            total_brl = round(qty * price - fees, 2)
         elif tx_type == "dividend":
             if qty is not None and qty > 0 and price is not None and price > 0:
                 total_brl = round(qty * price, 2)
@@ -591,7 +646,11 @@ def preview_b3_import(
                 continue
             total_brl = round(qty * price + (fees if tx_type == "buy" else -fees), 2)
 
-        asset_cls = _infer_b3_asset_class(ticker, raw_prod)
+        asset_cls = _infer_b3_asset_class(ticker, raw_prod or raw_code)
+        if asset_cls == "acoes_br" and is_option_ticker(ticker):
+            row_warning = "Opção: o app não acompanha exercício nem vencimento. Lance o encerramento manualmente."
+        elif asset_cls == "renda_fixa" and tx_type == "buy" and ticker not in existing_assets:
+            row_warning = "Renda fixa: depois de importar, informe indexador, taxa e vencimento do ativo."
         parsed_rows.append(
             B3ImportRowOut(
                 row_index=idx,
@@ -607,6 +666,7 @@ def preview_b3_import(
                 total_brl=total_brl,
                 notes=note_hint,
                 raw_movement=raw_mov or None,
+                warning=row_warning,
                 asset_exists=ticker in existing_assets,
             )
         )
@@ -704,6 +764,7 @@ def commit_b3_import(db: Session, payload: B3ImportCommitRequest) -> B3ImportCom
                 currency=row.currency,
                 sector=(entry["sector"] if entry else "Geral")[:64],
                 target_score=6.0,
+                **_fixed_income_terms(tk, row.asset_class),
                 last_price=row.unit_price if row.unit_price > 0 and row.tx_type in ("buy", "sell") else (entry.get("price") if entry else None),
                 price_source="b3_import",
                 price_updated_at=now,

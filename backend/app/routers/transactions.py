@@ -35,7 +35,7 @@ def _serialize_tx(tx: Transaction) -> TransactionOut:
     elif tx.tx_type == "bonus":
         total_native = tx.quantity * max(0.0, tx.unit_price)
     else:
-        total_native = tx.quantity * tx.unit_price + (tx.fees if tx.tx_type == "buy" else -tx.fees if tx.tx_type == "sell" else 0.0)
+        total_native = tx.quantity * tx.unit_price + (tx.fees if tx.tx_type == "buy" else -tx.fees if tx.tx_type in ("sell", "jcp") else 0.0)
     total_brl = total_native * tx.fx_rate
     return TransactionOut(
         id=tx.id,
@@ -78,6 +78,18 @@ def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="A data da transação não pode ser futura.",
         )
+
+    if payload.tx_type == "jcp":
+        if asset.asset_class != "acoes_br":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="JCP só se aplica a ações brasileiras. Use Provento / Dividendo para os demais ativos.",
+            )
+        if payload.fees > payload.quantity * payload.unit_price:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="O IR retido não pode ser maior que o valor bruto do JCP.",
+            )
 
     fx_rate = 1.0 if asset.currency == "BRL" else payload.fx_rate
     tx = Transaction(

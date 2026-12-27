@@ -6,7 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 AssetClassLiteral = Literal["acoes_br", "fiis", "renda_fixa", "internacional", "cripto"]
 CurrencyLiteral = Literal["BRL", "USD"]
 RfIndexerLiteral = Literal["PRE", "CDI", "IPCA"]
-TxTypeLiteral = Literal["buy", "sell", "dividend", "split", "bonus"]
+# For "jcp", quantity x unit_price is the gross amount and fees is the income tax withheld at source.
+TxTypeLiteral = Literal["buy", "sell", "dividend", "jcp", "split", "bonus"]
 
 
 class AssetCreate(BaseModel):
@@ -348,7 +349,7 @@ class DividendsSummaryResponse(BaseModel):
 
 class MonthlyTaxRowOut(BaseModel):
     month: str  # YYYY-MM
-    regime: Literal["acoes_br", "fiis", "cripto_br"]
+    regime: Literal["acoes_br", "etf_bdr", "day_trade", "fiis", "cripto_br"]
     darf_code: str
     gross_sales_brl: float
     realized_pnl_brl: float
@@ -358,6 +359,15 @@ class MonthlyTaxRowOut(BaseModel):
     tax_due_brl: float
     exempt: bool
     note: str
+
+
+class DarfMonthOut(BaseModel):
+    month: str  # YYYY-MM
+    darf_code: str
+    tax_brl: float
+    carried_in_brl: float
+    payable_brl: float  # 0 while the accumulated amount is under R$ 10
+    due_date: date
 
 
 class AnnualExteriorTaxRowOut(BaseModel):
@@ -392,8 +402,9 @@ class IrpfPositionRowOut(BaseModel):
     rfb_code: str
     quantity: float
     avg_cost_brl: float
+    previous_cost_brl: float  # on December 31st of the previous year
     total_cost_brl: float
-    current_value_brl: float
+    current_value_brl: float | None  # only when the position date is today
     discrimination: str
 
 
@@ -401,6 +412,7 @@ class TaxReportResponse(BaseModel):
     reference_year: int
     crypto_custody: Literal["nacional", "exterior"]
     current_month: str
+    position_date: date
     acoes_month_sales_brl: float
     acoes_exemption_limit_brl: float = 20000.0
     acoes_remaining_exempt_brl: float
@@ -409,6 +421,7 @@ class TaxReportResponse(BaseModel):
     cripto_exemption_limit_brl: float = 35000.0
     cripto_remaining_exempt_brl: float
     loss_carryforward_acoes_brl: float
+    loss_carryforward_day_trade_brl: float
     loss_carryforward_fiis_brl: float
     loss_carryforward_exterior_brl: float
     total_darf_due_year_brl: float
@@ -416,10 +429,15 @@ class TaxReportResponse(BaseModel):
     exempt_dividends_year_brl: float
     exempt_fii_income_year_brl: float
     exterior_dividends_year_brl: float
+    bdr_dividends_year_brl: float
+    jcp_gross_year_brl: float
+    jcp_withheld_year_brl: float
     monthly_apurations: list[MonthlyTaxRowOut] = []
+    darf_schedule: list[DarfMonthOut] = []
     exterior_annual: list[AnnualExteriorTaxRowOut] = []
     harvest_opportunities: list[TaxLossHarvestCandidateOut] = []
     irpf_positions: list[IrpfPositionRowOut] = []
+    warnings: list[str] = []
     disclaimer: str
 
 

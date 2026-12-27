@@ -20,6 +20,7 @@ const TX_LABEL: Record<TxType, { label: string; style: string }> = {
   buy: { label: 'Compra', style: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   sell: { label: 'Venda', style: 'bg-rose-50 text-rose-700 border-rose-200' },
   dividend: { label: 'Provento', style: 'bg-amber-50 text-amber-700 border-amber-200' },
+  jcp: { label: 'JCP', style: 'bg-amber-50 text-amber-700 border-amber-200' },
   split: { label: 'Desdobr./Grup.', style: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
   bonus: { label: 'Bonificação', style: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
 };

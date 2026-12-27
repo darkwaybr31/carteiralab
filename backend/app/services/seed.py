@@ -40,7 +40,7 @@ def seed_sample_portfolio(db: Session, force: bool = False) -> bool:
             "txs": [
                 ("buy", date(2025, 3, 12), 80, 44.80, 0.0, 1.0, "Aporte inicial"),
                 ("buy", date(2025, 9, 18), 40, 49.20, 0.0, 1.0, "Reforço de posição"),
-                ("dividend", date(2026, 3, 15), 120, 0.34, 0.0, 1.0, "JCP / Dividendos 1T"),
+                ("dividend", date(2026, 3, 15), 120, 0.34, 0.0, 1.0, "Dividendos 1T"),
                 ("dividend", date(2026, 8, 14), 120, 0.38, 0.0, 1.0, "Dividendos intermediários"),
             ],
         },
@@ -57,8 +57,8 @@ def seed_sample_portfolio(db: Session, force: bool = False) -> bool:
             "txs": [
                 ("buy", date(2025, 2, 10), 150, 32.50, 0.0, 1.0, "Posição core bancos"),
                 ("dividend", date(2026, 2, 20), 150, 1.25, 0.0, 1.0, "Dividendo extraordinário"),
-                ("dividend", date(2026, 6, 10), 150, 0.42, 0.0, 1.0, "JCP semestral"),
-                ("dividend", date(2026, 11, 18), 150, 0.55, 0.0, 1.0, "JCP 2º semestre"),
+                ("jcp", date(2026, 6, 10), 150, 0.42, 11.03, 1.0, "JCP semestral"),
+                ("jcp", date(2026, 11, 18), 150, 0.55, 14.44, 1.0, "JCP 2º semestre"),
             ],
         },
         {

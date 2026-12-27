@@ -41,7 +41,7 @@ def test_taxes_br_strict_regime_isolation_and_exemption_rules(db_session):
         Transaction(asset_id=acao.id, tx_type="sell", trade_date=date(2026, 3, 15), quantity=400, unit_price=60.0, fees=0.0, fx_rate=1.0),
 
         # 2) FII: buy 100 @ R$150 = R$15k; Feb sell 50 @ R$170 = R$8.5k -> profit R$1.000
-        # NO R$20k exemption and MUST NOT use Ações BR R$1k loss! Tax = 20% * 1000 = R$200 (DARF 8523)
+        # NO R$20k exemption and MUST NOT use Ações BR R$1k loss! Tax = 20% * 1000 = R$200 (DARF 6015)
         Transaction(asset_id=fii.id, tx_type="buy", trade_date=date(2026, 1, 5), quantity=100, unit_price=150.0, fees=0.0, fx_rate=1.0),
         Transaction(asset_id=fii.id, tx_type="sell", trade_date=date(2026, 2, 12), quantity=50, unit_price=170.0, fees=0.0, fx_rate=1.0),
 
@@ -76,7 +76,7 @@ def test_taxes_br_strict_regime_isolation_and_exemption_rules(db_session):
     # Verify FII Feb taxed at 20% with zero cross-class offset
     feb_fii = next(r for r in rep.monthly_apurations if r.month == "2026-02" and r.regime == "fiis")
     assert feb_fii.exempt is False and feb_fii.loss_offset_brl == 0.0
-    assert feb_fii.tax_due_brl == pytest.approx(200.0) and feb_fii.darf_code == "8523"
+    assert feb_fii.tax_due_brl == pytest.approx(200.0) and feb_fii.darf_code == "6015"
 
     # Verify Exterior Lei 14.754/2023 annual 15% after 2025 loss offset
     ext_2026 = next(r for r in rep.exterior_annual if r.year == 2026)

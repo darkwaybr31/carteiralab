@@ -824,9 +824,19 @@ export function TerminalRvView({
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-slate-500">{p.name}</div>
+                      <div className="text-[10px] text-slate-500">
+                        {p.name}
+                        {p.fundamentals_source && ` · ${p.fundamentals_source}`}
+                      </div>
                     </td>
-                    <td className="py-2.5 text-right">{formatNative(p.price, cur)}</td>
+                    <td className="py-2.5 text-right">
+                      {formatNative(p.price, cur)}
+                      {p.price_from_catalog && (
+                        <div className="text-[10px] text-slate-500" title="Sem cotação atual: preço e indicadores de janeiro de 2025">
+                          ref. jan/2025
+                        </div>
+                      )}
+                    </td>
                     <td
                       className={`py-2.5 text-right font-bold ${
                         negativePe ? 'text-rose-500' : cheaperPe ? 'text-emerald-500' : ''

@@ -40,6 +40,7 @@ from app.services.br_official_data import (
 )
 from app.services.cvm_data import get_cached_cvm_financials
 from app.services.fundamental_pro import build_fundamental_pro_diagnostics
+from app.services.fundamentals import CATALOG_SOURCE, Fundamentals
 from app.services.market_data import HEADERS, get_indicators_dict
 from app.services.market_universe import (
     MARKET_UNIVERSE,
@@ -63,6 +64,7 @@ from app.services.openbb_bridge import (
     _normalize_pct,
     _resolve_attr_path,
     _to_float,
+    fetch_market_facts,
     fetch_openbb_fundamentals,
     fetch_openbb_quote,
     fetch_yahoo_dividends,
@@ -197,6 +199,16 @@ def _brazil_risk_free_pct(db: Session | None) -> float | None:
     return get_indicators_dict(db)[0]["CDI_ANNUAL"]
 
 
+def _stored_price_and_eps(db: Session | None, sym: str) -> tuple[float | None, float | None]:
+    """Same price and earnings per share as the Screener; empty without a real quote."""
+    if db is None:
+        return None, None
+    book = Fundamentals(db)
+    row = book.row_for(sym, _find_catalog_entry(sym))
+    price = book.stored_price(row) if row else None
+    return (price, book.effective(row, price).get("lpa")) if row and price else (None, None)
+
+
 def fetch_financial_statements(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -211,14 +223,15 @@ def fetch_financial_statements(
     cvm_rows = get_cached_cvm_financials(db, sym) if (db is not None and sym.endswith(".SA")) else []
     if cvm_rows:
         cat = _find_catalog_entry(sym)
+        price, eps = _stored_price_and_eps(db, sym)
         diag = build_fundamental_pro_diagnostics(
             cvm_rows,
             currency="BRL",
             asset_class=cat.get("asset_class") if cat else infer_market_asset_class(sym),
             sector=cat.get("sector") if cat else None,
             catalog_roic_pct=cat.get("roic_pct") if cat else None,
-            current_price=float(cat["price"]) if cat else None,
-            eps=cat.get("lpa") if cat else None,
+            current_price=price,  # without a real quote there is no reverse DCF
+            eps=eps,
             risk_free_pct=_brazil_risk_free_pct(db),
         )
         return FinancialStatementsOut(
@@ -364,14 +377,15 @@ def fetch_financial_statements(
 
         out_rows.sort(key=lambda x: x.year)
         if out_rows:
+            price, eps = _stored_price_and_eps(db, sym)
             diag = build_fundamental_pro_diagnostics(
                 out_rows,
                 currency=currency,
                 asset_class=cat.get("asset_class") if cat else infer_market_asset_class(sym),
                 sector=cat.get("sector") if cat else None,
                 catalog_roic_pct=cat.get("roic_pct") if cat else None,
-                current_price=float(cat["price"]) if cat else None,
-                eps=cat.get("lpa") if cat else None,
+                current_price=price,
+                eps=eps,
                 risk_free_pct=_brazil_risk_free_pct(db) if currency == "BRL" else None,
             )
             return FinancialStatementsOut(
@@ -720,12 +734,14 @@ def fetch_peer_comparison(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
     api_url: str | None = None,
+    db: Session | None = None,
 ) -> PeerComparisonOut:
     sym = resolve_ticker_alias(symbol)
     prv = resolve_openbb_provider(provider, allowed=OPENBB_V5_EQUITY_PROVIDERS)
     clean = sym.replace(".SA", "").replace("-USD", "")
     url = validate_openbb_api_url(api_url)
-    cache_key = ("peers", sym, prv, url)
+    book = Fundamentals(db) if db is not None else None
+    cache_key = ("peers", sym, prv, url, book.version if book else None)
     cached = _cache_get(cache_key, 300.0)
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
@@ -749,8 +765,15 @@ def fetch_peer_comparison(
             )
         )
 
-        for row in group_rows[:6]:
-            _, q_score, _ = _compute_pillars_and_valuation(row, float(row["price"]))
+        shown = group_rows[:6]
+        facts = fetch_market_facts([r["symbol"] for r in shown]) if book else {}
+        for catalog_row in shown:
+            fact = facts.get(catalog_row["symbol"])
+            price = fact.closes[-1][1] if fact else book.stored_price(catalog_row) if book else None
+            # Without a current price, the catalog row stays whole: its price and multiples belong together
+            row = book.effective(catalog_row, price, fact.splits if fact else ()) if book and price else catalog_row
+            price = price or float(catalog_row["price"])
+            _, q_score, _ = _compute_pillars_and_valuation(row, price)
             peers.append(
                 PeerComparisonRow(
                     symbol=row["symbol"],
@@ -760,7 +783,9 @@ def fetch_peer_comparison(
                         row["ticker"].upper() in (clean, target_canonical_ticker)
                         or row["symbol"].upper() == sym
                     ),
-                    price=float(row["price"]),
+                    price=round(price, 2),
+                    price_from_catalog=row is catalog_row,
+                    fundamentals_source=row.get("fundamentals_source", CATALOG_SOURCE),
                     currency=row["currency"],
                     pe_ratio=row.get("pe_ratio"),
                     pb_ratio=row.get("pb_ratio"),

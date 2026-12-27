@@ -14,6 +14,8 @@ DEFAULT_INDICATORS = {
     "IPCA_ANNUAL": 4.65,
 }
 
+# Catalog prices match early January 2025 (BTC 94,500; VOO 542.50); its per-share figures are of that date
+CATALOG_DATE = date(2025, 1, 1)
 PARALLEL_DOWNLOADS = 6  # more than this and Yahoo starts refusing requests
 BCB_WINDOW_DAYS = 3650  # just under the 10-year limit
 
@@ -204,6 +206,13 @@ def upsert_split_events(db: Session, symbol: str, events: list[tuple[date, float
             db.add(SplitEvent(symbol=symbol, event_date=day, factor=factor))
 
 
+def catalog_symbols() -> list[str]:
+    from app.services.screener import SCREENER_UNIVERSE  # imported here because the screener depends on this module
+
+    symbols = (infer_yahoo_symbol(row["ticker"], row["asset_class"], row["currency"]) for row in SCREENER_UNIVERSE)
+    return [s for s in symbols if s]
+
+
 def refresh_market_data(db: Session, include_history: bool = True) -> tuple[int, list[str], int]:
     """
     Refresh macro indicators (USD/BRL, CDI, IPCA) from BCB/Yahoo,
@@ -283,6 +292,15 @@ def refresh_market_data(db: Session, include_history: bool = True) -> tuple[int,
             history_saved += _upsert_history_points(db, symbol, history.closes, "yahoo")
             if symbol not in BENCHMARK_YAHOO_SYMBOLS:
                 upsert_split_events(db, symbol, history.splits)
+
+        # Screener assets outside the portfolio: only the last price and the splits since the catalog are kept
+        if include_history:
+            known = set(downloads)
+            catalog = [s for s in catalog_symbols() if s not in known]
+            with ThreadPoolExecutor(max_workers=PARALLEL_DOWNLOADS) as pool:
+                for symbol, history in zip(catalog, pool.map(lambda s: _fetch_yahoo_history(client, s, CATALOG_DATE), catalog)):
+                    history_saved += _upsert_history_points(db, symbol, history.closes[-1:], "yahoo")
+                    upsert_split_events(db, symbol, history.splits)
 
         for asset in assets:
             price = downloads[symbols[asset.id]][1] if asset.id in symbols else None

@@ -29,7 +29,15 @@ from app.schemas import (
     TerminalSnapshotOut,
     TerminalTradeMarker,
 )
-from app.services.market_data import HEADERS, get_indicators_dict, infer_yahoo_symbol
+from app.services.fundamentals import CATALOG_SOURCE, Fundamentals
+from app.services.market_data import (
+    CATALOG_DATE,
+    HEADERS,
+    YahooHistory,
+    _fetch_yahoo_history,
+    get_indicators_dict,
+    infer_yahoo_symbol,
+)
 from app.services.market_universe import (
     find_market_entry,
     infer_currency_from_symbol,
@@ -436,6 +444,71 @@ def yahoo_price_and_change(result: dict) -> tuple[float | None, float | None]:
 
     earlier = [close for ts, close in bars if local_day(ts) < local_day(traded_at)]
     return price, round((price / earlier[-1] - 1.0) * 100.0, 2) if earlier else None
+
+
+def fetch_market_facts(symbols: list[str]) -> dict[str, YahooHistory]:
+    """Closes and splits since the catalog date, for assets the portfolio may not have. Failures are left out."""
+    facts: dict[str, YahooHistory] = {}
+    missing: list[str] = []
+    for symbol in dict.fromkeys(symbols):
+        cached = _cache_get(("market_facts", symbol), 600.0)
+        if cached is None:
+            missing.append(symbol)
+        else:
+            facts[symbol] = cached  # type: ignore[assignment]
+    if missing:
+        with httpx.Client(headers=HEADERS, follow_redirects=True) as client:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                for symbol, history in zip(missing, pool.map(lambda s: _fetch_yahoo_history(client, s, CATALOG_DATE), missing)):
+                    if history.closes:
+                        _cache_set(("market_facts", symbol), history)
+                        facts[symbol] = history
+    return facts
+
+
+def with_stored_price(book: Fundamentals, quote: OpenBBQuoteOut) -> OpenBBQuoteOut:
+    """Offline, the last price the app downloaded is better than the catalog one."""
+    if quote.price is not None and "catalog_fallback" not in quote.provider:
+        return quote
+    row = book.row_for(quote.symbol, _find_catalog_entry(quote.symbol))
+    stored = book.stored_price(row) if row and row["asset_class"] != "renda_fixa" else None
+    return quote.model_copy(update={"price": stored, "change_pct": None, "provider": "último preço salvo"}) if stored else quote
+
+
+def align_fundamentals(
+    book: Fundamentals, fundamentals: OpenBBFundamentalsOut, symbol: str, price: float | None
+) -> tuple[OpenBBFundamentalsOut, dict | None]:
+    """Use the Screener figures. Also returns the row they came from.
+
+    A live provider wins over the catalog, but not over the CVM report, which the Screener shows as well.
+    """
+    row = book.row_for(symbol, _find_catalog_entry(symbol))
+    if row is None or row["asset_class"] in ("renda_fixa", "cripto"):
+        return fundamentals, None
+    price = price or book.stored_price(row) or row.get("price")
+    if not price:
+        return fundamentals, None
+    facts = fetch_market_facts([symbol]).get(symbol)
+    figures = book.effective(row, float(price), facts.splits if facts else ())
+    source = figures["fundamentals_source"]
+    if source == CATALOG_SOURCE and (fundamentals.mode != "fallback" or not row.get("price")):
+        return fundamentals, None
+    aligned = fundamentals.model_copy(
+        update={
+            "provider": source,
+            "pe_ratio": figures.get("pe_ratio"),
+            "pb_ratio": figures.get("pb_ratio"),
+            "ev_ebitda": figures.get("ev_ebitda"),
+            "dividend_yield_pct": figures.get("dividend_yield_pct"),
+            "roe_pct": figures.get("roe_pct"),
+            "roic_pct": figures.get("roic_pct"),
+            "eps": figures.get("lpa"),
+            "book_value_per_share": figures.get("vpa"),
+            "debt_ebitda": figures.get("debt_ebitda"),
+            "raw": {"source": source},
+        }
+    )
+    return aligned, figures
 
 
 def fetch_yahoo_dividends(sym: str) -> list[tuple[str, float]]:
@@ -1237,6 +1310,9 @@ def fetch_terminal_snapshot(
         if prev_c > 0:
             quote.change_pct = round(((last_c / prev_c) - 1.0) * 100.0, 2)
 
+    book = Fundamentals(db)
+    quote = with_stored_price(book, quote)
+    fundamentals, figures = align_fundamentals(book, fundamentals, sym, quote.price)
     cat = _find_catalog_entry(sym)
     found = bool(quote.price is not None or history.points or cat is not None)
     if not found:
@@ -1248,13 +1324,14 @@ def fetch_terminal_snapshot(
     else:
         data_origin = "reference"
 
-    eps = fundamentals.eps if fundamentals.eps is not None else (cat.get("lpa") if cat else None)
-    bvps = fundamentals.book_value_per_share if fundamentals.book_value_per_share is not None else (cat.get("vpa") if cat else None)
-    dpa = cat.get("dpa_12m") if cat else (
-        round((quote.price or 0.0) * (fundamentals.dividend_yield_pct / 100.0), 4)
-        if (quote.price and fundamentals.dividend_yield_pct and fundamentals.dividend_yield_pct > 0)
-        else None
-    )
+    eps = fundamentals.eps
+    bvps = fundamentals.book_value_per_share
+    if figures is not None:
+        dpa = figures.get("dpa_12m")
+    elif quote.price and fundamentals.dividend_yield_pct:
+        dpa = round(quote.price * fundamentals.dividend_yield_pct / 100.0, 4)
+    else:
+        dpa = None
 
     asset_cls = infer_market_asset_class(sym)
     graham_fp = round(math.sqrt(22.5 * eps * bvps), 2) if (eps and bvps and eps > 0 and bvps > 0) else None

@@ -1214,6 +1214,8 @@ export interface PeerComparisonRow {
   net_margin_pct: number | null;
   debt_ebitda: number | null;
   quality_score: number;
+  price_from_catalog: boolean;
+  fundamentals_source: string;
 }
 
 export interface PeerComparison {

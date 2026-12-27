@@ -203,6 +203,7 @@ def test_refresh_downloads_in_parallel_and_keeps_failures_apart(db, monkeypatch)
             return market_data.YahooHistory([], [])
         return market_data.YahooHistory([(date(2026, 1, 5), 20.0)], [(date(2025, 5, 5), 2.0)])
 
+    monkeypatch.setattr(market_data, "catalog_symbols", lambda: [])
     monkeypatch.setattr(market_data, "_fetch_yahoo_history", history)
     monkeypatch.setattr(market_data, "_fetch_yahoo_price", lambda c, s: 7.0 if s == "AAAC3.SA" else None)
     monkeypatch.setattr(market_data, "_fetch_bcb_series_last", lambda *a: [])

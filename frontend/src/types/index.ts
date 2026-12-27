@@ -561,6 +561,8 @@ export interface B3ImportRow {
   is_duplicate: boolean;
   asset_exists: boolean;
   warning: string | null;
+  needs_review: boolean;
+  known_matches: number;
 }
 
 export interface B3ImportPreviewResponse {

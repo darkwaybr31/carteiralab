@@ -221,7 +221,7 @@ def test_b3_csv_and_xlsx_import_dedup_and_corporate_actions_math():
             [
                 "Entrada/Saída;Data;Movimentação;Produto;Instituição;Quantidade;Preço unitário;Valor da Operação",
                 "Credito;10/01/2025;Transferência - Liquidação;WEGE3F - WEG S.A.;CORRETORA;100;R$ 40,00;R$ 4.000,00",
-                "Credito;01/02/2025;Desdobro;WEGE3 - WEG S.A.;CORRETORA;2;R$ 0,00;R$ 0,00",
+                "Credito;01/02/2025;Desdobro;WEGE3 - WEG S.A.;CORRETORA;100;R$ 0,00;R$ 0,00",
                 "Credito;15/02/2025;Bonificação em Ativos;WEGE3 - WEG S.A.;CORRETORA;20;R$ 10,00;R$ 200,00",
                 "Credito;20/02/2025;Dividendo;WEGE3 - WEG S.A.;CORRETORA;220;R$ 0,50;R$ 110,00",
             ]

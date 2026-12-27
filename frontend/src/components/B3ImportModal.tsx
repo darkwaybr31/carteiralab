@@ -40,6 +40,8 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<B3ImportPreviewResponse | null>(null);
   const [selectedRows, setSelectedRows] = useState<Record<number, boolean>>({});
+  // Split factors as typed by the user, keyed by row
+  const [factors, setFactors] = useState<Record<number, string>>({});
   const [createMissing, setCreateMissing] = useState(true);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
 
@@ -60,14 +62,27 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
       setPreview(res);
       const sel: Record<number, boolean> = {};
       for (const r of res.rows) {
-        sel[r.row_index] = !r.is_duplicate;
+        sel[r.row_index] = !r.is_duplicate && !r.needs_review;
       }
       setSelectedRows(sel);
+      setFactors(
+        Object.fromEntries(
+          res.rows
+            .filter((r) => r.tx_type === 'split')
+            .map((r) => [r.row_index, r.quantity === 1 ? '' : String(r.quantity).replace('.', ',')])
+        )
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao processar arquivo B3.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const factorOf = (r: B3ImportRow) => Number((factors[r.row_index] ?? '').replace(',', '.'));
+  const hasValidFactor = (r: B3ImportRow) => {
+    const factor = factorOf(r);
+    return Number.isFinite(factor) && factor > 0 && factor !== 1;
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -89,7 +104,14 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
 
   const handleCommit = async () => {
     if (!preview) return;
-    const chosen: B3ImportRow[] = preview.rows.filter((r) => selectedRows[r.row_index]);
+    // Selecting a row marked for review is the user's confirmation.
+    const chosen: B3ImportRow[] = preview.rows
+      .filter((r) => selectedRows[r.row_index])
+      .map((r) => ({
+        ...r,
+        needs_review: false,
+        quantity: r.tx_type === 'split' ? factorOf(r) : r.quantity,
+      }));
     if (chosen.length === 0) {
       setError('Selecione pelo menos uma linha para importar.');
       return;
@@ -114,6 +136,9 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
 
   const chosenCount = preview
     ? preview.rows.filter((r) => selectedRows[r.row_index]).length
+    : 0;
+  const pendingReview = preview
+    ? preview.rows.filter((r) => r.needs_review && !selectedRows[r.row_index]).length
     : 0;
 
   return (
@@ -280,6 +305,13 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
                 </div>
               )}
 
+              {pendingReview > 0 && (
+                <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  <strong>{pendingReview} linha(s) para revisar</strong> não serão importadas até você marcá-las. Leia o
+                  aviso de cada uma antes.
+                </div>
+              )}
+
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
@@ -305,7 +337,9 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
                           <td className="px-3 py-2">
                             <input
                               type="checkbox"
+                              aria-label={`Importar linha ${r.row_index}: ${badge.label} de ${r.ticker}`}
                               checked={!!selectedRows[r.row_index]}
+                              disabled={r.tx_type === 'split' && !hasValidFactor(r)}
                               onChange={(e) =>
                                 setSelectedRows((prev) => ({
                                   ...prev,
@@ -329,7 +363,23 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
                             )}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums">
-                            {r.tx_type === 'split' ? `${r.quantity}×` : r.quantity}
+                            {r.tx_type === 'split' ? (
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                aria-label={`Fator de ${r.ticker} em ${formatDateBR(r.trade_date)}`}
+                                placeholder="fator"
+                                value={factors[r.row_index] ?? ''}
+                                onChange={(e) => {
+                                  // A new factor must be confirmed again.
+                                  setFactors((prev) => ({ ...prev, [r.row_index]: e.target.value }));
+                                  setSelectedRows((prev) => ({ ...prev, [r.row_index]: false }));
+                                }}
+                                className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs text-slate-900"
+                              />
+                            ) : (
+                              r.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
+                            )}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums">
                             {r.tx_type === 'split' ? '—' : formatBRL(r.unit_price)}
@@ -339,13 +389,17 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
                           </td>
                           <td className="px-3 py-2">
                             {r.is_duplicate ? (
-                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              <span className="text-[11px] font-semibold text-amber-700">
                                 Duplicata
+                                {r.warning && <span className="block max-w-56 font-normal">{r.warning}</span>}
                               </span>
                             ) : r.warning ? (
-                              <span className="text-[10px] text-amber-700" title={r.warning}>
-                                ⚠ Atenção
+                              <span className="block max-w-56 text-[11px] text-amber-700">
+                                <strong>{r.needs_review ? 'Revisar: ' : 'Atenção: '}</strong>
+                                {r.warning}
                               </span>
+                            ) : r.tx_type === 'split' ? (
+                              <span className="block max-w-56 text-[11px] text-slate-600">{r.notes}</span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
                                 <CheckCircle2 className="h-3 w-3" /> Pronto

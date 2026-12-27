@@ -593,8 +593,9 @@ class CvmSyncResponse(BaseModel):
 
 class B3ImportPreviewRequest(BaseModel):
     filename: str = Field(..., min_length=1, max_length=180)
-    content_base64: str | None = None
-    content_text: str | None = None
+    # 20 MB file, with base64 overhead
+    content_base64: str | None = Field(default=None, max_length=28_000_000)
+    content_text: str | None = Field(default=None, max_length=20_000_000)
 
 
 class B3ImportRowOut(BaseModel):
@@ -605,15 +606,19 @@ class B3ImportRowOut(BaseModel):
     asset_class: AssetClassLiteral
     currency: CurrencyLiteral = "BRL"
     tx_type: TxTypeLiteral
-    quantity: float
-    unit_price: float
-    fees: float = 0.0
+    quantity: float = Field(..., gt=0.0)
+    unit_price: float = Field(..., ge=0.0)
+    fees: float = Field(default=0.0, ge=0.0)
     total_brl: float
     notes: str | None = None
     raw_movement: str | None = None
     is_duplicate: bool = False
     asset_exists: bool = False
     warning: str | None = None
+    # The row is ambiguous and must be confirmed by the user before it is imported.
+    needs_review: bool = False
+    # Identical transactions already stored at preview time; lets commit detect a repeated submit.
+    known_matches: int = Field(default=0, ge=0)
 
 
 class B3ImportPreviewResponse(BaseModel):
@@ -628,7 +633,7 @@ class B3ImportPreviewResponse(BaseModel):
 
 
 class B3ImportCommitRequest(BaseModel):
-    rows: list[B3ImportRowOut]
+    rows: list[B3ImportRowOut] = Field(..., max_length=50_000)
     skip_duplicates: bool = True
     create_missing_assets: bool = True
 

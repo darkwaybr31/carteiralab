@@ -5,19 +5,25 @@ Zero third-party dependencies (pure Python stdlib csv + zipfile + xml.etree.Elem
   1. Relatório de Negociação (Data do Negócio, Tipo de Movimentação, Código de Negociação, Quantidade, Preço, Valor)
   2. Relatório de Movimentação (Entrada/Saída, Data, Movimentação, Produto, Quantidade, Preço unitário, Valor da Operação)
 - Recognizes: Compra, Venda, Dividendo, JCP, Rendimento, Desdobramento/Desdobro (`split`), Grupamento (`split`), Bonificação (`bonus`).
+- Desdobro/Grupamento: the statement brings share counts, so the factor is derived from the position on that date.
+- The same trade appears in Negociação (trade date) and Movimentação (settlement, D+2); the second one is a duplicate.
 - Normalizes fractional tickers (`WEGE3F` -> `WEGE3`), legacy aliases (`EMBR3` -> `EMBJ3`), Brazilian numbers and dates.
 """
 
 from __future__ import annotations
 
 import base64
+from collections import Counter, defaultdict
 import csv
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import io
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
+
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Asset, Transaction
@@ -27,10 +33,19 @@ from app.schemas import (
     B3ImportPreviewResponse,
     B3ImportRowOut,
 )
+from app.services.balance import apply_to_quantity, exceeds_balance, replay_key, validate_balance_sequence
+from app.services.fixed_income import count_business_days
 from app.services.market_data import infer_yahoo_symbol
 from app.services.market_universe import find_market_entry, resolve_ticker_alias
 
 MAX_XLSX_UNCOMPRESSED_BYTES = 15 * 1024 * 1024  # 15 MB safety ceiling against zip bombs
+MAX_XLSX_COLUMNS = 16_384  # Excel's own limit
+
+SETTLEMENT_NOTE = "Transferência/Liquidação B3"
+SETTLEMENT_LAGS = (2, 1, 3)  # business days between trade and settlement; D+2 is tried first
+
+Cell = str | float  # XLSX numeric cells stay numeric, so "1.125" is never read as 1125
+TxKey = tuple[str, str, str, float, float]
 
 KNOWN_B3_UNITS = {
     "TAEE11", "KLBN11", "SANB11", "BPAC11", "SAPR11", "ALUP11", "ENGI11", "IGTI11", "BIDI11",
@@ -49,7 +64,7 @@ def _norm_header(text: str) -> str:
     return re.sub(r"\s+", " ", _strip_accents(text).strip().lower())
 
 
-def _parse_br_number(raw: str | float | int | None) -> float | None:
+def _parse_br_number(raw: str | float | int | None, dot_is_thousands: bool = True) -> float | None:
     if raw is None:
         return None
     if isinstance(raw, (int, float)):
@@ -66,6 +81,8 @@ def _parse_br_number(raw: str | float | int | None) -> float | None:
             s = s.replace(",", "")
     elif "," in s:
         s = s.replace(",", ".")
+    elif dot_is_thousands and re.fullmatch(r"-?[1-9]\d{0,2}(?:\.\d{3})+", s):
+        s = s.replace(".", "")
     try:
         return float(s)
     except ValueError:
@@ -151,7 +168,22 @@ def _col_letters_to_idx(col_ref: str) -> int:
     return max(0, idx - 1)
 
 
-def _read_xlsx_rows(raw_bytes: bytes) -> list[list[str]]:
+def _parse_safe_xml(xml_bytes: bytes) -> ET.Element:
+    """Parse XML, refusing DTDs and entities anywhere in the file (also in UTF-16)."""
+    probe = xml_bytes.replace(b"\x00", b"").upper()
+    if b"<!DOCTYPE" in probe or b"<!ENTITY" in probe:
+        raise ValueError("Arquivo XLSX contém declaração DOCTYPE não permitida.")
+    return ET.fromstring(xml_bytes)
+
+
+def _read_xlsx_rows(raw_bytes: bytes) -> list[list[Cell]]:
+    try:
+        return _parse_xlsx(raw_bytes)
+    except (zipfile.BadZipFile, zlib.error, ET.ParseError, KeyError, EOFError, NotImplementedError, RuntimeError) as exc:
+        raise ValueError("Arquivo XLSX inválido, corrompido ou protegido por senha.") from exc
+
+
+def _parse_xlsx(raw_bytes: bytes) -> list[list[Cell]]:
     """Minimal safe stdlib XLSX reader (reads first worksheet using sharedStrings + sheet XML)."""
     with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
         total_uncompressed = sum(info.file_size for info in zf.infolist())
@@ -160,10 +192,7 @@ def _read_xlsx_rows(raw_bytes: bytes) -> list[list[str]]:
 
         shared_strings: list[str] = []
         if "xl/sharedStrings.xml" in zf.namelist():
-            xml_bytes = zf.read("xl/sharedStrings.xml")
-            if b"<!DOCTYPE" in xml_bytes[:400].upper():
-                raise ValueError("Arquivo XLSX contém declaração DOCTYPE não permitida.")
-            root = ET.fromstring(xml_bytes)
+            root = _parse_safe_xml(zf.read("xl/sharedStrings.xml"))
             for si in root.iter():
                 if si.tag.endswith("}si") or si.tag == "si":
                     parts = [t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t"]
@@ -175,24 +204,23 @@ def _read_xlsx_rows(raw_bytes: bytes) -> list[list[str]]:
         if not sheet_candidates:
             raise ValueError("Nenhuma planilha encontrada dentro do arquivo XLSX.")
 
-        sheet_bytes = zf.read(sheet_candidates[0])
-        if b"<!DOCTYPE" in sheet_bytes[:400].upper():
-            raise ValueError("Planilha XLSX contém declaração DOCTYPE não permitida.")
-        sroot = ET.fromstring(sheet_bytes)
+        sroot = _parse_safe_xml(zf.read(sheet_candidates[0]))
 
-        rows: list[list[str]] = []
+        rows: list[list[Cell]] = []
         for row_el in sroot.iter():
             if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
                 continue
-            cells: dict[int, str] = {}
+            cells: dict[int, Cell] = {}
             max_col = -1
             for c_el in row_el:
                 if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
                     continue
                 ref = c_el.attrib.get("r", "")
                 c_idx = _col_letters_to_idx(ref) if ref else (max_col + 1)
+                if c_idx >= MAX_XLSX_COLUMNS:
+                    raise ValueError("Arquivo XLSX com colunas inválidas.")
                 c_type = c_el.attrib.get("t", "")
-                val = ""
+                val: Cell = ""
                 if c_type == "inlineStr":
                     val = "".join(t.text or "" for t in c_el.iter() if t.tag.endswith("}t") or t.tag == "t")
                 else:
@@ -201,19 +229,22 @@ def _read_xlsx_rows(raw_bytes: bytes) -> list[list[str]]:
                         if c_type == "s":
                             si_idx = int(v_el.text)
                             val = shared_strings[si_idx] if 0 <= si_idx < len(shared_strings) else ""
+                        elif c_type in ("", "n"):
+                            val = float(v_el.text)
                         else:
                             val = v_el.text
-                cells[c_idx] = val.strip()
+                cells[c_idx] = val.strip() if isinstance(val, str) else val
                 if c_idx > max_col:
                     max_col = c_idx
             if max_col >= 0:
                 row_list = [cells.get(i, "") for i in range(max_col + 1)]
-                if any(cell.strip() for cell in row_list):
+                if any(cell != "" for cell in row_list):
                     rows.append(row_list)
         return rows
 
 
-def _read_csv_rows(raw_bytes: bytes) -> list[list[str]]:
+def _read_csv_rows(raw_bytes: bytes) -> tuple[list[list[Cell]], bool]:
+    """Return the rows and whether a lone dot is a thousands separator (Brazilian files)."""
     text = ""
     for enc in ("utf-8-sig", "utf-8", "latin-1"):
         try:
@@ -224,14 +255,23 @@ def _read_csv_rows(raw_bytes: bytes) -> list[list[str]]:
     sample = "\n".join(text.splitlines()[:5])
     delimiter = ";" if sample.count(";") >= sample.count(",") else ","
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-    return [[c.strip() for c in r] for r in reader if any(c.strip() for c in r)]
+    rows: list[list[Cell]] = [[c.strip() for c in r] for r in reader if any(c.strip() for c in r)]
+    # Comma-delimited files use a decimal dot, unless some quoted cell shows a decimal comma.
+    dot_is_thousands = delimiter == ";" or any(re.search(r"\d,\d", str(c)) for r in rows for c in r)
+    return rows, dot_is_thousands
 
 
 def _map_b3_movement_to_tx_type(raw_mov: str, raw_direction: str = "") -> tuple[str | None, str | None]:
     """Return (tx_type, note_hint) or (None, skip_reason)."""
     m = _strip_accents(raw_mov).strip().lower()
     d = _strip_accents(raw_direction).strip().lower()
+    is_credit = "credito" in d or d in ("entrada", "c")
+    is_debit = "debito" in d or d in ("saida", "d")
+    is_trade = "compra" in m or "venda" in m or "liquidacao" in m
 
+    # Debits outside trades are reversals or the outgoing leg of an event, never income or new shares.
+    if is_debit and not is_trade:
+        return None, f"Movimentação de débito ignorada: '{raw_mov}'"
     if "desdobro" in m or "desdobramento" in m:
         return "split", "Desdobramento importado da B3"
     if "grupamento" in m or "inplit" in m:
@@ -244,16 +284,177 @@ def _map_b3_movement_to_tx_type(raw_mov: str, raw_direction: str = "") -> tuple[
         return "dividend", "JCP (B3)"
     if "rendimento" in m:
         return "dividend", "Rendimento FII/Ativo (B3)"
-    if m == "compra" or "compra" in m:
+    if "compra" in m and "venda" not in m:
         return "buy", "Compra B3"
-    if m == "venda" or "venda" in m:
+    if "venda" in m and "compra" not in m:
         return "sell", "Venda B3"
-    if "transferencia - liquidacao" in m or "liquidacao" in m:
-        if "credito" in d or d == "entrada" or d == "c":
-            return "buy", "Compra — Transferência/Liquidação B3"
-        if "debito" in d or d == "saida" or d == "d":
-            return "sell", "Venda — Transferência/Liquidação B3"
+    if is_trade:
+        # "Compra / Venda" and "Transferência - Liquidação" only tell the side by the direction column.
+        suffix = SETTLEMENT_NOTE if "liquidacao" in m else "B3"
+        if is_credit:
+            return "buy", f"Compra — {suffix}"
+        if is_debit:
+            return "sell", f"Venda — {suffix}"
+        return None, f"Movimentação sem indicação de entrada ou saída: '{raw_mov}'"
     return None, f"Movimentação ignorada: '{raw_mov}'"
+
+
+def _tx_key(ticker: str, tx_type: str, trade_date: date, quantity: float, unit_price: float) -> TxKey:
+    if tx_type == "split":  # one event per day, whatever factor was recorded
+        return ticker, tx_type, trade_date.isoformat(), 0.0, 0.0
+    return ticker, tx_type, trade_date.isoformat(), round(float(quantity), 4), round(float(unit_price), 4)
+
+
+def _existing_tx_key(tx: Transaction) -> TxKey:
+    return _tx_key(tx.asset.ticker.upper(), tx.tx_type, tx.trade_date, tx.quantity, tx.unit_price)
+
+
+@dataclass
+class _TradeGroup:
+    """Trades of one ticker and side on one day, from a single kind of statement."""
+
+    trade_date: date
+    items: list
+    matched: bool = False
+
+    @property
+    def quantity(self) -> float:
+        return sum(i.quantity for i in self.items)
+
+    @property
+    def average_price(self) -> float:
+        return sum(i.quantity * i.unit_price for i in self.items) / self.quantity
+
+
+def _group_trades(items: list[tuple[str, object]]) -> dict[tuple[str, str], list[_TradeGroup]]:
+    by_day: dict[tuple[str, str, date], list] = defaultdict(list)
+    for ticker, item in items:
+        by_day[(ticker, item.tx_type, item.trade_date)].append(item)
+    grouped: dict[tuple[str, str], list[_TradeGroup]] = defaultdict(list)
+    for (ticker, side, day), members in sorted(by_day.items(), key=lambda kv: kv[0]):
+        grouped[(ticker, side)].append(_TradeGroup(day, members))
+    return grouped
+
+
+def _mark_cross_statement_duplicates(rows: list[B3ImportRowOut], existing_txs: list[Transaction]) -> None:
+    """Flag trades already stored from the other B3 statement (trade date vs. settlement date)."""
+
+    def is_settlement(item) -> bool:
+        return SETTLEMENT_NOTE in (item.notes or "")
+
+    for rows_are_settlement in (True, False):
+        new = _group_trades(
+            [
+                (r.ticker, r)
+                for r in rows
+                if r.tx_type in ("buy", "sell") and not r.is_duplicate and is_settlement(r) is rows_are_settlement
+            ]
+        )
+        stored = _group_trades(
+            [
+                (tx.asset.ticker.upper(), tx)
+                for tx in existing_txs
+                if tx.tx_type in ("buy", "sell") and is_settlement(tx) is not rows_are_settlement
+            ]
+        )
+
+        def lag(new_group: _TradeGroup, stored_group: _TradeGroup) -> int:
+            first, last = stored_group.trade_date, new_group.trade_date
+            return count_business_days(first, last) if rows_are_settlement else count_business_days(last, first)
+
+        for expected_lag in SETTLEMENT_LAGS:
+            for key, groups in new.items():
+                for group in groups:
+                    for other in stored.get(key, []):
+                        if (
+                            not group.matched
+                            and not other.matched
+                            and lag(group, other) == expected_lag
+                            and abs(group.quantity - other.quantity) < 1e-6
+                            and abs(group.average_price - other.average_price) <= 0.01 * other.average_price
+                        ):
+                            group.matched = other.matched = True
+                            for row in group.items:
+                                row.is_duplicate = True
+                                row.warning = f"Já registrada pelo outro extrato da B3 em {other.trade_date:%d/%m/%Y}."
+
+        # Same asset around the same dates but different totals (netting, partial files): let the user decide.
+        for (ticker, side), groups in new.items():
+            nearby = [g for s in ("buy", "sell") for g in stored.get((ticker, s), []) if not g.matched]
+            for group in groups:
+                other = next((o for o in nearby if lag(group, o) in SETTLEMENT_LAGS), None)
+                if group.matched or other is None:
+                    continue
+                for row in group.items:
+                    row.needs_review = True
+                    row.warning = (
+                        f"Pode repetir uma negociação de {other.trade_date:%d/%m/%Y} já registrada. Confira antes de importar."
+                    )
+
+
+def _resolve_split_factor(row: B3ImportRowOut, held: float) -> None:
+    """Turn the share count of a Desdobro/Grupamento into the factor the portfolio uses."""
+    shares = row.quantity
+    is_reverse = "Grupamento" in (row.notes or "")
+    if held <= 1e-9 or (is_reverse and shares >= held):
+        row.quantity = 1.0
+        row.needs_review = True
+        row.warning = (
+            f"O extrato traz {shares:g} ações, mas a posição registrada nesta data é {held:g}. "
+            "Informe o fator (ex.: 2 para 1:2, 0,1 para 10:1)."
+        )
+        return
+
+    after = shares if is_reverse else held + shares
+    factor = after / held
+    row.quantity = round(factor, 12)
+    row.notes = f"{row.notes} ({held:g} → {after:g} ações)"
+    if is_reverse:
+        group_size = round(1.0 / factor)
+        is_usual = held // group_size == shares  # leftovers go to the fractions auction
+    else:
+        is_usual = abs(factor - round(factor)) < 0.01
+    if not is_usual:
+        row.needs_review = True
+        row.warning = (
+            f"Fator incomum ({factor:.4g}×), calculado de {held:g} → {after:g} ações. "
+            "Confira se faltam negociações antes desta data."
+        )
+
+
+def _replay_and_check(
+    rows: list[B3ImportRowOut], existing_txs: list[Transaction], splits_bring_shares: bool
+) -> None:
+    """Walk each ticker chronologically to resolve split factors and flag uncovered sales."""
+    timeline: dict[str, list] = defaultdict(list)
+    for tx in existing_txs:
+        timeline[tx.asset.ticker.upper()].append(tx)
+    for row in rows:
+        if not row.is_duplicate:
+            timeline[row.ticker].append(row)
+        elif row.tx_type == "split" and splits_bring_shares:
+            row.quantity = 1.0  # never let the raw share count pass as a factor
+            row.warning = "Já existe um desdobramento ou grupamento deste ativo nesta data."
+
+    for items in timeline.values():
+        held = 0.0
+        for item in sorted(items, key=replay_key):
+            if isinstance(item, B3ImportRowOut):
+                if item.tx_type == "split":
+                    if splits_bring_shares:
+                        _resolve_split_factor(item, held)
+                    elif item.quantity > 20:
+                        item.needs_review = True
+                        item.warning = "Fator muito alto. Confira se o valor é o fator (ex.: 2 para 1:2), e não ações."
+                elif item.tx_type == "sell" and item.asset_class != "renda_fixa" and exceeds_balance(item.quantity, held):
+                    item.needs_review = True
+                    item.warning = (
+                        f"Venda maior que a posição registrada ({held:g}). "
+                        "Lance ou importe antes as compras que faltam."
+                    )
+                if item.needs_review:
+                    continue
+            held = apply_to_quantity(held, item.tx_type, item.quantity)
 
 
 def preview_b3_import(
@@ -264,9 +465,9 @@ def preview_b3_import(
     """Parse a B3 Negociação or Movimentação CSV/XLSX and return deduplicated preview rows."""
     lower_name = filename.lower()
     if lower_name.endswith(".xlsx") or raw_bytes[:2] == b"PK":
-        table = _read_xlsx_rows(raw_bytes)
+        table, dot_is_thousands = _read_xlsx_rows(raw_bytes), True
     else:
-        table = _read_csv_rows(raw_bytes)
+        table, dot_is_thousands = _read_csv_rows(raw_bytes)
 
     if len(table) < 2:
         raise ValueError("Arquivo vazio ou sem linhas de dados após o cabeçalho.")
@@ -274,12 +475,12 @@ def preview_b3_import(
     # Locate header row (B3 sometimes includes 1-2 metadata lines before the actual header)
     header_idx = 0
     for i, row in enumerate(table[:5]):
-        joined = " ".join(_norm_header(c) for c in row)
+        joined = " ".join(_norm_header(str(c)) for c in row)
         if ("data" in joined) and ("quantidade" in joined or "codigo" in joined or "produto" in joined or "movimentacao" in joined):
             header_idx = i
             break
 
-    headers = [_norm_header(c) for c in table[header_idx]]
+    headers = [_norm_header(str(c)) for c in table[header_idx]]
     data_rows = table[header_idx + 1 :]
 
     def _find_col(*candidates: str) -> int | None:
@@ -311,65 +512,54 @@ def preview_b3_import(
     else:
         detected_format = "generico_b3"
 
-    # Build lookup of existing assets & transactions for instant deduplication
     existing_assets = {a.ticker.upper(): a for a in db.query(Asset).all()}
     existing_txs = db.query(Transaction).options(joinedload(Transaction.asset)).all()
-    dedup_keys: set[tuple[str, str, str, float, float]] = set()
-    for tx in existing_txs:
-        dedup_keys.add(
-            (
-                tx.asset.ticker.upper(),
-                tx.tx_type,
-                tx.trade_date.isoformat(),
-                round(float(tx.quantity), 4),
-                round(float(tx.unit_price), 4),
-            )
-        )
 
     parsed_rows: list[B3ImportRowOut] = []
     warnings: list[str] = []
-    new_assets: set[str] = set()
-    dup_count = 0
+    today = date.today()
 
     for idx, row in enumerate(data_rows, start=header_idx + 2):
-        def _cell(c_idx: int | None) -> str:
-            if c_idx is None or c_idx >= len(row):
-                return ""
-            return row[c_idx].strip()
+        def _cell(c_idx: int | None) -> Cell:
+            return "" if c_idx is None or c_idx >= len(row) else row[c_idx]
+
+        def _number(c_idx: int | None) -> float | None:
+            return _parse_br_number(_cell(c_idx), dot_is_thousands)
 
         dt = _parse_br_date(_cell(col_date))
         if dt is None:
+            if _cell(col_date) != "":
+                warnings.append(f"Linha {idx}: data não reconhecida ('{_cell(col_date)}').")
+            continue
+        if dt > today:
+            warnings.append(f"Linha {idx}: data futura ignorada ({dt:%d/%m/%Y}).")
             continue
 
-        raw_mov = _cell(col_mov)
-        raw_dir = _cell(col_dir)
+        raw_mov = str(_cell(col_mov))
+        raw_dir = str(_cell(col_dir))
         tx_type, note_hint = _map_b3_movement_to_tx_type(raw_mov, raw_dir)
         if tx_type is None:
             if raw_mov:
                 warnings.append(f"Linha {idx}: {note_hint}")
             continue
 
-        raw_code = _cell(col_code)
-        raw_prod = _cell(col_prod)
+        raw_code = str(_cell(col_code))
+        raw_prod = str(_cell(col_prod))
         ticker, name = _extract_b3_ticker_and_name(raw_code, raw_prod)
         if not ticker:
             warnings.append(f"Linha {idx}: ticker vazio ignorado.")
             continue
 
-        qty = _parse_br_number(_cell(col_qty))
-        price = _parse_br_number(_cell(col_price))
-        val = _parse_br_number(_cell(col_val))
-        fees = _parse_br_number(_cell(col_fees)) or 0.0
+        qty = _number(col_qty)
+        price = _number(col_price)
+        val = _number(col_val)
+        fees = _number(col_fees) or 0.0
 
-        row_warn: str | None = None
         if tx_type == "split":
-            # B3 reports split as added shares or split ratio; normalize cleanly
+            # Kept as reported here; _replay_and_check turns share counts into a factor
             if qty is None or qty <= 0:
                 warnings.append(f"Linha {idx}: fator/quantidade inválido para desdobramento de {ticker}.")
                 continue
-            # If user/file provided integer > 20, warn to confirm factor (e.g. 2.0 for 1:2)
-            if qty > 20:
-                row_warn = "Verifique se a quantidade é o fator do desdobramento (ex.: 2 para 1:2) antes de confirmar."
             price = 0.0
             total_brl = 0.0
         elif tx_type == "bonus":
@@ -402,15 +592,6 @@ def preview_b3_import(
             total_brl = round(qty * price + (fees if tx_type == "buy" else -fees), 2)
 
         asset_cls = _infer_b3_asset_class(ticker, raw_prod)
-        exists = ticker in existing_assets
-        if not exists:
-            new_assets.add(ticker)
-
-        key = (ticker, tx_type, dt.isoformat(), round(float(qty), 4), round(float(price or 0.0), 4))
-        is_dup = key in dedup_keys
-        if is_dup:
-            dup_count += 1
-
         parsed_rows.append(
             B3ImportRowOut(
                 row_index=idx,
@@ -426,21 +607,38 @@ def preview_b3_import(
                 total_brl=total_brl,
                 notes=note_hint,
                 raw_movement=raw_mov or None,
-                is_duplicate=is_dup,
-                asset_exists=exists,
-                warning=row_warn,
+                asset_exists=ticker in existing_assets,
             )
         )
 
-    parsed_rows.sort(key=lambda r: (r.trade_date, 0 if r.tx_type in ("buy", "bonus", "split") else 1, r.row_index))
+    if any(SETTLEMENT_NOTE in (r.notes or "") for r in parsed_rows):
+        warnings.insert(
+            0,
+            "Este extrato traz a data de liquidação (D+2), não a do negócio. "
+            "Para apurar impostos no mês certo, prefira importar o extrato de Negociação.",
+        )
+
+    # Two identical orders on one day are legitimate: only as many rows as are already stored are duplicates.
+    stored_counts = Counter(_existing_tx_key(tx) for tx in existing_txs)
+    remaining = stored_counts.copy()
+    for r in parsed_rows:
+        key = _tx_key(r.ticker, r.tx_type, r.trade_date, r.quantity, r.unit_price)
+        r.known_matches = stored_counts[key]
+        if remaining[key] > 0:
+            remaining[key] -= 1
+            r.is_duplicate = True
+
+    _mark_cross_statement_duplicates(parsed_rows, existing_txs)
+    _replay_and_check(parsed_rows, existing_txs, splits_bring_shares=detected_format == "movimentacao_b3")
+    parsed_rows.sort(key=lambda r: (*replay_key(r), r.row_index))
 
     return B3ImportPreviewResponse(
         filename=filename,
         detected_format=detected_format,  # type: ignore[arg-type]
         total_rows_parsed=len(data_rows),
         valid_rows=len(parsed_rows),
-        duplicate_rows=dup_count,
-        new_assets_to_create=sorted(new_assets),
+        duplicate_rows=sum(r.is_duplicate for r in parsed_rows),
+        new_assets_to_create=sorted({r.ticker for r in parsed_rows if not r.asset_exists}),
         warnings=warnings[:20],
         rows=parsed_rows,
     )
@@ -459,38 +657,38 @@ def decode_b3_preview_payload(filename: str, content_base64: str | None, content
 def commit_b3_import(db: Session, payload: B3ImportCommitRequest) -> B3ImportCommitResponse:
     existing_assets = {a.ticker.upper(): a for a in db.query(Asset).all()}
     existing_txs = db.query(Transaction).options(joinedload(Transaction.asset)).all()
-    dedup_keys: set[tuple[str, str, str, float, float]] = {
-        (
-            tx.asset.ticker.upper(),
-            tx.tx_type,
-            tx.trade_date.isoformat(),
-            round(float(tx.quantity), 4),
-            round(float(tx.unit_price), 4),
-        )
-        for tx in existing_txs
-    }
+    stored_counts = Counter(_existing_tx_key(tx) for tx in existing_txs)
+    ordered = sorted(payload.rows, key=lambda r: (*replay_key(r), r.row_index))
 
-    ordered = sorted(
-        payload.rows,
-        key=lambda r: (
-            r.trade_date,
-            0 if r.tx_type == "buy" else 1 if r.tx_type in ("split", "bonus") else 2,
-            r.row_index,
-        ),
-    )
+    for row in ordered:
+        if payload.skip_duplicates and row.is_duplicate:
+            continue
+        where = f"{row.ticker} em {row.trade_date:%d/%m/%Y}"
+        if row.needs_review:
+            raise ValueError(f"Confirme a linha de {where} antes de importar.")
+        if row.trade_date > date.today():
+            raise ValueError(f"A data da transação de {where} não pode ser futura.")
+        if row.tx_type == "split" and abs(row.quantity - 1.0) < 1e-9:
+            raise ValueError(f"Informe o fator do desdobramento ou grupamento de {where}.")
 
     assets_created: list[str] = []
     txs_created = 0
     dups_skipped = 0
     warnings: list[str] = []
+    assets_to_check: dict[int, Asset] = {}
     now = datetime.now(timezone.utc)
 
     for row in ordered:
         tk = row.ticker.upper().strip()
-        key = (tk, row.tx_type, row.trade_date.isoformat(), round(float(row.quantity), 4), round(float(row.unit_price), 4))
-        if payload.skip_duplicates and (row.is_duplicate or key in dedup_keys):
-            dups_skipped += 1
-            continue
+        if payload.skip_duplicates:
+            key = _tx_key(tk, row.tx_type, row.trade_date, row.quantity, row.unit_price)
+            # More matches than the preview saw means this same import was already saved (e.g. a retry).
+            already_saved = stored_counts[key] > row.known_matches
+            if already_saved:
+                stored_counts[key] -= 1
+            if row.is_duplicate or already_saved:
+                dups_skipped += 1
+                continue
 
         asset = existing_assets.get(tk)
         if asset is None:
@@ -526,13 +724,21 @@ def commit_b3_import(db: Session, payload: B3ImportCommitRequest) -> B3ImportCom
             notes=(row.notes or f"Importado B3 ({row.raw_movement or row.tx_type})")[:255],
         )
         db.add(tx)
-        dedup_keys.add(key)
         txs_created += 1
+        if row.tx_type in ("sell", "split"):
+            assets_to_check[asset.id] = asset
 
         if row.tx_type == "buy" and row.unit_price > 0 and asset.asset_class != "renda_fixa" and (asset.last_price is None or asset.last_price <= 0):
             asset.last_price = row.unit_price
             asset.price_source = "b3_import"
             asset.price_updated_at = now
+
+    db.flush()
+    for asset in assets_to_check.values():
+        # Fixed income is skipped: its balance is an estimated curve, which real redemptions may exceed.
+        if asset.asset_class != "renda_fixa":
+            transactions = db.query(Transaction).filter(Transaction.asset_id == asset.id).all()
+            validate_balance_sequence(db, asset, transactions)
 
     db.commit()
     return B3ImportCommitResponse(

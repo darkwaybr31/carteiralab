@@ -398,9 +398,11 @@ def _find_catalog_entry(symbol: str) -> dict | None:
     return find_market_entry(symbol)
 
 
-def _fetch_rest_results(api_url: str, path: str, params: dict | None = None) -> list[dict]:
+def _fetch_rest_results(
+    api_url: str, path: str, params: dict | None = None, timeout: float = 10.0
+) -> list[dict]:
     clean_params = {k: v for k, v in (params or {}).items() if v is not None}
-    with httpx.Client(timeout=10.0) as client:
+    with httpx.Client(timeout=timeout) as client:
         resp = client.get(f"{api_url}{path}", params=clean_params)
         resp.raise_for_status()
         payload = resp.json()
@@ -410,6 +412,49 @@ def _fetch_rest_results(api_url: str, path: str, params: dict | None = None) -> 
         if isinstance(results, dict):
             return [results]
     return []
+
+
+def yahoo_price_and_change(result: dict) -> tuple[float | None, float | None]:
+    """Return (price, % change since the previous session) from a Yahoo chart or spark result.
+
+    ``chartPreviousClose`` is the close before the whole requested range, so it cannot be used for a daily change.
+    """
+    meta = result.get("meta") or {}
+    price = _to_float(meta.get("regularMarketPrice"))
+    quotes = (result.get("indicators") or {}).get("quote") or [{}]
+    bars = [
+        (ts, _to_float(close))
+        for ts, close in zip(result.get("timestamp") or [], quotes[0].get("close") or [])
+        if _to_float(close)
+    ]
+    traded_at = meta.get("regularMarketTime")
+    if price is None or not bars or not traded_at:
+        return price, None
+
+    def local_day(ts: float) -> date:
+        return datetime.fromtimestamp(ts + (meta.get("gmtoffset") or 0), tz=timezone.utc).date()
+
+    earlier = [close for ts, close in bars if local_day(ts) < local_day(traded_at)]
+    return price, round((price / earlier[-1] - 1.0) * 100.0, 2) if earlier else None
+
+
+def fetch_yahoo_dividends(sym: str) -> list[tuple[str, float]]:
+    """(ex-date, amount per share) of the last two years, newest first."""
+    try:
+        with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=6.0) as client:
+            resp = client.get(
+                f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}",
+                params={"interval": "1d", "range": "2y", "events": "div"},
+            )
+            resp.raise_for_status()
+            events = (resp.json()["chart"]["result"][0].get("events") or {}).get("dividends") or {}
+        rows = [
+            (datetime.fromtimestamp(e["date"], tz=timezone.utc).date().isoformat(), float(e["amount"]))
+            for e in events.values()
+        ]
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        return []
+    return sorted((r for r in rows if r[1] > 0), reverse=True)
 
 
 def _resample_weekly(points: list[OpenBBHistoryPoint]) -> list[OpenBBHistoryPoint]:
@@ -499,7 +544,8 @@ def fetch_openbb_quote(
     status = get_openbb_status(url)
 
     # 1 & 2. OpenBB v5 SDK or Platform REST API (provider-owned namespaces)
-    if status.mode in ("sdk", "rest_api"):
+    # The equity route would read BTC as a stock or ETF ticker, so crypto goes straight to Yahoo
+    if status.mode in ("sdk", "rest_api") and not sym.endswith("-USD"):
         obb = _load_obb_sdk()[0] if status.mode == "sdk" else None
         for candidate_prv in _v5_quote_providers_order(prv, sym):
             rec, used_prv = _call_v5_quote(status.mode, obb, url, sym, candidate_prv)
@@ -539,9 +585,7 @@ def fetch_openbb_quote(
                 results = resp.json().get("chart", {}).get("result")
                 if results:
                     meta = results[0].get("meta", {})
-                    price = _to_float(meta.get("regularMarketPrice"))
-                    prev = _to_float(meta.get("chartPreviousClose"))
-                    chg = round(((price / prev) - 1.0) * 100.0, 2) if (price and prev and prev > 0) else None
+                    price, chg = yahoo_price_and_change(results[0])
                     out = OpenBBQuoteOut(
                         symbol=sym,
                         provider=f"{prv} (yahoo_fallback)",
@@ -570,7 +614,7 @@ def fetch_openbb_quote(
         name=cat["name"] if cat else sym,
         currency=cat["currency"] if cat else infer_currency_from_symbol(sym),
         price=float(cat["price"]) if cat else None,
-        change_pct=0.0 if cat else None,
+        change_pct=None,
         raw={"source": "catalog_fallback" if cat else "unavailable"},
     )
     _cache_set(cache_key, out)
@@ -600,7 +644,7 @@ def fetch_openbb_fundamentals(
 
     status = get_openbb_status(url)
 
-    if status.mode in ("sdk", "rest_api"):
+    if status.mode in ("sdk", "rest_api") and not sym.endswith("-USD"):
         obb = _load_obb_sdk()[0] if status.mode == "sdk" else None
 
         # TMX (TSX / Canadian stocks): single rich quote model carries most multiples
@@ -872,7 +916,7 @@ def fetch_openbb_history(
             else:
                 sdk_path = "tmx.equity.historical"
                 rest_path = "/api/v1/tmx/equity/historical"
-                call_params = {"symbol": p_sym, "start_date": start_str, "interval": interval}
+                call_params = {"symbol": p_sym, "start_date": start_str, "interval": "1W" if interval == "1wk" else interval}
                 needs_resample = False
 
             raw_rows: list[dict] = []
@@ -1164,7 +1208,9 @@ def fetch_terminal_snapshot(
         # Auto-resolve bare portfolio ticker (e.g. WEGE3 -> WEGE3.SA, BTC -> BTC-USD)
         asset_match = db.query(Asset).filter(Asset.ticker == sym).first()
         if asset_match and asset_match.asset_class != "renda_fixa":
-            sym = asset_match.yahoo_symbol or infer_yahoo_symbol(asset_match.ticker, asset_match.asset_class) or sym
+            sym = asset_match.yahoo_symbol or infer_yahoo_symbol(
+                asset_match.ticker, asset_match.asset_class, asset_match.currency
+            ) or sym
 
     status = get_openbb_status(url)
 
@@ -1323,13 +1369,6 @@ def fetch_macro_tape(db: Session, api_url: str | None = None) -> MacroTapeRespon
         ("^GSPC", "S&P 500", "index", "pts"),
         ("BTC-USD", "BTC", "crypto", "US$"),
     ]
-    fallbacks = {
-        "USDBRL=X": (round(ind_vals["USD_BRL"], 2), None),
-        "^BVSP": (128540.0, None),
-        "^GSPC": (5982.4, None),
-        "BTC-USD": (94500.0, None),
-    }
-
     with ThreadPoolExecutor(max_workers=4) as pool:
         futs = {
             sym: pool.submit(fetch_openbb_quote, sym, DEFAULT_OPENBB_PROVIDER, url)
@@ -1358,14 +1397,18 @@ def fetch_macro_tape(db: Session, api_url: str | None = None) -> MacroTapeRespon
 
     for sym, label, cat, unit in tape_defs:
         q = quotes[sym]
-        fb_px, fb_chg = fallbacks[sym]
         is_live_q = q.mode in ("sdk", "rest_api") or "yahoo_fallback" in q.provider
+        price = q.price if is_live_q else None
+        if price is None and sym == "USDBRL=X":
+            price = ind_vals["USD_BRL"]
+        if price is None:
+            continue  # no source, no number
         items.append(
             MacroTapeItem(
                 symbol=sym,
                 label=label,
-                price=round(q.price, 2) if (is_live_q and q.price is not None) else fb_px,
-                change_pct=round(q.change_pct, 2) if (is_live_q and q.change_pct is not None) else fb_chg,
+                price=round(price, 2),
+                change_pct=q.change_pct if is_live_q else None,
                 unit=unit,
                 category=cat,  # type: ignore[arg-type]
             )

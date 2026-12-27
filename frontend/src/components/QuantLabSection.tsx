@@ -295,17 +295,21 @@ export function QuantLabSection({ portfolioVersion }: QuantLabSectionProps) {
               <div className="text-[11px] uppercase text-slate-500">Alpha Anualizado (α)</div>
               <div
                 className={`mt-1 text-2xl font-bold tabular-nums ${
-                  data.fama_french.alpha_annualized_pct >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                  (data.fama_french.alpha_annualized_pct ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'
                 }`}
               >
-                {formatPct(data.fama_french.alpha_annualized_pct, true)}
+                {data.fama_french.alpha_annualized_pct !== null
+                  ? formatPct(data.fama_french.alpha_annualized_pct, true)
+                  : 'Indisponível'}
               </div>
               <div className="mt-0.5 text-[11px] text-slate-500">Retorno não explicado pelos fatores</div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
               <div className="text-[11px] uppercase text-slate-500">Poder Explicativo (R²)</div>
               <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-                {(data.fama_french.r_squared * 100).toFixed(1)}%
+                {data.fama_french.r_squared !== null
+                  ? `${(data.fama_french.r_squared * 100).toFixed(1)}%`
+                  : 'Indisponível'}
               </div>
               <div className="mt-0.5 text-[11px] text-slate-500">
                 {data.fama_french.observations} observações mensais

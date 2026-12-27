@@ -239,20 +239,19 @@ export default function App() {
     loadAll();
   }, [loadAll]);
 
+  // Built-in value: no source has answered yet
+  const isReference = (key: string) => summary?.indicators.sources[key] === 'fallback';
+
   const handleRefreshQuotes = async () => {
     setRefreshing(true);
     try {
       const res = await api.refreshQuotes();
       await loadAll();
-      if (res.failed_assets.length > 0) {
-        showToast(
-          `Atualizados ${res.updated_assets} ativos (${res.history_points_saved} pts históricos). Cache mantido em: ${res.failed_assets.join(', ')}.`
-        );
-      } else {
-        showToast(
-          `Cotações e histórico atualizados (${res.updated_assets} ativos, ${res.history_points_saved} registros salvos).`
-        );
-      }
+      const stale = [...res.failed_sources, ...res.failed_assets];
+      showToast(
+        `Atualizados ${res.updated_assets} ativos (${res.history_points_saved} registros salvos).` +
+          (stale.length > 0 ? ` Sem resposta para ${stale.join(', ')}: os valores anteriores foram mantidos.` : '')
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erro ao atualizar cotações.');
     } finally {
@@ -427,6 +426,7 @@ export default function App() {
                 USD/BRL:{' '}
                 <strong className="text-slate-900">
                   R$ {summary.indicators.usd_brl.toFixed(2).replace('.', ',')}
+                  {isReference('USD_BRL') && ' (ref.)'}
                 </strong>
               </span>
               <span className="text-slate-300">|</span>
@@ -434,6 +434,7 @@ export default function App() {
                 CDI:{' '}
                 <strong className="text-slate-900">
                   {summary.indicators.cdi_annual.toFixed(2).replace('.', ',')}% a.a.
+                  {isReference('CDI_ANNUAL') && ' (ref.)'}
                 </strong>
               </span>
               <span className="text-slate-300">|</span>
@@ -441,6 +442,7 @@ export default function App() {
                 IPCA 12m:{' '}
                 <strong className="text-slate-900">
                   {summary.indicators.ipca_annual.toFixed(2).replace('.', ',')}%
+                  {isReference('IPCA_ANNUAL') && ' (ref.)'}
                 </strong>
               </span>
             </div>

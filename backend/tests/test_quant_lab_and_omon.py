@@ -86,8 +86,8 @@ def test_omon_max_pain_eco_nowcast_and_watchlist_crud():
     # YCRV now includes triple curve (BR, US, EU) + 6 ECO Macro Nowcast cards
     ycrv = fetch_yield_curve_and_macro(db)
     assert len(ycrv.curve) == 7
-    assert all(pt.eu_rate_pct is not None for pt in ycrv.curve)
     assert len(ycrv.nowcast_indicators) == 6
+    assert {(c.value, c.origin) for c in ycrv.nowcast_indicators} == {("—", "unavailable")}  # offline
     assert {c.key for c in ycrv.nowcast_indicators} == {
         "gdpnow",
         "inflation_nowcast",

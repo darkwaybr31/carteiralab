@@ -342,7 +342,10 @@ export const api = {
   getOpenBBYieldCurve: (apiUrl?: string, signal?: AbortSignal, provider = 'federal_reserve') => {
     const qs = new URLSearchParams({ provider });
     if (apiUrl?.trim()) qs.set('api_url', apiUrl.trim());
-    return request<YieldCurveMacro>(`/openbb/yield-curve?${qs.toString()}`, { signal });
+    return request<YieldCurveMacro>(`/openbb/yield-curve?${qs.toString()}`, {
+      signal,
+      timeoutMs: 45_000, // official feeds can take over 20 s to answer
+    });
   },
 
   getOpenBBMovers: (provider = 'nasdaq', apiUrl?: string, signal?: AbortSignal) => {
@@ -404,7 +407,12 @@ export const api = {
     }),
 
   refreshQuotes: () =>
-    request<{ updated_assets: number; failed_assets: string[]; history_points_saved: number }>(
+    request<{
+      updated_assets: number;
+      failed_assets: string[];
+      failed_sources: string[];
+      history_points_saved: number;
+    }>(
       '/portfolio/refresh-quotes?include_history=true',
       {
         method: 'POST',

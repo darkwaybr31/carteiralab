@@ -237,6 +237,7 @@ class RebalanceResponse(BaseModel):
 class QuoteRefreshResponse(BaseModel):
     updated_assets: int
     failed_assets: list[str]
+    failed_sources: list[str] = []  # indicators that kept an older value
     history_points_saved: int = 0
     indicators: MarketIndicatorsOut
 
@@ -1228,8 +1229,8 @@ class PeerComparisonOut(BaseModel):
 class YieldCurvePoint(BaseModel):
     maturity: str
     years: float
-    br_rate_pct: float
-    us_rate_pct: float
+    br_rate_pct: float | None = None
+    us_rate_pct: float | None = None
     eu_rate_pct: float | None = None
     br_real_rate_pct: float | None = None
     br_breakeven_pct: float | None = None
@@ -1264,7 +1265,7 @@ class MacroStatItem(BaseModel):
 
 class EconomicEventItem(BaseModel):
     date: str
-    country: Literal["BR", "US"]
+    country: str
     event: str
     impact: Literal["alto", "medio", "baixo"]
     consensus: str
@@ -1280,8 +1281,8 @@ class YieldCurveMacroOut(BaseModel):
     calendar_origin: DataOriginLiteral = "reference"
     focus_origin: DataOriginLiteral = "reference"
     br_curve_note: str | None = None
-    br_spread_10y_2y_bps: int
-    us_spread_10y_2y_bps: int
+    br_spread_10y_2y_bps: int | None = None
+    us_spread_10y_2y_bps: int | None = None
     us_inverted: bool
     br_real_rate_pct: float
     curve: list[YieldCurvePoint]
@@ -1477,8 +1478,8 @@ class FamaFrenchReportOut(BaseModel):
     data_origin: DataOriginLiteral
     provider: str
     observations: int
-    alpha_annualized_pct: float
-    r_squared: float
+    alpha_annualized_pct: float | None = None
+    r_squared: float | None = None
     factors: list[FamaFrenchFactorBetaOut] = []
     note: str
 

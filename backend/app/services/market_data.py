@@ -44,6 +44,17 @@ def get_indicators_dict(db: Session) -> tuple[dict[str, float], dict[str, str], 
     return values, sources, latest
 
 
+def list_stale_indicators(db: Session, since: datetime) -> list[str]:
+    """Labels of the indicators no source has updated since ``since``."""
+    labels = {"USD_BRL": "Dólar", "CDI_ANNUAL": "CDI", "IPCA_ANNUAL": "IPCA"}
+    out = []
+    for key, row in ensure_default_indicators(db).items():
+        updated = row.updated_at.replace(tzinfo=timezone.utc) if row.updated_at.tzinfo is None else row.updated_at
+        if row.source == "fallback" or updated < since:
+            out.append(labels.get(key, key))
+    return out
+
+
 def infer_yahoo_symbol(ticker: str, asset_class: str, currency: str | None = None) -> str | None:
     clean = ticker.strip().upper()
     if asset_class == "renda_fixa":

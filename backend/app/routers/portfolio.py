@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import sqlite3
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -25,7 +26,7 @@ from app.schemas import (
 from app.services.backup import BackupError, create_session_backup
 from app.services.corporate_events import dismiss_event, list_missing_events
 from app.services.dividends import build_dividends_summary
-from app.services.market_data import get_indicators_dict, refresh_market_data
+from app.services.market_data import get_indicators_dict, list_stale_indicators, refresh_market_data
 from app.services.performance import build_portfolio_performance
 from app.services.portfolio import build_portfolio_summary, ensure_default_targets
 from app.services.quant_lab import build_quant_lab
@@ -131,11 +132,13 @@ def post_refresh_quotes(
     include_history: bool = Query(default=True),
     db: Session = Depends(get_db),
 ):
+    started_at = datetime.now(timezone.utc)
     updated, failed, history_saved = refresh_market_data(db, include_history=include_history)
     values, sources, latest = get_indicators_dict(db)
     return QuoteRefreshResponse(
         updated_assets=updated,
         failed_assets=failed,
+        failed_sources=list_stale_indicators(db, started_at),
         history_points_saved=history_saved,
         indicators=MarketIndicatorsOut(
             usd_brl=round(values["USD_BRL"], 4),

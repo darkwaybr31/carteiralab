@@ -486,7 +486,7 @@ def _ols_regression(y: list[float], x_cols: list[list[float]]) -> tuple[list[flo
 def _fetch_openbb_famafrench_monthly(api_url: str | None) -> list[dict]:
     url = validate_openbb_api_url(api_url)
     status = get_openbb_status(url)
-    params = {"region": "us", "factor": "5_factors", "frequency": "monthly"}
+    params = {"region": "america", "factor": "5_factors", "frequency": "monthly"}
     if status.mode == "sdk":
         obb, _ = _load_obb_sdk()
         if obb is not None:
@@ -532,6 +532,9 @@ def _compute_fama_french_attribution(
     cols: list[list[float]] = [[], [], [], []]  # Mkt-RF, SMB, HML, RMW
 
     if ff_rows:
+        # The unit is the same for the whole series: a quiet month in % must not be read as a decimal
+        largest = max((abs(_to_float(r.get("mkt_rf")) or 0.0) for r in ff_rows), default=0.0)
+        scale = 0.01 if largest > 1.0 else 1.0
         ff_by_ym: dict[str, dict] = {}
         for row in ff_rows:
             dt_str = str(row.get("date") or "")[:7]
@@ -549,8 +552,6 @@ def _compute_fama_french_attribution(
             rf = _to_float(fr.get("rf") or fr.get("RF")) or 0.0
             if mkt is None or smb is None or hml is None:
                 continue
-            # Normalize percentage points (e.g. 1.5 -> 0.015) if values look like %
-            scale = 0.01 if abs(mkt) > 0.35 or abs(smb) > 0.35 else 1.0
             aligned_y.append(port_monthly[ym] - rf * scale)
             cols[0].append(mkt * scale)
             cols[1].append(smb * scale)
@@ -609,14 +610,13 @@ def _compute_fama_french_attribution(
     smb_tilt = round(-0.25 * (w_eq_br + w_intl) + 0.15 * w_fii + 0.45 * w_crypto, 2)
     hml_tilt = round(0.30 * w_eq_br + 0.35 * w_fii - 0.30 * w_intl - 0.25 * w_crypto, 2)
     rmw_tilt = round(0.32 * w_eq_br + 0.28 * w_intl + 0.12 * w_fii - 0.20 * w_crypto, 2)
-    est_r2 = round(min(0.92, max(0.20, 0.25 + 0.65 * (w_eq_br + w_intl + w_fii))), 2)
 
     return FamaFrenchReportOut(
         data_origin="reference",
         provider="structural_tilt_proxy",
         observations=len(port_monthly),
-        alpha_annualized_pct=round((summary.total_pnl_pct - 10.0) * 0.25, 2) if summary.total_cost_brl > 0 else 0.0,
-        r_squared=est_r2,
+        alpha_annualized_pct=None,  # needs the regression
+        r_squared=None,
         factors=[
             FamaFrenchFactorBetaOut(
                 factor="Mkt-RF",

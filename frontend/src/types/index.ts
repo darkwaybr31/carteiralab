@@ -1154,8 +1154,8 @@ export interface PeerComparison {
 export interface YieldCurvePoint {
   maturity: string;
   years: number;
-  br_rate_pct: number;
-  us_rate_pct: number;
+  br_rate_pct: number | null;
+  us_rate_pct: number | null;
   eu_rate_pct?: number | null;
   br_real_rate_pct?: number | null;
   br_breakeven_pct?: number | null;
@@ -1190,7 +1190,7 @@ export interface MacroStatItem {
 
 export interface EconomicEventItem {
   date: string;
-  country: 'BR' | 'US';
+  country: string;
   event: string;
   impact: 'alto' | 'medio' | 'baixo';
   consensus: string;
@@ -1206,8 +1206,8 @@ export interface YieldCurveMacro {
   calendar_origin?: DataOrigin;
   focus_origin?: DataOrigin;
   br_curve_note?: string | null;
-  br_spread_10y_2y_bps: number;
-  us_spread_10y_2y_bps: number;
+  br_spread_10y_2y_bps: number | null;
+  us_spread_10y_2y_bps: number | null;
   us_inverted: boolean;
   br_real_rate_pct: number;
   curve: YieldCurvePoint[];
@@ -1403,8 +1403,8 @@ export interface FamaFrenchReport {
   data_origin: DataOrigin;
   provider: string;
   observations: number;
-  alpha_annualized_pct: number;
-  r_squared: number;
+  alpha_annualized_pct: number | null;
+  r_squared: number | null;
   factors: FamaFrenchFactorBeta[];
   note: string;
 }

@@ -574,6 +574,19 @@ export interface B3ImportPreviewResponse {
   rows: B3ImportRow[];
 }
 
+export interface BackupInfo {
+  name: string;
+  created_at: string;
+  reason: string;
+  reason_label: string;
+  size_bytes: number;
+}
+
+export interface BackupRestoreResponse {
+  restored: boolean;
+  safety_backup: string;
+}
+
 export interface B3ImportCommitResponse {
   assets_created: string[];
   transactions_created: number;

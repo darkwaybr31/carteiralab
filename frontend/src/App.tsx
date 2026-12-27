@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Coins,
   Compass,
+  Database,
   Filter,
   FlaskConical,
   Globe,
@@ -27,6 +28,7 @@ import {
 import { api } from './api/client';
 import { AllocationCharts } from './components/AllocationCharts';
 import { AssetModal } from './components/AssetModal';
+import { BackupModal } from './components/BackupModal';
 import { HoldingsTable } from './components/HoldingsTable';
 import { KpiCards } from './components/KpiCards';
 import type { StudySubTab } from './components/ScreenerPanel';
@@ -176,6 +178,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [assetModalOpen, setAssetModalOpen] = useState(false);
   const [editingHolding, setEditingHolding] = useState<HoldingPosition | null>(null);
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -255,12 +258,20 @@ export default function App() {
   };
 
   const handleResetSeed = async () => {
-    if (!window.confirm('Restaurar a carteira de estudo padrão? Seus dados atuais serão substituídos.')) {
+    if (!window.confirm('Restaurar a carteira de estudo padrão? Seus dados atuais serão substituídos. Uma cópia deles será salva em Backup.')) {
       return;
     }
-    await api.resetSeed();
-    await loadAll();
-    showToast('Carteira de estudo restaurada com sucesso.');
+    try {
+      const res = await api.resetSeed();
+      await loadAll();
+      showToast(
+        res.backup
+          ? 'Carteira de estudo restaurada. A anterior está salva em Backup.'
+          : 'Carteira de estudo restaurada com sucesso.'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao restaurar a carteira de estudo.');
+    }
   };
 
   const handleSaveTargets = async (targets: AllocationTargetItem[]) => {
@@ -436,6 +447,14 @@ export default function App() {
               className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
             >
               {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              onClick={() => setBackupModalOpen(true)}
+              title="Backup e restauração dos dados"
+              aria-label="Backup e restauração dos dados"
+              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+            >
+              <Database className="h-4 w-4" />
             </button>
             <button
               onClick={handleResetSeed}
@@ -675,6 +694,17 @@ export default function App() {
       </main>
 
       {/* Modals */}
+      {backupModalOpen && (
+        <BackupModal
+          onClose={() => setBackupModalOpen(false)}
+          onRestored={async () => {
+            await loadAll();
+            setBackupModalOpen(false);
+            showToast('Backup restaurado. Os dados anteriores foram salvos em Backup.');
+          }}
+        />
+      )}
+
       {assetModalOpen && (
         <AssetModal
           editingHolding={editingHolding}

@@ -6,6 +6,8 @@ import type {
   AssetCreatePayload,
   AssetUpdatePayload,
   B3ImportCommitResponse,
+  BackupInfo,
+  BackupRestoreResponse,
   B3ImportPreviewResponse,
   B3ImportRow,
   CompareResponse,
@@ -394,9 +396,29 @@ export const api = {
     ),
 
   resetSeed: () =>
-    request<{ seeded: boolean }>('/portfolio/seed?force=true', {
+    request<{ seeded: boolean; backup: string | null }>('/portfolio/seed?force=true', {
       method: 'POST',
+      timeoutMs: 45_000,
     }),
+
+  getBackups: () => request<BackupInfo[]>('/backup'),
+
+  createBackup: () => request<BackupInfo>('/backup', { method: 'POST', timeoutMs: 45_000 }),
+
+  getBackupDownloadUrl: () => `${API_BASE}/backup/download`,
+
+  /** Restore an uploaded file or a copy already saved on this computer (by name). */
+  restoreBackup: (source: File | string) =>
+    request<BackupRestoreResponse>(
+      typeof source === 'string' ? `/backup/restore/${encodeURIComponent(source)}` : '/backup/restore',
+      {
+        method: 'POST',
+        timeoutMs: 120_000,
+        ...(typeof source === 'string'
+          ? {}
+          : { body: source, headers: { 'Content-Type': 'application/octet-stream' } }),
+      }
+    ),
 
   createAsset: (payload: AssetCreatePayload) =>
     request('/assets', {

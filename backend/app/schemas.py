@@ -1552,5 +1552,14 @@ class AlertRuleEvaluatedOut(BaseModel):
     created_at: datetime | None = None
 
 
+class BackupInfoOut(BaseModel):
+    name: str
+    created_at: datetime
+    reason: str
+    reason_label: str
+    size_bytes: int
 
 
+class BackupRestoreOut(BaseModel):
+    restored: bool
+    safety_backup: str

@@ -1,9 +1,10 @@
+import sqlite3
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import AllocationTarget
+from app.models import AllocationTarget, Asset
 from app.schemas import (
     AllocationTargetItem,
     AllocationTargetsUpdate,
@@ -20,6 +21,7 @@ from app.schemas import (
     SimulationResponse,
     TaxReportResponse,
 )
+from app.services.backup import BackupError, create_session_backup
 from app.services.dividends import build_dividends_summary
 from app.services.market_data import get_indicators_dict, refresh_market_data
 from app.services.performance import build_portfolio_performance
@@ -145,5 +147,14 @@ def post_refresh_quotes(
 
 @router.post("/seed")
 def post_seed(force: bool = Query(default=False), db: Session = Depends(get_db)):
+    backup_name: str | None = None
+    if force and db.query(Asset.id).first() is not None:
+        try:
+            backup_name = create_session_backup(db, "antes-exemplo").name
+        except (BackupError, OSError, sqlite3.Error) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Não foi possível salvar o backup; a carteira atual foi mantida.",
+            ) from exc
     seeded = seed_sample_portfolio(db, force=force)
-    return {"seeded": seeded}
+    return {"seeded": seeded, "backup": backup_name}

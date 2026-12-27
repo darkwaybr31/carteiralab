@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FileSpreadsheet, Pencil, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, ListChecks, Pencil, Trash2 } from 'lucide-react';
 import type { TransactionItem, TxType } from '../types';
 import {
   CLASS_META,
@@ -14,6 +14,7 @@ import { B3ImportModal } from './B3ImportModal';
 interface TransactionsPanelProps {
   transactions: TransactionItem[];
   onEditTransaction: (tx: TransactionItem) => void;
+  onOpenReconcile: () => void;
   onDeleteTransaction: (txId: number) => Promise<void>;
   onImportedB3?: (summaryMsg: string) => Promise<void>;
 }
@@ -30,6 +31,7 @@ const TX_BADGE: Record<TxType, { label: string; style: string }> = {
 export function TransactionsPanel({
   transactions,
   onEditTransaction,
+  onOpenReconcile,
   onDeleteTransaction,
   onImportedB3,
 }: TransactionsPanelProps) {
@@ -60,6 +62,14 @@ export function TransactionsPanel({
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Importar B3 (CSV / XLSX)
+          </button>
+          <button
+            type="button"
+            onClick={onOpenReconcile}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            Conferir com a B3
           </button>
 
           <div className="flex flex-wrap gap-1.5">

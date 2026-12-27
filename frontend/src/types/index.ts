@@ -167,6 +167,35 @@ export interface AssetUpdatePayload {
   last_price?: number | null;
 }
 
+export type B3ReconciliationStatus = 'ok' | 'em_liquidacao' | 'quantidade' | 'so_b3' | 'so_app' | 'valor';
+
+export interface B3ReconciliationRow {
+  ticker: string;
+  name: string;
+  asset_id: number | null;
+  is_bond: boolean;
+  institutions: string[];
+  b3_quantity: number;
+  app_quantity: number;
+  difference: number;
+  b3_value_brl: number | null;
+  app_value_brl: number | null;
+  status: B3ReconciliationStatus;
+  note: string;
+  suggested_type: 'buy' | 'sell' | 'split' | 'bonus' | null;
+  suggested_quantity: number | null;
+  suggested_date: string | null;
+}
+
+export interface B3Reconciliation {
+  reference_date: string;
+  matched: number;
+  differences: number;
+  rows: B3ReconciliationRow[];
+  outside_b3: string[];
+  warnings: string[];
+}
+
 export interface MissingCorporateEvent {
   id: number;
   asset_id: number;

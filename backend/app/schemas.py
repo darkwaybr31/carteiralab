@@ -717,6 +717,39 @@ class B3ImportPreviewRequest(BaseModel):
     content_text: str | None = Field(default=None, max_length=20_000_000)
 
 
+class B3ReconciliationRequest(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=180)
+    content_base64: str = Field(..., min_length=1, max_length=28_000_000)
+    reference_date: date | None = None  # default: the date in the file name
+
+
+class B3ReconciliationRowOut(BaseModel):
+    ticker: str
+    name: str
+    asset_id: int | None
+    is_bond: bool
+    institutions: list[str] = []
+    b3_quantity: float
+    app_quantity: float
+    difference: float  # B3 minus app
+    b3_value_brl: float | None = None
+    app_value_brl: float | None = None  # bonds only
+    status: Literal["ok", "em_liquidacao", "quantidade", "so_b3", "so_app", "valor"]
+    note: str = ""
+    suggested_type: Literal["buy", "sell", "split", "bonus"] | None = None
+    suggested_quantity: float | None = None
+    suggested_date: date | None = None
+
+
+class B3ReconciliationOut(BaseModel):
+    reference_date: date
+    matched: int
+    differences: int
+    rows: list[B3ReconciliationRowOut]
+    outside_b3: list[str] = []  # assets abroad and crypto, never in the statement
+    warnings: list[str] = []
+
+
 class B3ImportRowOut(BaseModel):
     row_index: int
     trade_date: date

@@ -9,6 +9,8 @@ from app.schemas import (
     B3ImportCommitResponse,
     B3ImportPreviewRequest,
     B3ImportPreviewResponse,
+    B3ReconciliationOut,
+    B3ReconciliationRequest,
     TransactionCreate,
     TransactionOut,
     TransactionUpdate,
@@ -19,6 +21,7 @@ from app.services.b3_importer import (
     decode_b3_preview_payload,
     preview_b3_import,
 )
+from app.services.b3_reconciliation import reconcile_b3_position
 from app.services.price_check import price_warnings
 
 router = APIRouter(prefix="/api/transactions", tags=["Transactions"])
@@ -191,6 +194,16 @@ def post_import_b3_preview(payload: B3ImportPreviewRequest, db: Session = Depend
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/reconcile-b3", response_model=B3ReconciliationOut)
+def post_reconcile_b3(payload: B3ReconciliationRequest, db: Session = Depends(get_db)):
+    """Compare the B3 position statement with the portfolio, without changing anything."""
+    try:
+        raw_bytes = decode_b3_preview_payload(payload.filename, payload.content_base64, None)
+        return reconcile_b3_position(db, payload.filename, raw_bytes, payload.reference_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
 
 @router.post("/import-b3/commit", response_model=B3ImportCommitResponse)

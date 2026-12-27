@@ -223,14 +223,43 @@ def _parse_safe_xml(xml_bytes: bytes) -> ET.Element:
 
 
 def _read_xlsx_rows(raw_bytes: bytes) -> list[list[Cell]]:
+    return read_xlsx_sheets(raw_bytes, first_only=True)[0][1]
+
+
+def read_xlsx_sheets(raw_bytes: bytes, first_only: bool = False) -> list[tuple[str, list[list[Cell]]]]:
+    """(sheet name, rows) in the order of the workbook."""
     try:
-        return _parse_xlsx(raw_bytes)
+        return _parse_xlsx(raw_bytes, first_only)
     except (zipfile.BadZipFile, zlib.error, ET.ParseError, KeyError, EOFError, NotImplementedError, RuntimeError) as exc:
         raise ValueError("Arquivo XLSX inválido, corrompido ou protegido por senha.") from exc
 
 
-def _parse_xlsx(raw_bytes: bytes) -> list[list[Cell]]:
-    """Minimal safe stdlib XLSX reader (reads first worksheet using sharedStrings + sheet XML)."""
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _sheet_files(zf: zipfile.ZipFile) -> list[tuple[str, str]]:
+    """(sheet name, path inside the ZIP), falling back to the file names when the workbook index is missing."""
+    files = [n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")]
+    files.sort(key=lambda n: (len(n), n))  # sheet2 before sheet10
+    if not {"xl/workbook.xml", "xl/_rels/workbook.xml.rels"} <= set(zf.namelist()):
+        return [(n, n) for n in files]
+    targets = {
+        el.attrib.get("Id"): "xl/" + el.attrib.get("Target", "").removeprefix("/xl/")
+        for el in _parse_safe_xml(zf.read("xl/_rels/workbook.xml.rels")).iter()
+        if _local_name(el.tag) == "Relationship"
+    }
+    out: list[tuple[str, str]] = []
+    for el in _parse_safe_xml(zf.read("xl/workbook.xml")).iter():
+        if _local_name(el.tag) == "sheet":
+            rel_id = next((v for k, v in el.attrib.items() if _local_name(k) == "id"), None)
+            if targets.get(rel_id) in files:
+                out.append((el.attrib.get("name", ""), targets[rel_id]))
+    return out or [(n, n) for n in files]
+
+
+def _parse_xlsx(raw_bytes: bytes, first_only: bool) -> list[tuple[str, list[list[Cell]]]]:
+    """Minimal safe stdlib XLSX reader (sharedStrings + sheet XML)."""
     with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
         total_uncompressed = sum(info.file_size for info in zf.infolist())
         if total_uncompressed > MAX_XLSX_UNCOMPRESSED_BYTES:
@@ -244,49 +273,50 @@ def _parse_xlsx(raw_bytes: bytes) -> list[list[Cell]]:
                     parts = [t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t"]
                     shared_strings.append("".join(parts))
 
-        sheet_candidates = sorted(
-            [n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")]
-        )
-        if not sheet_candidates:
+        sheets = _sheet_files(zf)
+        if not sheets:
             raise ValueError("Nenhuma planilha encontrada dentro do arquivo XLSX.")
+        if first_only:
+            sheets = sheets[:1]
+        return [(name, _parse_sheet(_parse_safe_xml(zf.read(path)), shared_strings)) for name, path in sheets]
 
-        sroot = _parse_safe_xml(zf.read(sheet_candidates[0]))
 
-        rows: list[list[Cell]] = []
-        for row_el in sroot.iter():
-            if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
+def _parse_sheet(sroot: ET.Element, shared_strings: list[str]) -> list[list[Cell]]:
+    rows: list[list[Cell]] = []
+    for row_el in sroot.iter():
+        if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
+            continue
+        cells: dict[int, Cell] = {}
+        max_col = -1
+        for c_el in row_el:
+            if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
                 continue
-            cells: dict[int, Cell] = {}
-            max_col = -1
-            for c_el in row_el:
-                if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
-                    continue
-                ref = c_el.attrib.get("r", "")
-                c_idx = _col_letters_to_idx(ref) if ref else (max_col + 1)
-                if c_idx >= MAX_XLSX_COLUMNS:
-                    raise ValueError("Arquivo XLSX com colunas inválidas.")
-                c_type = c_el.attrib.get("t", "")
-                val: Cell = ""
-                if c_type == "inlineStr":
-                    val = "".join(t.text or "" for t in c_el.iter() if t.tag.endswith("}t") or t.tag == "t")
-                else:
-                    v_el = next((ch for ch in c_el if ch.tag.endswith("}v") or ch.tag == "v"), None)
-                    if v_el is not None and v_el.text is not None:
-                        if c_type == "s":
-                            si_idx = int(v_el.text)
-                            val = shared_strings[si_idx] if 0 <= si_idx < len(shared_strings) else ""
-                        elif c_type in ("", "n"):
-                            val = float(v_el.text)
-                        else:
-                            val = v_el.text
-                cells[c_idx] = val.strip() if isinstance(val, str) else val
-                if c_idx > max_col:
-                    max_col = c_idx
-            if max_col >= 0:
-                row_list = [cells.get(i, "") for i in range(max_col + 1)]
-                if any(cell != "" for cell in row_list):
-                    rows.append(row_list)
-        return rows
+            ref = c_el.attrib.get("r", "")
+            c_idx = _col_letters_to_idx(ref) if ref else (max_col + 1)
+            if c_idx >= MAX_XLSX_COLUMNS:
+                raise ValueError("Arquivo XLSX com colunas inválidas.")
+            c_type = c_el.attrib.get("t", "")
+            val: Cell = ""
+            if c_type == "inlineStr":
+                val = "".join(t.text or "" for t in c_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+            else:
+                v_el = next((ch for ch in c_el if ch.tag.endswith("}v") or ch.tag == "v"), None)
+                if v_el is not None and v_el.text is not None:
+                    if c_type == "s":
+                        si_idx = int(v_el.text)
+                        val = shared_strings[si_idx] if 0 <= si_idx < len(shared_strings) else ""
+                    elif c_type in ("", "n"):
+                        val = float(v_el.text)
+                    else:
+                        val = v_el.text
+            cells[c_idx] = val.strip() if isinstance(val, str) else val
+            if c_idx > max_col:
+                max_col = c_idx
+        if max_col >= 0:
+            row_list = [cells.get(i, "") for i in range(max_col + 1)]
+            if any(cell != "" for cell in row_list):
+                rows.append(row_list)
+    return rows
 
 
 def _read_csv_rows(raw_bytes: bytes) -> tuple[list[list[Cell]], bool]:

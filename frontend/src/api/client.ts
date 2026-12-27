@@ -9,6 +9,7 @@ import type {
   BackupInfo,
   BackupRestoreResponse,
   B3ImportPreviewResponse,
+  B3Reconciliation,
   B3ImportRow,
   CompareResponse,
   CvmSyncResponse,
@@ -503,6 +504,13 @@ export const api = {
   deleteTransaction: (txId: number) =>
     request<void>(`/transactions/${txId}`, {
       method: 'DELETE',
+    }),
+
+  reconcileB3: (payload: { filename: string; content_base64: string; reference_date: string | null }) =>
+    request<B3Reconciliation>('/transactions/reconcile-b3', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 30_000,
     }),
 
   previewB3Import: (payload: { filename: string; content_base64?: string; content_text?: string }) =>

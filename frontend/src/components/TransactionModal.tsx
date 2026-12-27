@@ -15,6 +15,8 @@ export interface TransactionPrefill {
   trade_date?: string;
   quantity?: number;
   unit_price?: number;
+  /** Leave the price empty instead of suggesting the current quote. */
+  blank_price?: boolean;
   notes?: string;
 }
 
@@ -53,6 +55,8 @@ export function TransactionModal({
   const [unitPrice, setUnitPrice] = useState<string>(
     prefill?.unit_price != null
       ? String(prefill.unit_price)
+      : initialPrefill?.blank_price
+        ? ''
       : selectedAsset
         ? String(isRendaFixa ? 1 : selectedAsset.current_price_native || '')
         : ''

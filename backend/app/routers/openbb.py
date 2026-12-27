@@ -26,6 +26,7 @@ from app.schemas import (
 )
 from app.services.openbb_bridge import (
     DEFAULT_OPENBB_PROVIDER,
+    align_fundamentals,
     fetch_compare_series,
     fetch_macro_tape,
     fetch_openbb_fundamentals,
@@ -34,6 +35,7 @@ from app.services.openbb_bridge import (
     fetch_openbb_quote,
     fetch_terminal_snapshot,
     get_openbb_status,
+    with_stored_price,
 )
 from app.services.openbb_terminal_extras import (
     fetch_earnings_analysis,
@@ -45,6 +47,7 @@ from app.services.openbb_terminal_extras import (
     fetch_security_description,
     fetch_yield_curve_and_macro,
 )
+from app.services.fundamentals import Fundamentals
 
 router = APIRouter(prefix="/api/openbb", tags=["OpenBB v5 Bridge"])
 
@@ -68,8 +71,13 @@ def openbb_fundamentals(
     symbol: str = Query(..., min_length=1, max_length=24),
     provider: str = Query(default=DEFAULT_OPENBB_PROVIDER),
     api_url: str | None = Query(default=None),
+    db: Session = Depends(get_db),
 ):
-    return fetch_openbb_fundamentals(symbol=symbol, provider=provider, api_url=api_url)
+    fundamentals = fetch_openbb_fundamentals(symbol=symbol, provider=provider, api_url=api_url)
+    quote = fetch_openbb_quote(symbol=symbol, provider=provider, api_url=api_url)
+    book = Fundamentals(db)
+    price = with_stored_price(book, quote).price
+    return align_fundamentals(book, fundamentals, fundamentals.symbol, price)[0]
 
 
 @router.get("/history", response_model=OpenBBHistoryOut)
@@ -159,8 +167,9 @@ def openbb_peers(
     symbol: str,
     provider: str = Query(default=DEFAULT_OPENBB_PROVIDER),
     api_url: str | None = Query(default=None),
+    db: Session = Depends(get_db),
 ):
-    return fetch_peer_comparison(symbol=symbol, provider=provider, api_url=api_url)
+    return fetch_peer_comparison(symbol=symbol, provider=provider, api_url=api_url, db=db)
 
 
 @router.get("/yield-curve", response_model=YieldCurveMacroOut)

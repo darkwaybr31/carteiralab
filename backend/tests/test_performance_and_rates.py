@@ -246,6 +246,7 @@ def test_refresh_downloads_history_since_the_first_transaction(db, monkeypatch):
     first = date(2019, 3, 11)
     add(db, "WEGE3", ("buy", first, 100, 10.0))
     asked = {}
+    monkeypatch.setattr(market_data, "catalog_symbols", lambda: [])
     monkeypatch.setattr(market_data, "_fetch_yahoo_price", lambda *a: None)
     monkeypatch.setattr(market_data, "_fetch_bcb_series_last", lambda *a: [])
     monkeypatch.setattr(market_data, "_fetch_bcb_series_dated", lambda c, code, start: asked.setdefault(code, start) and [])

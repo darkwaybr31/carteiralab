@@ -1301,6 +1301,8 @@ class PeerComparisonRow(BaseModel):
     net_margin_pct: float | None = None
     debt_ebitda: float | None = None
     quality_score: int
+    price_from_catalog: bool = False
+    fundamentals_source: str = ""
 
 
 class PeerComparisonOut(BaseModel):

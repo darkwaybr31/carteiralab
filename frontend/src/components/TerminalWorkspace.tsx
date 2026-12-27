@@ -1180,6 +1180,12 @@ export function TerminalWorkspace({
                           : '—'}
                       </div>
                     </div>
+                    {(terminal.fundamentals.pe_ratio != null || terminal.fundamentals.pb_ratio != null) && (
+                      <div className="col-span-full text-[10px] text-slate-500">
+                        Indicadores: {terminal.fundamentals.provider}, ao preço de{' '}
+                        {terminal.quote.price != null ? formatNative(terminal.quote.price, currency) : '—'}
+                      </div>
+                    )}
                   </div>
                 )}
               </>

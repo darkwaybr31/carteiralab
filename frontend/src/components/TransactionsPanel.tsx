@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { FileSpreadsheet, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Trash2 } from 'lucide-react';
 import type { TransactionItem, TxType } from '../types';
 import { CLASS_META, formatBRL, formatDateBR, formatNative, formatQty } from '../utils/format';
 import { B3ImportModal } from './B3ImportModal';
 
 interface TransactionsPanelProps {
   transactions: TransactionItem[];
+  onEditTransaction: (tx: TransactionItem) => void;
   onDeleteTransaction: (txId: number) => Promise<void>;
   onImportedB3?: (summaryMsg: string) => Promise<void>;
 }
@@ -21,6 +22,7 @@ const TX_BADGE: Record<TxType, { label: string; style: string }> = {
 
 export function TransactionsPanel({
   transactions,
+  onEditTransaction,
   onDeleteTransaction,
   onImportedB3,
 }: TransactionsPanelProps) {
@@ -146,10 +148,19 @@ export function TransactionsPanel({
                     <td className="max-w-[200px] truncate px-3 py-3 text-slate-500">
                       {tx.notes || '—'}
                     </td>
-                    <td className="py-3 pr-5 pl-3 text-right">
+                    <td className="py-3 pr-5 pl-3 text-right whitespace-nowrap">
+                      <button
+                        onClick={() => onEditTransaction(tx)}
+                        title="Editar transação"
+                        aria-label={`Editar ${badge.label} de ${tx.ticker}`}
+                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         onClick={() => onDeleteTransaction(tx.id)}
                         title="Excluir transação"
+                        aria-label={`Excluir ${badge.label} de ${tx.ticker}`}
                         className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

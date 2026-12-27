@@ -11,6 +11,7 @@ from app.schemas import (
     B3ImportPreviewResponse,
     TransactionCreate,
     TransactionOut,
+    TransactionUpdate,
 )
 from app.services.balance import InsufficientBalanceError, validate_balance_sequence
 from app.services.b3_importer import (
@@ -56,23 +57,7 @@ def _serialize_tx(tx: Transaction) -> TransactionOut:
     )
 
 
-@router.get("", response_model=list[TransactionOut])
-def list_transactions(db: Session = Depends(get_db)):
-    rows = (
-        db.query(Transaction)
-        .options(joinedload(Transaction.asset))
-        .order_by(Transaction.trade_date.desc(), Transaction.id.desc())
-        .all()
-    )
-    return [_serialize_tx(tx) for tx in rows]
-
-
-@router.post("", response_model=TransactionOut, status_code=status.HTTP_201_CREATED)
-def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)):
-    asset = db.get(Asset, payload.asset_id)
-    if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ativo não encontrado.")
-
+def _validate_rules(asset: Asset, payload: TransactionUpdate) -> None:
     if payload.trade_date > date.today():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -91,6 +76,25 @@ def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)
                 detail="O IR retido não pode ser maior que o valor bruto do JCP.",
             )
 
+
+@router.get("", response_model=list[TransactionOut])
+def list_transactions(db: Session = Depends(get_db)):
+    rows = (
+        db.query(Transaction)
+        .options(joinedload(Transaction.asset))
+        .order_by(Transaction.trade_date.desc(), Transaction.id.desc())
+        .all()
+    )
+    return [_serialize_tx(tx) for tx in rows]
+
+
+@router.post("", response_model=TransactionOut, status_code=status.HTTP_201_CREATED)
+def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)):
+    asset = db.get(Asset, payload.asset_id)
+    if not asset:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ativo não encontrado.")
+
+    _validate_rules(asset, payload)
     fx_rate = 1.0 if asset.currency == "BRL" else payload.fx_rate
     tx = Transaction(
         asset_id=asset.id,
@@ -122,6 +126,33 @@ def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)
     db.commit()
     db.refresh(tx)
     tx.asset = asset
+    return _serialize_tx(tx)
+
+
+@router.put("/{tx_id}", response_model=TransactionOut)
+def update_transaction(tx_id: int, payload: TransactionUpdate, db: Session = Depends(get_db)):
+    """Replace every field of a transaction except its asset."""
+    tx = db.get(Transaction, tx_id)
+    if not tx:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transação não encontrada.")
+    asset = tx.asset
+    _validate_rules(asset, payload)
+
+    values = payload.model_dump()
+    if asset.currency == "BRL":
+        values["fx_rate"] = 1.0
+    changes_position = any(getattr(tx, key) != value for key, value in values.items() if key not in ("notes", "fees"))
+    for key, value in values.items():
+        setattr(tx, key, value)
+    if changes_position:
+        try:
+            _validate_balance(db, asset, list(asset.transactions))
+        except HTTPException:
+            db.rollback()
+            raise
+
+    db.commit()
+    db.refresh(tx)
     return _serialize_tx(tx)
 
 

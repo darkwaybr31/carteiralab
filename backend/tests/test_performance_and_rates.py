@@ -249,6 +249,6 @@ def test_refresh_downloads_history_since_the_first_transaction(db, monkeypatch):
     monkeypatch.setattr(market_data, "_fetch_yahoo_price", lambda *a: None)
     monkeypatch.setattr(market_data, "_fetch_bcb_series_last", lambda *a: [])
     monkeypatch.setattr(market_data, "_fetch_bcb_series_dated", lambda c, code, start: asked.setdefault(code, start) and [])
-    monkeypatch.setattr(market_data, "_fetch_yahoo_history", lambda c, symbol, start: asked.setdefault(symbol, start) and [])
+    monkeypatch.setattr(market_data, "_fetch_yahoo_history", lambda c, symbol, start: asked.setdefault(symbol, start) and market_data.YahooHistory([], []))
     market_data.refresh_market_data(db)
     assert {12, 433, "WEGE3.SA", "^BVSP"} <= set(asked) and all(start < first for start in asked.values())

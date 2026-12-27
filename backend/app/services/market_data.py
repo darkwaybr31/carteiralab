@@ -1,9 +1,11 @@
 from datetime import date, datetime, timedelta, timezone
+from typing import NamedTuple
+
 import httpx
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models import Asset, HistoricalPrice, MarketIndicator, Transaction
+from app.models import Asset, HistoricalPrice, MarketIndicator, SplitEvent, Transaction
 
 DEFAULT_INDICATORS = {
     "USD_BRL": 5.65,
@@ -42,11 +44,12 @@ def get_indicators_dict(db: Session) -> tuple[dict[str, float], dict[str, str], 
     return values, sources, latest
 
 
-def infer_yahoo_symbol(ticker: str, asset_class: str) -> str | None:
+def infer_yahoo_symbol(ticker: str, asset_class: str, currency: str | None = None) -> str | None:
     clean = ticker.strip().upper()
     if asset_class == "renda_fixa":
         return None
-    if asset_class in ("acoes_br", "fiis"):
+    # A foreign asset priced in BRL is listed on B3 (BDR or local ETF)
+    if asset_class in ("acoes_br", "fiis") or (asset_class == "internacional" and currency == "BRL"):
         return clean if clean.endswith(".SA") else f"{clean}.SA"
     if asset_class == "cripto":
         return clean if "-" in clean else f"{clean}-USD"
@@ -104,20 +107,36 @@ def _fetch_bcb_series_dated(client: httpx.Client, series_code: int, start: date)
     return sorted(out.items())
 
 
-def _fetch_yahoo_history(client: httpx.Client, symbol: str, start: date) -> list[tuple[date, float]]:
+class YahooHistory(NamedTuple):
+    closes: list[tuple[date, float]]  # already adjusted for the splits below
+    splits: list[tuple[date, float]]
+
+
+def _parse_yahoo_splits(result: dict) -> list[tuple[date, float]]:
+    out: list[tuple[date, float]] = []
+    for item in ((result.get("events") or {}).get("splits") or {}).values():
+        numerator, denominator = float(item.get("numerator") or 0), float(item.get("denominator") or 0)
+        if numerator > 0 and denominator > 0 and numerator != denominator:
+            day = datetime.fromtimestamp(item["date"], tz=timezone.utc).date()
+            out.append((day, round(numerator / denominator, 8)))
+    return sorted(out)
+
+
+def _fetch_yahoo_history(client: httpx.Client, symbol: str, start: date) -> YahooHistory:
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
     try:
         params = {
             "interval": "1d",
+            "events": "split",
             "period1": int(datetime(start.year, start.month, start.day, tzinfo=timezone.utc).timestamp()),
             "period2": int(datetime.now(timezone.utc).timestamp()),
         }
         resp = client.get(url, params=params, timeout=15.0)
         if resp.status_code != 200:
-            return []
+            return YahooHistory([], [])
         results = resp.json().get("chart", {}).get("result")
         if not results:
-            return []
+            return YahooHistory([], [])
         timestamps = results[0].get("timestamp") or []
         closes = results[0].get("indicators", {}).get("quote", [{}])[0].get("close") or []
         by_date: dict[date, float] = {}
@@ -126,9 +145,9 @@ def _fetch_yahoo_history(client: httpx.Client, symbol: str, start: date) -> list
                 continue
             d = datetime.fromtimestamp(ts, tz=timezone.utc).date()
             by_date[d] = float(close)
-        return sorted(by_date.items())
+        return YahooHistory(sorted(by_date.items()), _parse_yahoo_splits(results[0]))
     except Exception:
-        return []
+        return YahooHistory([], [])
 
 
 def _upsert_history_points(
@@ -161,6 +180,15 @@ def _history_start(db: Session, today: date) -> date:
     first = db.query(func.min(Transaction.trade_date)).scalar()
     two_years_ago = today - timedelta(days=731)
     return min(two_years_ago, first - timedelta(days=7)) if first else two_years_ago
+
+
+def upsert_split_events(db: Session, symbol: str, events: list[tuple[date, float]]) -> None:
+    known = {e.event_date: e for e in db.query(SplitEvent).filter(SplitEvent.symbol == symbol).all()}
+    for day, factor in events:
+        if day in known:
+            known[day].factor = factor
+        else:
+            db.add(SplitEvent(symbol=symbol, event_date=day, factor=factor))
 
 
 def refresh_market_data(db: Session, include_history: bool = True) -> tuple[int, list[str], int]:
@@ -218,7 +246,7 @@ def refresh_market_data(db: Session, include_history: bool = True) -> tuple[int,
         # 4. Benchmarks history (^BVSP, ^GSPC, USDBRL=X)
         if include_history:
             for b_sym in BENCHMARK_YAHOO_SYMBOLS:
-                pts = _fetch_yahoo_history(client, b_sym, history_start)
+                pts = _fetch_yahoo_history(client, b_sym, history_start).closes
                 history_saved += _upsert_history_points(db, b_sym, pts, "yahoo")
 
         # 5. Asset quotes + history
@@ -226,11 +254,12 @@ def refresh_market_data(db: Session, include_history: bool = True) -> tuple[int,
         for asset in assets:
             if asset.asset_class == "renda_fixa":
                 continue
-            symbol = asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class)
+            symbol = asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class, asset.currency)
             if not symbol:
                 continue
             if include_history:
-                pts = _fetch_yahoo_history(client, symbol, history_start)
+                pts, splits = _fetch_yahoo_history(client, symbol, history_start)
+                upsert_split_events(db, symbol, splits)
                 if pts:
                     history_saved += _upsert_history_points(db, symbol, pts, "yahoo")
                     asset.last_price = round(pts[-1][1], 6 if asset.asset_class == "cripto" else 2)

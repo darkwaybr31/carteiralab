@@ -165,8 +165,22 @@ export interface AssetUpdatePayload {
   last_price?: number | null;
 }
 
-export interface TransactionCreatePayload {
+export interface MissingCorporateEvent {
+  id: number;
   asset_id: number;
+  ticker: string;
+  event_date: string;
+  factor: number;
+  quantity_before: number;
+  suggested_type: 'split' | 'bonus';
+  suggested_quantity: number;
+}
+
+export interface TransactionCreatePayload extends TransactionUpdatePayload {
+  asset_id: number;
+}
+
+export interface TransactionUpdatePayload {
   tx_type: TxType;
   trade_date: string;
   quantity: number;

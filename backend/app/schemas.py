@@ -1,6 +1,6 @@
 from datetime import date, datetime
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, Literal
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
 
 AssetClassLiteral = Literal["acoes_br", "fiis", "renda_fixa", "internacional", "cripto"]
@@ -10,10 +10,27 @@ RfIndexerLiteral = Literal["PRE", "CDI", "IPCA"]
 TxTypeLiteral = Literal["buy", "sell", "dividend", "jcp", "split", "bonus"]
 
 
+def _clean_text(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
+
+
+def _iso_date_or_none(value: str | None) -> str | None:
+    if value is None or not value.strip():
+        return None
+    try:
+        return date.fromisoformat(value.strip()).isoformat()
+    except ValueError:
+        raise ValueError("Data de vencimento inválida. Use o formato AAAA-MM-DD.") from None
+
+
+RequiredText = Annotated[str, BeforeValidator(_clean_text), Field(min_length=1)]
+MaturityDate = Annotated[str | None, AfterValidator(_iso_date_or_none)]
+
+
 class AssetCreate(BaseModel):
-    ticker: str = Field(..., min_length=1, max_length=32)
+    ticker: RequiredText = Field(..., max_length=32)
     yahoo_symbol: str | None = Field(default=None, max_length=40)
-    name: str = Field(..., min_length=1, max_length=120)
+    name: RequiredText = Field(..., max_length=120)
     asset_class: AssetClassLiteral
     currency: CurrencyLiteral = "BRL"
     sector: str = Field(default="Geral", max_length=64)
@@ -21,21 +38,23 @@ class AssetCreate(BaseModel):
     thesis_notes: str | None = None
     rf_indexer: RfIndexerLiteral | None = None
     rf_rate: float | None = Field(default=None, ge=0.0, le=500.0)
-    rf_maturity_date: str | None = None
+    rf_maturity_date: MaturityDate = None
     last_price: float | None = Field(default=None, gt=0.0)
 
 
 class AssetUpdate(BaseModel):
+    """Omitted fields keep their value; only the nullable ones accept an explicit null."""
+
     yahoo_symbol: str | None = Field(default=None, max_length=40)
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    asset_class: AssetClassLiteral | None = None
-    currency: CurrencyLiteral | None = None
-    sector: str | None = Field(default=None, max_length=64)
-    target_score: float | None = Field(default=None, ge=0.0, le=10.0)
+    name: RequiredText = Field(default="", max_length=120)
+    asset_class: AssetClassLiteral = "acoes_br"
+    currency: CurrencyLiteral = "BRL"
+    sector: str = Field(default="Geral", max_length=64)
+    target_score: float = Field(default=5.0, ge=0.0, le=10.0)
     thesis_notes: str | None = None
     rf_indexer: RfIndexerLiteral | None = None
     rf_rate: float | None = Field(default=None, ge=0.0, le=500.0)
-    rf_maturity_date: str | None = None
+    rf_maturity_date: MaturityDate = None
     last_price: float | None = Field(default=None, gt=0.0)
 
 
@@ -59,8 +78,7 @@ class AssetOut(BaseModel):
     price_source: str
 
 
-class TransactionCreate(BaseModel):
-    asset_id: int
+class TransactionUpdate(BaseModel):
     tx_type: TxTypeLiteral
     trade_date: date
     quantity: float = Field(..., gt=0.0)
@@ -68,6 +86,10 @@ class TransactionCreate(BaseModel):
     fees: float = Field(default=0.0, ge=0.0)
     fx_rate: float = Field(default=1.0, gt=0.0)
     notes: str | None = Field(default=None, max_length=255)
+
+
+class TransactionCreate(TransactionUpdate):
+    asset_id: int
 
 
 class TransactionOut(BaseModel):
@@ -217,6 +239,17 @@ class QuoteRefreshResponse(BaseModel):
     failed_assets: list[str]
     history_points_saved: int = 0
     indicators: MarketIndicatorsOut
+
+
+class MissingCorporateEventOut(BaseModel):
+    id: int
+    asset_id: int
+    ticker: str
+    event_date: date
+    factor: float
+    quantity_before: float
+    suggested_type: Literal["split", "bonus"]
+    suggested_quantity: float  # factor for a split, new shares for a bonus
 
 
 class PerformancePoint(BaseModel):

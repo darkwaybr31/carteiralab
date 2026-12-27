@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import type { HoldingPosition, TransactionCreatePayload, TxType } from '../types';
+import type {
+  HoldingPosition,
+  TransactionCreatePayload,
+  TransactionItem,
+  TransactionUpdatePayload,
+  TxType,
+} from '../types';
 
 export interface TransactionPrefill {
   asset_id: number;
   tx_type?: TxType;
+  trade_date?: string;
   quantity?: number;
   unit_price?: number;
   notes?: string;
@@ -14,21 +21,26 @@ interface TransactionModalProps {
   holdings: HoldingPosition[];
   usdBrl: number;
   prefill?: TransactionPrefill | null;
+  editing?: TransactionItem | null;
   onClose: () => void;
   onCreate: (payload: TransactionCreatePayload) => Promise<void>;
+  onUpdate?: (txId: number, payload: TransactionUpdatePayload) => Promise<void>;
 }
 
 export function TransactionModal({
   holdings,
   usdBrl,
-  prefill,
+  prefill: initialPrefill,
+  editing,
   onClose,
   onCreate,
+  onUpdate,
 }: TransactionModalProps) {
+  const prefill: Partial<TransactionItem> | TransactionPrefill | null | undefined = editing ?? initialPrefill;
   const defaultAssetId = prefill?.asset_id ?? holdings[0]?.asset_id ?? 0;
   const [assetId, setAssetId] = useState<number>(defaultAssetId);
   const [txType, setTxType] = useState<TxType>(prefill?.tx_type ?? 'buy');
-  const [tradeDate, setTradeDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [tradeDate, setTradeDate] = useState<string>(prefill?.trade_date ?? new Date().toISOString().slice(0, 10));
 
   const selectedAsset = holdings.find((h) => h.asset_id === assetId);
   const isRendaFixa = selectedAsset?.asset_class === 'renda_fixa';
@@ -44,10 +56,12 @@ export function TransactionModal({
         ? String(isRendaFixa ? 1 : selectedAsset.current_price_native || '')
         : ''
   );
-  const [fees, setFees] = useState<string>('0');
+  const [fees, setFees] = useState<string>(String(editing?.fees ?? 0));
   // Tax withheld on JCP; null until typed, so the estimate follows the amounts and the date
-  const [jcpTax, setJcpTax] = useState<string | null>(null);
-  const [fxRate, setFxRate] = useState<string>(String(usdBrl));
+  const [jcpTax, setJcpTax] = useState<string | null>(
+    editing?.tx_type === 'jcp' ? String(editing.fees) : null
+  );
+  const [fxRate, setFxRate] = useState<string>(String(editing?.fx_rate ?? usdBrl));
   const [notes, setNotes] = useState<string>(prefill?.notes ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +96,7 @@ export function TransactionModal({
       setError('Cadastre pelo menos um ativo antes de lançar uma transação.');
       return;
     }
-    if (txType === 'sell' && selectedAsset) {
+    if (txType === 'sell' && selectedAsset && !editing) {
       const qtyNum = Number(quantity);
       const maxAvailable = isRendaFixa ? selectedAsset.current_value_brl : selectedAsset.quantity;
       if (qtyNum > maxAvailable + 1e-6) {
@@ -103,8 +117,7 @@ export function TransactionModal({
     setSaving(true);
     setError(null);
     try {
-      await onCreate({
-        asset_id: assetId,
+      const payload: TransactionUpdatePayload = {
         tx_type: txType,
         trade_date: tradeDate,
         quantity: Number(quantity),
@@ -116,7 +129,12 @@ export function TransactionModal({
             : Number(fees) || 0,
         fx_rate: isUsd ? Number(fxRate) || usdBrl : 1.0,
         notes: notes.trim() || null,
-      });
+      };
+      if (editing && onUpdate) {
+        await onUpdate(editing.id, payload);
+      } else {
+        await onCreate({ asset_id: assetId, ...payload });
+      }
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao registrar transação.');
@@ -134,7 +152,7 @@ export function TransactionModal({
     >
       <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <h3 id="tx-modal-title" className="text-base font-semibold text-slate-900">Nova Transação</h3>
+          <h3 id="tx-modal-title" className="text-base font-semibold text-slate-900">{editing ? 'Editar Transação' : 'Nova Transação'}</h3>
           <button
             type="button"
             onClick={onClose}
@@ -155,6 +173,7 @@ export function TransactionModal({
               <label className="block text-xs font-semibold text-slate-700">Ativo</label>
               <select
                 value={assetId}
+                disabled={Boolean(editing)}
                 onChange={(e) => handleAssetChange(Number(e.target.value))}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
               >
@@ -308,7 +327,7 @@ export function TransactionModal({
               disabled={saving}
               className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
             >
-              {saving ? 'Registrando...' : 'Registrar Transação'}
+              {saving ? 'Salvando...' : editing ? 'Salvar Alterações' : 'Registrar Transação'}
             </button>
           </div>
         </form>

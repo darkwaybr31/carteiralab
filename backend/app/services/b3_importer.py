@@ -758,7 +758,7 @@ def commit_b3_import(db: Session, payload: B3ImportCommitRequest) -> B3ImportCom
             entry = find_market_entry(tk)
             asset = Asset(
                 ticker=tk,
-                yahoo_symbol=infer_yahoo_symbol(tk, row.asset_class),
+                yahoo_symbol=infer_yahoo_symbol(tk, row.asset_class, row.currency),
                 name=(entry["name"] if entry else row.name)[:120],
                 asset_class=row.asset_class,
                 currency=row.currency,

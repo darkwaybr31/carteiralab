@@ -100,6 +100,19 @@ class HistoricalPrice(Base):
     source: Mapped[str] = mapped_column(String(24), nullable=False, default="yahoo")
 
 
+class SplitEvent(Base):
+    """Splits and bonus shares published by the quote provider (factor 2.0 = one share became two)."""
+
+    __tablename__ = "split_events"
+    __table_args__ = (UniqueConstraint("symbol", "event_date", name="uq_split_symbol_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
+    event_date: Mapped[date] = mapped_column(Date, nullable=False)
+    factor: Mapped[float] = mapped_column(Float, nullable=False)
+    dismissed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
 class StudyChecklist(Base):
     __tablename__ = "study_checklists"
 

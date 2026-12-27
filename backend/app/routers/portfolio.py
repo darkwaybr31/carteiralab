@@ -10,6 +10,7 @@ from app.schemas import (
     AllocationTargetsUpdate,
     DividendsSummaryResponse,
     MarketIndicatorsOut,
+    MissingCorporateEventOut,
     PerformanceResponse,
     PortfolioSummaryOut,
     QuantLabResponse,
@@ -22,6 +23,7 @@ from app.schemas import (
     TaxReportResponse,
 )
 from app.services.backup import BackupError, create_session_backup
+from app.services.corporate_events import dismiss_event, list_missing_events
 from app.services.dividends import build_dividends_summary
 from app.services.market_data import get_indicators_dict, refresh_market_data
 from app.services.performance import build_portfolio_performance
@@ -143,6 +145,17 @@ def post_refresh_quotes(
             updated_at=latest,
         ),
     )
+
+
+@router.get("/corporate-events", response_model=list[MissingCorporateEventOut])
+def get_missing_corporate_events(db: Session = Depends(get_db)):
+    return list_missing_events(db)
+
+
+@router.post("/corporate-events/{event_id}/dismiss", status_code=status.HTTP_204_NO_CONTENT)
+def post_dismiss_corporate_event(event_id: int, db: Session = Depends(get_db)):
+    if not dismiss_event(db, event_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evento não encontrado.")
 
 
 @router.post("/seed")

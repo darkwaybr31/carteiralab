@@ -434,7 +434,7 @@ def _compute_daily_performance_core(
         if asset.asset_class == "renda_fixa":
             continue
         market_assets_count += 1
-        sym = asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class)
+        sym = asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class, asset.currency)
         history = _load_symbol_history(db, sym) if sym else ([], [])
         if len(history[0]) < 20:
             history = ([], [])

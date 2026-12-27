@@ -32,6 +32,7 @@ import { BackupModal } from './components/BackupModal';
 import { HoldingsTable } from './components/HoldingsTable';
 import { KpiCards } from './components/KpiCards';
 import type { StudySubTab } from './components/ScreenerPanel';
+import { CorporateEventsNotice } from './components/CorporateEventsNotice';
 import { TransactionModal, type TransactionPrefill } from './components/TransactionModal';
 import { TransactionsPanel } from './components/TransactionsPanel';
 
@@ -77,6 +78,7 @@ import type {
   RebalanceSuggestion,
   TransactionCreatePayload,
   TransactionItem,
+  TransactionUpdatePayload,
 } from './types';
 
 type SectionKey = 'carteira' | 'analises' | 'estudos' | 'mercado';
@@ -182,6 +184,7 @@ export default function App() {
   const [assetModalOpen, setAssetModalOpen] = useState(false);
   const [editingHolding, setEditingHolding] = useState<HoldingPosition | null>(null);
   const [txModalOpen, setTxModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [txPrefill, setTxPrefill] = useState<TransactionPrefill | null>(null);
 
   const currentSectionObj =
@@ -299,9 +302,13 @@ export default function App() {
 
   const handleDeleteAsset = async (assetId: number, ticker: string) => {
     if (!window.confirm(`Excluir o ativo ${ticker} e todas as suas transações?`)) return;
-    await api.deleteAsset(assetId);
-    await loadAll();
-    showToast(`Ativo ${ticker} removido.`);
+    try {
+      await api.deleteAsset(assetId);
+      await loadAll();
+      showToast(`Ativo ${ticker} removido.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao excluir o ativo.');
+    }
   };
 
   const handleCreateTransaction = async (payload: TransactionCreatePayload) => {
@@ -310,11 +317,21 @@ export default function App() {
     showToast('Transação registrada.');
   };
 
+  const handleUpdateTransaction = async (txId: number, payload: TransactionUpdatePayload) => {
+    await api.updateTransaction(txId, payload);
+    await loadAll();
+    showToast('Transação atualizada.');
+  };
+
   const handleDeleteTransaction = async (txId: number) => {
     if (!window.confirm('Excluir esta transação?')) return;
-    await api.deleteTransaction(txId);
-    await loadAll();
-    showToast('Transação excluída.');
+    try {
+      await api.deleteTransaction(txId);
+      await loadAll();
+      showToast('Transação excluída.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao excluir a transação.');
+    }
   };
 
   const handleRegisterSuggestion = (s: RebalanceSuggestion) => {
@@ -586,6 +603,27 @@ export default function App() {
             }
           >
             <div className="space-y-5">
+            {(activeSubTab === 'overview' || activeSubTab === 'transactions' || activeSubTab === 'performance') && (
+              <CorporateEventsNotice
+                portfolioVersion={version}
+                onNotify={showToast}
+                onRegister={(event) => {
+                  setTxPrefill({
+                    asset_id: event.asset_id,
+                    tx_type: event.suggested_type,
+                    trade_date: event.event_date,
+                    quantity: event.suggested_quantity,
+                    unit_price: 0,
+                    notes:
+                      event.suggested_type === 'bonus'
+                        ? 'Bonificação: confira o custo atribuído pela empresa'
+                        : 'Desdobramento / grupamento',
+                  });
+                  setTxModalOpen(true);
+                }}
+              />
+            )}
+
             {activeSubTab === 'overview' && (
               <>
                 <KpiCards summary={summary} />
@@ -615,6 +653,10 @@ export default function App() {
             {activeSubTab === 'transactions' && (
               <TransactionsPanel
                 transactions={transactions}
+                onEditTransaction={(tx) => {
+                  setEditingTx(tx);
+                  setTxModalOpen(true);
+                }}
                 onDeleteTransaction={handleDeleteTransaction}
                 onImportedB3={async (msg) => {
                   await loadAll();
@@ -722,9 +764,12 @@ export default function App() {
           holdings={summary.holdings}
           usdBrl={summary.indicators.usd_brl}
           prefill={txPrefill}
+          editing={editingTx}
+          onUpdate={handleUpdateTransaction}
           onClose={() => {
             setTxModalOpen(false);
             setTxPrefill(null);
+            setEditingTx(null);
           }}
           onCreate={handleCreateTransaction}
         />

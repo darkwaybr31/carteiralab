@@ -323,7 +323,7 @@ def _build_efficient_frontier(
             rng_rf = random.Random(hash(asset.ticker) & 0xFFFFFFFF)
             rets = [daily_mu + rng_rf.gauss(0.0, vol_d) for _ in range(len(timeline) - 1)]
         else:
-            sym = asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class)
+            sym = asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class, asset.currency)
             h_dates, h_vals = _load_symbol_history(db, sym) if sym else ([], [])
             if len(h_dates) >= 20:
                 px_series = [(_lookup_forward_fill(h_dates, h_vals, d) or float(asset.last_price or 1.0)) for d in timeline]

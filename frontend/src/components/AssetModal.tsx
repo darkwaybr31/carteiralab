@@ -38,6 +38,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
       ? String(editingHolding.current_price_native)
       : ''
   );
+  // Resending an untouched price would mark a live quote as typed by hand
+  const priceChanged = !editingHolding || Number(manualPrice) !== editingHolding.current_price_native;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,7 +77,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
           rf_indexer: assetClass === 'renda_fixa' ? rfIndexer : null,
           rf_rate: parsedRate,
           rf_maturity_date: assetClass === 'renda_fixa' && rfMaturity ? rfMaturity : null,
-          last_price: assetClass !== 'renda_fixa' && parsedPrice && parsedPrice > 0 ? parsedPrice : undefined,
+          last_price:
+            assetClass !== 'renda_fixa' && priceChanged && parsedPrice && parsedPrice > 0 ? parsedPrice : undefined,
         });
       } else {
         await onCreate({

@@ -50,7 +50,9 @@ import type {
   TerminalSnapshot,
   TerminalWatchlistItem,
   TickerLookupResponse,
+  MissingCorporateEvent,
   TransactionCreatePayload,
+  TransactionUpdatePayload,
   TransactionItem,
   ValuationRequest,
   ValuationResponse,
@@ -62,6 +64,20 @@ const DEFAULT_TIMEOUT_MS = 18_000;
 
 interface RequestOptions extends RequestInit {
   timeoutMs?: number;
+}
+
+/** FastAPI sends a string, or a list with one item per invalid field. */
+function errorText(detail: unknown): string {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail.every((d) => typeof d?.msg === 'string')) {
+    return detail
+      .map((d) => {
+        const field = Array.isArray(d.loc) ? d.loc[d.loc.length - 1] : '';
+        return d.msg.startsWith('Value error, ') ? d.msg.slice(13) : `Campo inválido (${field}): ${d.msg}`;
+      })
+      .join(' ');
+  }
+  return JSON.stringify(detail);
 }
 
 async function request<T>(path: string, options?: RequestOptions): Promise<T> {
@@ -104,7 +120,7 @@ async function request<T>(path: string, options?: RequestOptions): Promise<T> {
     try {
       const data = await res.json();
       if (data?.detail) {
-        message = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+        message = errorText(data.detail);
       }
     } catch {
       // ignore non-json body
@@ -392,6 +408,7 @@ export const api = {
       '/portfolio/refresh-quotes?include_history=true',
       {
         method: 'POST',
+        timeoutMs: 180_000, // one download per asset, since the first transaction
       }
     ),
 
@@ -444,6 +461,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  updateTransaction: (txId: number, payload: TransactionUpdatePayload) =>
+    request<TransactionItem>(`/transactions/${txId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  getMissingCorporateEvents: () => request<MissingCorporateEvent[]>('/portfolio/corporate-events'),
+
+  dismissCorporateEvent: (eventId: number) =>
+    request<void>(`/portfolio/corporate-events/${eventId}/dismiss`, { method: 'POST' }),
 
   deleteTransaction: (txId: number) =>
     request<void>(`/transactions/${txId}`, {

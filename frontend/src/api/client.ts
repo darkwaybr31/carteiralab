@@ -6,6 +6,8 @@ import type {
   AssetCreatePayload,
   AssetUpdatePayload,
   B3ImportCommitResponse,
+  BackupInfo,
+  BackupRestoreResponse,
   B3ImportPreviewResponse,
   B3ImportRow,
   CompareResponse,
@@ -48,7 +50,9 @@ import type {
   TerminalSnapshot,
   TerminalWatchlistItem,
   TickerLookupResponse,
+  MissingCorporateEvent,
   TransactionCreatePayload,
+  TransactionUpdatePayload,
   TransactionItem,
   ValuationRequest,
   ValuationResponse,
@@ -60,6 +64,20 @@ const DEFAULT_TIMEOUT_MS = 18_000;
 
 interface RequestOptions extends RequestInit {
   timeoutMs?: number;
+}
+
+/** FastAPI sends a string, or a list with one item per invalid field. */
+function errorText(detail: unknown): string {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail.every((d) => typeof d?.msg === 'string')) {
+    return detail
+      .map((d) => {
+        const field = Array.isArray(d.loc) ? d.loc[d.loc.length - 1] : '';
+        return d.msg.startsWith('Value error, ') ? d.msg.slice(13) : `Campo inválido (${field}): ${d.msg}`;
+      })
+      .join(' ');
+  }
+  return JSON.stringify(detail);
 }
 
 async function request<T>(path: string, options?: RequestOptions): Promise<T> {
@@ -102,7 +120,7 @@ async function request<T>(path: string, options?: RequestOptions): Promise<T> {
     try {
       const data = await res.json();
       if (data?.detail) {
-        message = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+        message = errorText(data.detail);
       }
     } catch {
       // ignore non-json body
@@ -324,7 +342,10 @@ export const api = {
   getOpenBBYieldCurve: (apiUrl?: string, signal?: AbortSignal, provider = 'federal_reserve') => {
     const qs = new URLSearchParams({ provider });
     if (apiUrl?.trim()) qs.set('api_url', apiUrl.trim());
-    return request<YieldCurveMacro>(`/openbb/yield-curve?${qs.toString()}`, { signal });
+    return request<YieldCurveMacro>(`/openbb/yield-curve?${qs.toString()}`, {
+      signal,
+      timeoutMs: 45_000, // official feeds can take over 20 s to answer
+    });
   },
 
   getOpenBBMovers: (provider = 'nasdaq', apiUrl?: string, signal?: AbortSignal) => {
@@ -386,17 +407,43 @@ export const api = {
     }),
 
   refreshQuotes: () =>
-    request<{ updated_assets: number; failed_assets: string[]; history_points_saved: number }>(
+    request<{
+      updated_assets: number;
+      failed_assets: string[];
+      failed_sources: string[];
+      history_points_saved: number;
+    }>(
       '/portfolio/refresh-quotes?include_history=true',
       {
         method: 'POST',
+        timeoutMs: 180_000, // one download per asset, since the first transaction
       }
     ),
 
   resetSeed: () =>
-    request<{ seeded: boolean }>('/portfolio/seed?force=true', {
+    request<{ seeded: boolean; backup: string | null }>('/portfolio/seed?force=true', {
       method: 'POST',
+      timeoutMs: 45_000,
     }),
+
+  getBackups: () => request<BackupInfo[]>('/backup'),
+
+  createBackup: () => request<BackupInfo>('/backup', { method: 'POST', timeoutMs: 45_000 }),
+
+  getBackupDownloadUrl: () => `${API_BASE}/backup/download`,
+
+  /** Restore an uploaded file or a copy already saved on this computer (by name). */
+  restoreBackup: (source: File | string) =>
+    request<BackupRestoreResponse>(
+      typeof source === 'string' ? `/backup/restore/${encodeURIComponent(source)}` : '/backup/restore',
+      {
+        method: 'POST',
+        timeoutMs: 120_000,
+        ...(typeof source === 'string'
+          ? {}
+          : { body: source, headers: { 'Content-Type': 'application/octet-stream' } }),
+      }
+    ),
 
   createAsset: (payload: AssetCreatePayload) =>
     request('/assets', {
@@ -422,6 +469,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  updateTransaction: (txId: number, payload: TransactionUpdatePayload) =>
+    request<TransactionItem>(`/transactions/${txId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  getMissingCorporateEvents: () => request<MissingCorporateEvent[]>('/portfolio/corporate-events'),
+
+  dismissCorporateEvent: (eventId: number) =>
+    request<void>(`/portfolio/corporate-events/${eventId}/dismiss`, { method: 'POST' }),
 
   deleteTransaction: (txId: number) =>
     request<void>(`/transactions/${txId}`, {

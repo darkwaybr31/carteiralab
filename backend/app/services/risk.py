@@ -147,7 +147,7 @@ def build_risk_analysis(db: Session, period: str = "all") -> RiskAnalysisRespons
 
     prev_p_factor: float | None = None
     prev_i_factor: float | None = None
-    base_cota = daily_records[0]["cota"] if daily_records and daily_records[0]["cota"] > 0 else 100.0
+    base_cota = daily_records[0]["cota_base"] if daily_records else 100.0
     base_ibov = daily_records[0]["ibov"] if daily_records and daily_records[0]["ibov"] > 0 else 100.0
 
     for rec in daily_records:
@@ -348,7 +348,7 @@ def build_risk_analysis(db: Session, period: str = "all") -> RiskAnalysisRespons
             daily_rf = (1.0 + eff_ann / 100.0) ** (1.0 / 252.0) - 1.0
             px_series = [100.0 * ((1.0 + daily_rf) ** i) for i in range(len(corr_timeline))]
         else:
-            sym = asset_obj.yahoo_symbol or infer_yahoo_symbol(asset_obj.ticker, asset_obj.asset_class)
+            sym = asset_obj.yahoo_symbol or infer_yahoo_symbol(asset_obj.ticker, asset_obj.asset_class, asset_obj.currency)
             h_dates, h_vals = _load_symbol_history(db, sym) if sym else ([], [])
             if len(h_dates) >= 20:
                 px_native = [

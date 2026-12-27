@@ -1,6 +1,6 @@
 import { ArrowDownRight, ArrowUpRight, Coins, Globe, PiggyBank, Wallet } from 'lucide-react';
 import type { PortfolioSummary } from '../types';
-import { formatBRL, formatPct } from '../utils/format';
+import { formatBRL, formatDecimal, formatPct } from '../utils/format';
 
 interface KpiCardsProps {
   summary: PortfolioSummary;
@@ -123,7 +123,7 @@ export function KpiCards({ summary }: KpiCardsProps) {
           </div>
           <div className="mt-1.5 flex justify-between text-[11px] text-slate-500 tabular-nums">
             <span>BRL {formatPct(summary.brl_exposure_pct)}</span>
-            <span>Dólar: R$ {summary.indicators.usd_brl.toFixed(2).replace('.', ',')}</span>
+            <span>Dólar: R$ {formatDecimal(summary.indicators.usd_brl, 2)}</span>
           </div>
         </div>
       </div>

@@ -12,7 +12,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { RebalanceResponse, RebalanceSuggestion } from '../types';
-import { CLASS_META, formatBRL, formatPct, formatQty } from '../utils/format';
+import { CLASS_META, formatBRL, formatDecimal, formatPct, formatQty } from '../utils/format';
 
 interface RebalancerPanelProps {
   portfolioVersion: number;
@@ -88,14 +88,14 @@ export function RebalancerPanel({
         <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-12">
           {/* Contribution input */}
           <div className="md:col-span-5">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="rebalancer-panel-1" className="block text-xs font-semibold text-slate-700">
               Quanto você vai aportar agora? (BRL)
             </label>
             <div className="relative mt-1.5">
               <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-semibold text-slate-400">
                 R$
               </span>
-              <input
+              <input id="rebalancer-panel-1"
                 type="number"
                 min={10}
                 step={100}
@@ -123,10 +123,10 @@ export function RebalancerPanel({
 
           {/* Max assets */}
           <div className="md:col-span-3">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="rebalancer-panel-2" className="block text-xs font-semibold text-slate-700">
               Concentrar em quantos ativos?
             </label>
-            <select
+            <select id="rebalancer-panel-2"
               value={maxAssets}
               onChange={(e) => setMaxAssets(e.target.value)}
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-800 focus:border-blue-600 focus:outline-none"
@@ -144,10 +144,10 @@ export function RebalancerPanel({
 
           {/* Min order */}
           <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="rebalancer-panel-3" className="block text-xs font-semibold text-slate-700">
               Ticket mínimo (R$)
             </label>
-            <input
+            <input id="rebalancer-panel-3"
               type="number"
               min={0}
               step={50}
@@ -198,6 +198,11 @@ export function RebalancerPanel({
                 <CheckCircle2 className="h-4 w-4" />
                 <span>{formatBRL(result.allocated_brl)}</span>
               </div>
+              {result.unallocated_brl >= 0.01 && (
+                <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+                  Sobra {formatBRL(result.unallocated_brl)}: não compra mais uma unidade inteira
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
@@ -235,7 +240,7 @@ export function RebalancerPanel({
                     <th className="px-3 py-3 text-right">Meta</th>
                     <th className="px-3 py-3 text-right">Déficit p/ Meta</th>
                     <th className="px-3 py-3 text-right">Aporte Sugerido</th>
-                    <th className="px-3 py-3 text-right">Qtd Estimada</th>
+                    <th className="px-3 py-3 text-right">Quantidade</th>
                     <th className="py-3 pr-5 pl-3 text-right">Ação</th>
                   </tr>
                 </thead>
@@ -243,7 +248,7 @@ export function RebalancerPanel({
                   {result.suggestions.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-10 text-center text-sm text-slate-400">
-                        Nenhuma sugestão encontrada. Verifique se há ativos com nota maior que zero.
+                        Nenhuma sugestão encontrada. Verifique se há ativos com nota maior que zero, ou aumente o aporte: o valor pode ser menor que o preço de uma ação.
                       </td>
                     </tr>
                   ) : (
@@ -281,7 +286,8 @@ export function RebalancerPanel({
                             </span>
                           </td>
                           <td className="px-3 py-3.5 text-right font-medium text-slate-700 tabular-nums">
-                            ~{formatQty(s.estimated_units, s.asset_class)}
+                            {Number.isInteger(s.estimated_units) ? '' : '~'}
+                            {formatQty(s.estimated_units, s.asset_class)}
                           </td>
                           <td className="py-3.5 pr-5 pl-3 text-right">
                             <button
@@ -326,7 +332,7 @@ export function RebalancerPanel({
                     tickLine={false}
                   />
                   <Tooltip
-                    formatter={(value) => `${Number(value).toFixed(2)}%`}
+                    formatter={(value) => `${formatDecimal(Number(value), 2)}%`}
                     contentStyle={{
                       borderRadius: '12px',
                       border: '1px solid #e2e8f0',

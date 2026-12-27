@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import math
 import httpx
 from sqlalchemy.orm import Session
 
-from app.models import ASSET_CLASSES, Asset, StudyChecklist
+from app.models import ASSET_CLASSES, Asset, CvmStatementCache, SplitEvent, StudyChecklist
 from app.schemas import (
     FundamentalPillars,
     ScreenerItem,
@@ -23,6 +23,10 @@ from app.services.fundamental_pro import (
 from app.services.market_data import HEADERS, infer_yahoo_symbol
 from app.services.portfolio import build_portfolio_summary
 
+
+# The catalog prices below match early January 2025 (e.g. BTC 94,500; VOO 542.50); per-share figures are of that date
+CATALOG_DATE = date(2025, 1, 1)
+SHARES_PER_UNIT = {"TAEE11": 3, "SANB11": 2, "KLBN11": 5, "BPAC11": 3}
 
 # Curated fundamentalist study universe across the 5 asset classes
 SCREENER_UNIVERSE: list[dict] = [
@@ -808,9 +812,72 @@ def _compute_pillars_and_valuation(row: dict, live_price: float) -> tuple[Fundam
     return pillars, total_score, computed
 
 
+def _reprice(row: dict, price: float, new_shares: float = 1.0) -> dict:
+    """Move the catalog multiples from the catalog price to the current one; the fundamentals stay the same.
+
+    ``new_shares`` is how many shares one catalog share became through splits and bonuses since then.
+    """
+    out = dict(row)
+    ratio = price * new_shares / float(row["price"])
+    for key in ("lpa", "vpa", "dpa_12m"):
+        if row.get(key) is not None and new_shares != 1.0:
+            out[key] = round(row[key] / new_shares, 4)
+    for key in ("pe_ratio", "pb_ratio"):
+        if row.get(key) is not None:
+            out[key] = round(row[key] * ratio, 2)
+    if row.get("dividend_yield_pct") is not None:
+        out["dividend_yield_pct"] = round(row["dividend_yield_pct"] / ratio, 2)
+    ev, debt = row.get("ev_ebitda"), row.get("debt_ebitda")
+    if ev is not None and debt is not None and ev > debt:
+        out["ev_ebitda"] = round((ev - debt) * ratio + debt, 2)  # only the market cap follows the price
+    return out
+
+
+def _with_cvm(row: dict, price: float, stmt: CvmStatementCache | None, splits: list[SplitEvent]) -> dict | None:
+    """Replace the catalog figures with the ones of the last annual report; None when it has no share count."""
+    if stmt is None or not stmt.shares or stmt.equity_parent is None:
+        return None
+    symbol = infer_yahoo_symbol(row["ticker"], row["asset_class"])
+    year_end = date(stmt.fiscal_year, 12, 31)
+    later = math.prod(e.factor for e in splits if e.symbol == symbol and e.event_date > year_end)
+    shares_bn = stmt.shares * later / SHARES_PER_UNIT.get(row["ticker"], 1) / 1e9
+    income = stmt.net_income_parent if stmt.net_income_parent is not None else stmt.net_income
+    market_cap = price * shares_bn
+    has_ebitda = stmt.ebitda is not None and stmt.ebitda > 0
+
+    def ratio(value: float | None, base: float | None, scale: float = 1.0) -> float | None:
+        return round(value / base * scale, 2) if value is not None and base else None
+
+    out = dict(row)
+    out.update(
+        lpa=ratio(income, shares_bn),
+        vpa=ratio(stmt.equity_parent, shares_bn),
+        dpa_12m=ratio(stmt.dividends_paid, shares_bn),
+        pe_ratio=ratio(market_cap, income),
+        pb_ratio=ratio(market_cap, stmt.equity_parent),
+        dividend_yield_pct=ratio(stmt.dividends_paid, market_cap, 100.0),
+        payout_pct=ratio(stmt.dividends_paid, income, 100.0) if income > 0 else None,
+        roe_pct=ratio(income, stmt.equity_parent, 100.0) if stmt.equity_parent > 0 else None,
+        roic_pct=None,  # the annual report summary has no operating tax
+        net_margin_pct=ratio(stmt.net_income, stmt.revenue, 100.0),
+        ebitda_margin_pct=ratio(stmt.ebitda, stmt.revenue, 100.0),
+        debt_ebitda=ratio(stmt.net_debt, stmt.ebitda) if has_ebitda else None,
+        ev_ebitda=ratio(market_cap + stmt.net_debt, stmt.ebitda) if has_ebitda and stmt.net_debt is not None else None,
+        fundamentals_source=f"CVM {stmt.fiscal_year}",
+    )
+    return out
+
+
 def list_screener_items(db: Session) -> list[ScreenerItem]:
     owned = {a.ticker.upper(): a for a in db.query(Asset).all()}
     cvm_fiis = get_cached_cvm_fiis_map(db)
+    statements: dict[str, CvmStatementCache] = {}
+    for stmt in db.query(CvmStatementCache).order_by(CvmStatementCache.fiscal_year).all():
+        statements[stmt.ticker] = stmt  # the last one is the most recent
+    db_splits = db.query(SplitEvent).all()
+    new_shares: dict[str, float] = {}
+    for event in (e for e in db_splits if e.event_date >= CATALOG_DATE):
+        new_shares[event.symbol] = new_shares.get(event.symbol, 1.0) * event.factor
     items: list[ScreenerItem] = []
 
     for row in SCREENER_UNIVERSE:
@@ -822,7 +889,7 @@ def list_screener_items(db: Session) -> list[ScreenerItem]:
             else float(row["price"])
         )
         cvm_info = cvm_fiis.get(ticker) if row["asset_class"] == "fiis" else None
-        effective_row = dict(row)
+        effective_row = _with_cvm(row, live_price, statements.get(ticker), db_splits) or _reprice(row, live_price, new_shares.get(row.get("yahoo_symbol") or infer_yahoo_symbol(ticker, row["asset_class"]), 1.0))
         if cvm_info is not None:
             if cvm_info.vpa and cvm_info.vpa > 0:
                 effective_row["vpa"] = round(cvm_info.vpa, 2)
@@ -842,6 +909,8 @@ def list_screener_items(db: Session) -> list[ScreenerItem]:
                 currency=effective_row["currency"],
                 sector=effective_row["sector"],
                 price=round(live_price, 2),
+                price_from_catalog=live_price == float(row["price"]),
+                fundamentals_source=effective_row.get("fundamentals_source", "Catálogo"),
                 pe_ratio=effective_row.get("pe_ratio"),
                 pb_ratio=effective_row.get("pb_ratio"),
                 ev_ebitda=effective_row.get("ev_ebitda"),

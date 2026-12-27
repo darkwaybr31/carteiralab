@@ -20,7 +20,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { RiskAnalysisResponse, RiskPeriod } from '../types';
-import { CLASS_META, formatBRL, formatDateBR, formatPct } from '../utils/format';
+import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
 import { QuantLabSection } from './QuantLabSection';
 
 interface RiskPanelProps {
@@ -35,10 +35,10 @@ const PERIODS: Array<{ value: RiskPeriod; label: string }> = [
 
 function correlationCellStyle(val: number, isDiagonal: boolean): string {
   if (isDiagonal) return 'bg-slate-900 text-white';
-  if (val >= 0.7) return 'bg-rose-500 text-white';
+  if (val >= 0.7) return 'bg-rose-700 text-white';
   if (val >= 0.45) return 'bg-amber-200 text-amber-950';
   if (val >= 0.2) return 'bg-amber-50 text-amber-900';
-  if (val <= -0.25) return 'bg-emerald-500 text-white';
+  if (val <= -0.25) return 'bg-emerald-700 text-white';
   if (val <= -0.05) return 'bg-emerald-100 text-emerald-900';
   return 'bg-slate-100 text-slate-700';
 }
@@ -166,10 +166,10 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
                   : 'text-rose-600'
             }`}
           >
-            {m.sharpe_ratio.toFixed(2).replace('.', ',')}
+            {formatDecimal(m.sharpe_ratio, 2)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-            Sortino (só quedas): <strong className="text-slate-700">{m.sortino_ratio.toFixed(2).replace('.', ',')}</strong>
+            Sortino (só quedas): <strong className="text-slate-700">{formatDecimal(m.sortino_ratio, 2)}</strong>
           </div>
         </div>
 
@@ -197,12 +197,12 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
             <span className="text-2xl font-bold text-slate-900 tabular-nums">
-              {m.beta_vs_ibov.toFixed(2).replace('.', ',')}
+              {formatDecimal(m.beta_vs_ibov, 2)}
             </span>
             <span className="text-xs text-slate-500">beta</span>
           </div>
           <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-            Ativos efetivos: <strong className="text-slate-700">{m.effective_asset_count.toFixed(1)}</strong> · Top 3: <strong className="text-slate-700">{formatPct(m.top3_concentration_pct)}</strong>
+            Ativos efetivos: <strong className="text-slate-700">{formatDecimal(m.effective_asset_count, 1)}</strong> · Top 3: <strong className="text-slate-700">{formatPct(m.top3_concentration_pct)}</strong>
           </div>
         </div>
       </div>
@@ -280,14 +280,14 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
                 tickLine={false}
               />
               <YAxis
-                tickFormatter={(v) => `${Number(v).toFixed(0)}%`}
+                tickFormatter={(v) => `${formatDecimal(Number(v), 0)}%`}
                 tick={{ fontSize: 11, fill: '#64748b' }}
                 axisLine={false}
                 tickLine={false}
               />
               <Tooltip
                 labelFormatter={(label) => formatDateBR(String(label))}
-                formatter={(value) => `${Number(value).toFixed(2)}%`}
+                formatter={(value) => `${formatDecimal(Number(value), 2)}%`}
                 contentStyle={{
                   borderRadius: '12px',
                   border: '1px solid #e2e8f0',
@@ -391,7 +391,7 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
             </div>
             <div className="flex flex-wrap gap-2 text-[11px] tabular-nums">
               <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700">
-                Média: <strong>{data.correlation.average_correlation.toFixed(2)}</strong>
+                Média: <strong>{formatDecimal(data.correlation.average_correlation, 2)}</strong>
               </span>
               {data.correlation.lowest_pair && (
                 <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-emerald-700">
@@ -399,7 +399,7 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
                   <strong>
                     {data.correlation.lowest_pair.ticker_a} × {data.correlation.lowest_pair.ticker_b}
                   </strong>{' '}
-                  ({data.correlation.lowest_pair.correlation.toFixed(2)})
+                  ({formatDecimal(data.correlation.lowest_pair.correlation, 2)})
                 </span>
               )}
               {data.correlation.highest_pair && (
@@ -408,7 +408,7 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
                   <strong>
                     {data.correlation.highest_pair.ticker_a} × {data.correlation.highest_pair.ticker_b}
                   </strong>{' '}
-                  ({data.correlation.highest_pair.correlation.toFixed(2)})
+                  ({formatDecimal(data.correlation.highest_pair.correlation, 2)})
                 </span>
               )}
             </div>
@@ -435,13 +435,13 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
                     {data.correlation.matrix[i].map((val, j) => (
                       <td
                         key={`${i}-${j}`}
-                        title={`${rowTicker} × ${data.correlation.tickers[j]}: ${val.toFixed(2)}`}
+                        title={`${rowTicker} × ${data.correlation.tickers[j]}: ${formatDecimal(val, 2)}`}
                         className={`rounded-md px-2 py-2 text-center font-semibold tabular-nums ${correlationCellStyle(
                           val,
                           i === j
                         )}`}
                       >
-                        {val.toFixed(2)}
+                        {formatDecimal(val, 2)}
                       </td>
                     ))}
                   </tr>
@@ -505,7 +505,7 @@ export function RiskPanel({ portfolioVersion }: RiskPanelProps) {
                       {formatPct(a.max_drawdown_pct)}
                     </td>
                     <td className="py-3 pr-5 pl-3 text-right font-medium text-slate-700 tabular-nums">
-                      {a.beta_vs_ibov.toFixed(2).replace('.', ',')}
+                      {formatDecimal(a.beta_vs_ibov, 2)}
                     </td>
                   </tr>
                 );

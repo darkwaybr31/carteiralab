@@ -38,6 +38,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
       ? String(editingHolding.current_price_native)
       : ''
   );
+  // Resending an untouched price would mark a live quote as typed by hand
+  const priceChanged = !editingHolding || Number(manualPrice) !== editingHolding.current_price_native;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,7 +77,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
           rf_indexer: assetClass === 'renda_fixa' ? rfIndexer : null,
           rf_rate: parsedRate,
           rf_maturity_date: assetClass === 'renda_fixa' && rfMaturity ? rfMaturity : null,
-          last_price: assetClass !== 'renda_fixa' && parsedPrice && parsedPrice > 0 ? parsedPrice : undefined,
+          last_price:
+            assetClass !== 'renda_fixa' && priceChanged && parsedPrice && parsedPrice > 0 ? parsedPrice : undefined,
         });
       } else {
         await onCreate({
@@ -129,8 +132,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Ticker / Código</label>
-              <input
+              <label htmlFor="asset-modal-1" className="block text-xs font-semibold text-slate-700">Ticker / Código</label>
+              <input id="asset-modal-1"
                 type="text"
                 required
                 disabled={isEdit}
@@ -142,8 +145,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Classe de Ativo</label>
-              <select
+              <label htmlFor="asset-modal-2" className="block text-xs font-semibold text-slate-700">Classe de Ativo</label>
+              <select id="asset-modal-2"
                 value={assetClass}
                 disabled={isEdit}
                 onChange={(e) => handleClassChange(e.target.value as AssetClass)}
@@ -159,8 +162,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">Nome do Ativo</label>
-            <input
+            <label htmlFor="asset-modal-3" className="block text-xs font-semibold text-slate-700">Nome do Ativo</label>
+            <input id="asset-modal-3"
               type="text"
               required
               value={name}
@@ -172,8 +175,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Moeda</label>
-              <select
+              <label htmlFor="asset-modal-4" className="block text-xs font-semibold text-slate-700">Moeda</label>
+              <select id="asset-modal-4"
                 value={currency}
                 disabled={isEdit}
                 onChange={(e) => setCurrency(e.target.value as Currency)}
@@ -185,8 +188,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Setor / Segmento</label>
-              <input
+              <label htmlFor="asset-modal-5" className="block text-xs font-semibold text-slate-700">Setor / Segmento</label>
+              <input id="asset-modal-5"
                 type="text"
                 value={sector}
                 onChange={(e) => setSector(e.target.value)}
@@ -196,10 +199,10 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">
+              <label htmlFor="asset-modal-6" className="block text-xs font-semibold text-slate-700">
                 Nota na Classe (0–10)
               </label>
-              <input
+              <input id="asset-modal-6"
                 type="number"
                 min={0}
                 max={10}
@@ -214,8 +217,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
           {assetClass === 'renda_fixa' ? (
             <div className="grid grid-cols-1 gap-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 sm:grid-cols-3">
               <div>
-                <label className="block text-xs font-semibold text-emerald-900">Indexador</label>
-                <select
+                <label htmlFor="asset-modal-7" className="block text-xs font-semibold text-emerald-900">Indexador</label>
+                <select id="asset-modal-7"
                   value={rfIndexer}
                   onChange={(e) => setRfIndexer(e.target.value as RfIndexer)}
                   className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-sm"
@@ -226,10 +229,10 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-emerald-900">
+                <label htmlFor="asset-modal-8" className="block text-xs font-semibold text-emerald-900">
                   {rfIndexer === 'CDI' ? '% do CDI' : 'Taxa (% a.a.)'}
                 </label>
-                <input
+                <input id="asset-modal-8"
                   type="number"
                   step="0.05"
                   min={0}
@@ -241,8 +244,8 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-emerald-900">Vencimento</label>
-                <input
+                <label htmlFor="asset-modal-9" className="block text-xs font-semibold text-emerald-900">Vencimento</label>
+                <input id="asset-modal-9"
                   type="date"
                   value={rfMaturity}
                   onChange={(e) => setRfMaturity(e.target.value)}
@@ -252,10 +255,10 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
             </div>
           ) : (
             <div>
-              <label className="block text-xs font-semibold text-slate-700">
+              <label htmlFor="asset-modal-10" className="block text-xs font-semibold text-slate-700">
                 Preço Atual de Referência ({currency}) — opcional
               </label>
-              <input
+              <input id="asset-modal-10"
                 type="number"
                 step="any"
                 min={0}
@@ -268,10 +271,10 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="asset-modal-11" className="block text-xs font-semibold text-slate-700">
               Tese de Investimento / Anotações de Estudo
             </label>
-            <textarea
+            <textarea id="asset-modal-11"
               rows={3}
               value={thesisNotes}
               onChange={(e) => setThesisNotes(e.target.value)}

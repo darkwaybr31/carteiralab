@@ -14,7 +14,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { AllocationTargetItem, ClassBreakdownItem } from '../types';
-import { formatBRL, formatPct } from '../utils/format';
+import { formatBRL, formatDecimal, formatPct } from '../utils/format';
 
 interface AllocationChartsProps {
   byClass: ClassBreakdownItem[];
@@ -152,7 +152,7 @@ export function AllocationCharts({ byClass, onSaveTargets }: AllocationChartsPro
                   isSumValid ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
                 }`}
               >
-                Soma: {draftSum.toFixed(1)}%
+                Soma: {formatDecimal(draftSum, 1)}%
               </span>
               <button
                 onClick={handleSave}
@@ -228,7 +228,7 @@ export function AllocationCharts({ byClass, onSaveTargets }: AllocationChartsPro
                   tickLine={false}
                 />
                 <Tooltip
-                  formatter={(value) => `${Number(value).toFixed(2)}%`}
+                  formatter={(value) => `${formatDecimal(Number(value), 2)}%`}
                   contentStyle={{
                     borderRadius: '12px',
                     border: '1px solid #e2e8f0',

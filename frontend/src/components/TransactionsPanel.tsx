@@ -1,11 +1,19 @@
 import { useMemo, useState } from 'react';
-import { FileSpreadsheet, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Trash2 } from 'lucide-react';
 import type { TransactionItem, TxType } from '../types';
-import { CLASS_META, formatBRL, formatDateBR, formatNative, formatQty } from '../utils/format';
+import {
+  CLASS_META,
+  formatBRL,
+  formatDateBR,
+  formatDecimal,
+  formatNative,
+  formatQty,
+} from '../utils/format';
 import { B3ImportModal } from './B3ImportModal';
 
 interface TransactionsPanelProps {
   transactions: TransactionItem[];
+  onEditTransaction: (tx: TransactionItem) => void;
   onDeleteTransaction: (txId: number) => Promise<void>;
   onImportedB3?: (summaryMsg: string) => Promise<void>;
 }
@@ -14,12 +22,14 @@ const TX_BADGE: Record<TxType, { label: string; style: string }> = {
   buy: { label: 'Compra', style: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   sell: { label: 'Venda', style: 'bg-rose-50 text-rose-700 border-rose-200' },
   dividend: { label: 'Provento', style: 'bg-amber-50 text-amber-700 border-amber-200' },
+  jcp: { label: 'JCP', style: 'bg-amber-50 text-amber-700 border-amber-200' },
   split: { label: 'Split / Grup.', style: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
   bonus: { label: 'Bonificação', style: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
 };
 
 export function TransactionsPanel({
   transactions,
+  onEditTransaction,
   onDeleteTransaction,
   onImportedB3,
 }: TransactionsPanelProps) {
@@ -59,6 +69,7 @@ export function TransactionsPanel({
                 { value: 'buy', label: 'Compras' },
                 { value: 'sell', label: 'Vendas' },
                 { value: 'dividend', label: 'Proventos' },
+                { value: 'jcp', label: 'JCP' },
                 { value: 'split', label: 'Splits' },
                 { value: 'bonus', label: 'Bonif.' },
               ] as const
@@ -134,9 +145,14 @@ export function TransactionsPanel({
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-slate-700">
                       {tx.tx_type === 'split' ? '—' : formatNative(tx.unit_price, tx.currency)}
+                      {tx.price_warning && (
+                        <div title={tx.price_warning} className="text-[10px] font-semibold text-amber-700">
+                          Longe da cotação
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-slate-500">
-                      {tx.currency === 'USD' ? `R$ ${tx.fx_rate.toFixed(2)}` : '—'}
+                      {tx.currency === 'USD' ? `R$ ${formatDecimal(tx.fx_rate, 2)}` : '—'}
                     </td>
                     <td className="px-3 py-3 text-right font-semibold text-slate-900 tabular-nums">
                       {tx.tx_type === 'split' ? 'Ajuste PM' : formatBRL(tx.total_brl)}
@@ -144,10 +160,19 @@ export function TransactionsPanel({
                     <td className="max-w-[200px] truncate px-3 py-3 text-slate-500">
                       {tx.notes || '—'}
                     </td>
-                    <td className="py-3 pr-5 pl-3 text-right">
+                    <td className="py-3 pr-5 pl-3 text-right whitespace-nowrap">
+                      <button
+                        onClick={() => onEditTransaction(tx)}
+                        title="Editar transação"
+                        aria-label={`Editar ${badge.label} de ${tx.ticker}`}
+                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         onClick={() => onDeleteTransaction(tx.id)}
                         title="Excluir transação"
+                        aria-label={`Excluir ${badge.label} de ${tx.ticker}`}
                         className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

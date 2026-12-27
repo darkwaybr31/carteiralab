@@ -64,28 +64,11 @@ def test_normalize_pct_explicit_contracts():
     assert _normalize_pct(None) is None
 
 
-def test_fa_accounting_identity_across_entire_market_universe():
+def test_no_fabricated_financials_for_any_catalog_company():
     for row in MARKET_UNIVERSE:
-        if row["asset_class"] == "cripto":
-            continue
         fa = fetch_financial_statements(row["symbol"])
-        assert len(fa.rows) == 5, f"{row['symbol']} missing FA rows"
-        for yr in fa.rows:
-            assert yr.total_debt is not None and yr.cash_and_equiv is not None and yr.net_debt is not None
-            assert yr.total_debt >= 0.0
-            assert abs(yr.net_debt - round(yr.total_debt - yr.cash_and_equiv, 2)) <= 0.02, (
-                f"Accounting mismatch for {row['symbol']} {yr.year}: "
-                f"net_debt={yr.net_debt}, total_debt={yr.total_debt}, cash={yr.cash_and_equiv}"
-            )
-            if yr.operating_cash_flow is not None and yr.capex is not None and yr.free_cash_flow is not None:
-                assert abs(yr.free_cash_flow - round(yr.operating_cash_flow - yr.capex, 2)) <= 0.02
-
-    # Boeing (negative VPA & negative net margin) must have positive debt & negative equity
-    ba_fa = fetch_financial_statements("BA")
-    latest = ba_fa.rows[-1]
-    assert latest.total_debt is not None and latest.total_debt > 0
-    assert latest.equity is not None and latest.equity < 0
-    assert latest.ebitda is not None and latest.ebitda >= latest.net_income
+        assert (fa.rows, fa.data_origin, fa.quality_diagnostics) == ([], "unavailable", None), row["symbol"]
+    assert "Sincronizar CVM" in fetch_financial_statements("WEGE3.SA").note
 
 
 def test_openbb_v5_provider_resolution_and_symbol_formatting():
@@ -218,7 +201,7 @@ def test_fa_v5_sec_and_nasdaq_sdk_mapping_and_zero_preservation():
 def test_openbb_v5_rest_api_routes_for_quote_history_movers_des_and_ycrv():
     called_paths: list[tuple[str, dict | None]] = []
 
-    def fake_rest(url: str, path: str, params: dict | None = None):
+    def fake_rest(url: str, path: str, params: dict | None = None, timeout: float = 10.0):
         called_paths.append((path, params))
         if path == "/api/v1/nasdaq/equity/quote":
             return [{"symbol": "AAPL", "name": "Apple Inc.", "last_price": 230.0, "change_percent": 0.015}]
@@ -401,20 +384,18 @@ def test_impartial_mode_flag_and_ssrf_guard_and_b3_units(api_client):
 
 def test_ycrv_and_most_origins(api_client):
     yc = api_client.get("/api/openbb/yield-curve").json()
-    assert yc["br_curve_origin"] in ("live", "synthetic")
-    assert yc["focus_origin"] in ("live", "reference")
-    assert len(yc["focus_expectations"]) == 4
-    assert all(pt["br_real_rate_pct"] is not None for pt in yc["curve"])
-    assert all(pt["br_breakeven_pct"] is not None for pt in yc["curve"])
-    assert yc["calendar_origin"] in ("live", "reference")
-    # Calendar dates must never fall on weekends
-    from datetime import date
-    for ev in yc["calendar"]:
-        assert date.fromisoformat(ev["date"]).weekday() < 5
+    # Without network or OpenBB there is no source, so there must be no number
+    for origin in ("br_curve_origin", "us_curve_origin", "eu_curve_origin", "calendar_origin", "focus_origin"):
+        assert yc[origin] == "unavailable", origin
+    assert yc["focus_expectations"] == [] and yc["calendar"] == []
+    assert all(pt["br_rate_pct"] is None and pt["us_rate_pct"] is None for pt in yc["curve"])
+    assert yc["br_spread_10y_2y_bps"] is None and yc["us_spread_10y_2y_bps"] is None and yc["us_inverted"] is False
 
     most = api_client.get("/api/openbb/movers").json()
-    if most["mode"] == "fallback":
-        assert most["data_origin"] == "synthetic"
+    assert (most["data_origin"], most["heatmap"], most["gainers"]) == ("unavailable", [], [])
+
+    tape = {item["symbol"] for item in api_client.get("/api/openbb/macro").json()["items"]}
+    assert tape == {"CDI", "IPCA", "USDBRL=X"}  # no made-up index or bitcoin quotes
 
 
 def test_br_official_fisher_breakeven_and_tesouro_interpolation():
@@ -455,7 +436,8 @@ def test_xirr_and_fx_performance_attribution(api_client):
 
 
 def test_fundamental_pro_dupont_piotroski_altman_and_reverse_dcf(api_client):
-    from app.services.fundamental_pro import compute_reverse_dcf
+    from app.schemas import FinancialYearRow
+    from app.services.fundamental_pro import build_fundamental_pro_diagnostics, compute_reverse_dcf
 
     # Round-trip test: DCF at 12% growth -> Reverse DCF must recover 12.0%
     val = api_client.post(
@@ -486,25 +468,25 @@ def test_fundamental_pro_dupont_piotroski_altman_and_reverse_dcf(api_client):
     assert val["reverse_dcf"] is not None
     assert len(val["sensitivity_matrix"]) == 25
 
-    # FA quality diagnostics: non-financial corporate gets Z-score, bank gets nao_aplicavel
-    weg_fa = api_client.get("/api/openbb/financials/WEGE3.SA").json()
-    qd = weg_fa["quality_diagnostics"]
-    assert qd is not None
-    assert qd["dupont"]["dupont_roe_pct"] > 0
-    assert qd["wacc_eva"]["wacc_pct"] > 0
-    assert 0 <= qd["piotroski"]["score"] <= 9
-    assert len(qd["piotroski"]["criteria"]) == 9
-    assert qd["altman"]["zone"] in ("segura", "cinza", "alerta")
-
-    itub_fa = api_client.get("/api/openbb/financials/ITUB4.SA").json()
-    assert itub_fa["quality_diagnostics"]["altman"]["zone"] == "nao_aplicavel"
+    # FA quality diagnostics: non-financial corporate gets Z-score, bank gets nao_aplicavel (CVM 2024/2025 figures)
+    weg = [
+        FinancialYearRow(year="2024", revenue=37.99, ebitda=8.5, net_income=6.32, total_assets=41.49, cash_and_equiv=8.0,
+                         total_debt=3.6, equity=23.12, operating_cash_flow=7.25, free_cash_flow=5.4, ebitda_margin_pct=22.4),
+        FinancialYearRow(year="2025", revenue=40.8, ebitda=9.0, net_income=6.78, total_assets=42.65, cash_and_equiv=7.28,
+                         total_debt=4.59, equity=18.55, operating_cash_flow=6.45, free_cash_flow=3.76, ebitda_margin_pct=22.1),
+    ]
+    qd = build_fundamental_pro_diagnostics(weg, asset_class="acoes_br", sector="Bens Industriais")
+    assert qd.dupont.dupont_roe_pct == pytest.approx(36.55, abs=0.05)
+    assert qd.wacc_eva.wacc_pct > 0 and len(qd.piotroski.criteria) == 9 and 0 <= qd.piotroski.score <= 9
+    assert qd.altman.zone in ("segura", "cinza", "alerta")
+    bank = build_fundamental_pro_diagnostics(weg, asset_class="acoes_br", sector="Bancos")
+    assert bank.altman.zone == "nao_aplicavel"
 
 
 def test_terminal_ern_and_own_endpoints_and_v5_rest(api_client):
-    # Offline reference behavior
+    # A known company without a source gets no invented quarters
     ern = api_client.get("/api/openbb/earnings/WEGE3.SA").json()
-    assert len(ern["quarters"]) == 8
-    assert ern["beat_rate_pct"] is not None
+    assert (ern["data_origin"], ern["quarters"], ern["beat_rate_pct"]) == ("unavailable", [], None)
 
     ern_unknown = api_client.get("/api/openbb/earnings/XYZ999").json()
     assert ern_unknown["data_origin"] == "unavailable"
@@ -518,7 +500,7 @@ def test_terminal_ern_and_own_endpoints_and_v5_rest(api_client):
     # Live OpenBB v5 REST API mapping for ERN & OWN
     from app.services.openbb_terminal_extras import fetch_earnings_analysis, fetch_ownership_analysis
 
-    def fake_rest(url: str, path: str, params: dict | None = None):
+    def fake_rest(url: str, path: str, params: dict | None = None, timeout: float = 10.0):
         if path == "/api/v1/nasdaq/equity/fundamental/historical_eps":
             return [
                 {"fiscal_period_ending": "2025-09-30", "date": "2025-10-30", "eps_estimated": 1.60, "eps_actual": 1.72, "surprise_percent": 7.5},

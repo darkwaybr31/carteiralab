@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Coins,
   Compass,
+  Database,
   Filter,
   FlaskConical,
   Globe,
@@ -27,9 +28,11 @@ import {
 import { api } from './api/client';
 import { AllocationCharts } from './components/AllocationCharts';
 import { AssetModal } from './components/AssetModal';
+import { BackupModal } from './components/BackupModal';
 import { HoldingsTable } from './components/HoldingsTable';
 import { KpiCards } from './components/KpiCards';
 import type { StudySubTab } from './components/ScreenerPanel';
+import { CorporateEventsNotice } from './components/CorporateEventsNotice';
 import { TransactionModal, type TransactionPrefill } from './components/TransactionModal';
 import { TransactionsPanel } from './components/TransactionsPanel';
 
@@ -75,6 +78,7 @@ import type {
   RebalanceSuggestion,
   TransactionCreatePayload,
   TransactionItem,
+  TransactionUpdatePayload,
 } from './types';
 
 type SectionKey = 'carteira' | 'analises' | 'estudos' | 'mercado';
@@ -176,9 +180,11 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [assetModalOpen, setAssetModalOpen] = useState(false);
   const [editingHolding, setEditingHolding] = useState<HoldingPosition | null>(null);
   const [txModalOpen, setTxModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [txPrefill, setTxPrefill] = useState<TransactionPrefill | null>(null);
 
   const currentSectionObj =
@@ -208,7 +214,7 @@ export default function App() {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    toastTimerRef.current = window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4000);
+    toastTimerRef.current = window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), msg.length > 80 ? 9000 : 4000);
   };
 
   const loadAll = useCallback(async () => {
@@ -233,20 +239,19 @@ export default function App() {
     loadAll();
   }, [loadAll]);
 
+  // Built-in value: no source has answered yet
+  const isReference = (key: string) => summary?.indicators.sources[key] === 'fallback';
+
   const handleRefreshQuotes = async () => {
     setRefreshing(true);
     try {
       const res = await api.refreshQuotes();
       await loadAll();
-      if (res.failed_assets.length > 0) {
-        showToast(
-          `Atualizados ${res.updated_assets} ativos (${res.history_points_saved} pts históricos). Cache mantido em: ${res.failed_assets.join(', ')}.`
-        );
-      } else {
-        showToast(
-          `Cotações e histórico atualizados (${res.updated_assets} ativos, ${res.history_points_saved} registros salvos).`
-        );
-      }
+      const stale = [...res.failed_sources, ...res.failed_assets];
+      showToast(
+        `Atualizados ${res.updated_assets} ativos (${res.history_points_saved} registros salvos).` +
+          (stale.length > 0 ? ` Sem resposta para ${stale.join(', ')}: os valores anteriores foram mantidos.` : '')
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erro ao atualizar cotações.');
     } finally {
@@ -255,12 +260,20 @@ export default function App() {
   };
 
   const handleResetSeed = async () => {
-    if (!window.confirm('Restaurar a carteira de estudo padrão? Seus dados atuais serão substituídos.')) {
+    if (!window.confirm('Restaurar a carteira de estudo padrão? Seus dados atuais serão substituídos. Uma cópia deles será salva em Backup.')) {
       return;
     }
-    await api.resetSeed();
-    await loadAll();
-    showToast('Carteira de estudo restaurada com sucesso.');
+    try {
+      const res = await api.resetSeed();
+      await loadAll();
+      showToast(
+        res.backup
+          ? 'Carteira de estudo restaurada. A anterior está salva em Backup.'
+          : 'Carteira de estudo restaurada com sucesso.'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao restaurar a carteira de estudo.');
+    }
   };
 
   const handleSaveTargets = async (targets: AllocationTargetItem[]) => {
@@ -288,22 +301,36 @@ export default function App() {
 
   const handleDeleteAsset = async (assetId: number, ticker: string) => {
     if (!window.confirm(`Excluir o ativo ${ticker} e todas as suas transações?`)) return;
-    await api.deleteAsset(assetId);
-    await loadAll();
-    showToast(`Ativo ${ticker} removido.`);
+    try {
+      await api.deleteAsset(assetId);
+      await loadAll();
+      showToast(`Ativo ${ticker} removido.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao excluir o ativo.');
+    }
   };
 
   const handleCreateTransaction = async (payload: TransactionCreatePayload) => {
-    await api.createTransaction(payload);
+    const saved = await api.createTransaction(payload);
     await loadAll();
-    showToast('Transação registrada.');
+    showToast(saved.price_warning ?? 'Transação registrada.');
+  };
+
+  const handleUpdateTransaction = async (txId: number, payload: TransactionUpdatePayload) => {
+    const saved = await api.updateTransaction(txId, payload);
+    await loadAll();
+    showToast(saved.price_warning ?? 'Transação atualizada.');
   };
 
   const handleDeleteTransaction = async (txId: number) => {
     if (!window.confirm('Excluir esta transação?')) return;
-    await api.deleteTransaction(txId);
-    await loadAll();
-    showToast('Transação excluída.');
+    try {
+      await api.deleteTransaction(txId);
+      await loadAll();
+      showToast('Transação excluída.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao excluir a transação.');
+    }
   };
 
   const handleRegisterSuggestion = (s: RebalanceSuggestion) => {
@@ -399,6 +426,7 @@ export default function App() {
                 USD/BRL:{' '}
                 <strong className="text-slate-900">
                   R$ {summary.indicators.usd_brl.toFixed(2).replace('.', ',')}
+                  {isReference('USD_BRL') && ' (ref.)'}
                 </strong>
               </span>
               <span className="text-slate-300">|</span>
@@ -406,6 +434,7 @@ export default function App() {
                 CDI:{' '}
                 <strong className="text-slate-900">
                   {summary.indicators.cdi_annual.toFixed(2).replace('.', ',')}% a.a.
+                  {isReference('CDI_ANNUAL') && ' (ref.)'}
                 </strong>
               </span>
               <span className="text-slate-300">|</span>
@@ -413,6 +442,7 @@ export default function App() {
                 IPCA 12m:{' '}
                 <strong className="text-slate-900">
                   {summary.indicators.ipca_annual.toFixed(2).replace('.', ',')}%
+                  {isReference('IPCA_ANNUAL') && ' (ref.)'}
                 </strong>
               </span>
             </div>
@@ -436,6 +466,14 @@ export default function App() {
               className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
             >
               {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              onClick={() => setBackupModalOpen(true)}
+              title="Backup e restauração dos dados"
+              aria-label="Backup e restauração dos dados"
+              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+            >
+              <Database className="h-4 w-4" />
             </button>
             <button
               onClick={handleResetSeed}
@@ -567,6 +605,27 @@ export default function App() {
             }
           >
             <div className="space-y-5">
+            {(activeSubTab === 'overview' || activeSubTab === 'transactions' || activeSubTab === 'performance') && (
+              <CorporateEventsNotice
+                portfolioVersion={version}
+                onNotify={showToast}
+                onRegister={(event) => {
+                  setTxPrefill({
+                    asset_id: event.asset_id,
+                    tx_type: event.suggested_type,
+                    trade_date: event.event_date,
+                    quantity: event.suggested_quantity,
+                    unit_price: 0,
+                    notes:
+                      event.suggested_type === 'bonus'
+                        ? 'Bonificação: confira o custo atribuído pela empresa'
+                        : 'Desdobramento / grupamento',
+                  });
+                  setTxModalOpen(true);
+                }}
+              />
+            )}
+
             {activeSubTab === 'overview' && (
               <>
                 <KpiCards summary={summary} />
@@ -596,6 +655,10 @@ export default function App() {
             {activeSubTab === 'transactions' && (
               <TransactionsPanel
                 transactions={transactions}
+                onEditTransaction={(tx) => {
+                  setEditingTx(tx);
+                  setTxModalOpen(true);
+                }}
                 onDeleteTransaction={handleDeleteTransaction}
                 onImportedB3={async (msg) => {
                   await loadAll();
@@ -675,6 +738,17 @@ export default function App() {
       </main>
 
       {/* Modals */}
+      {backupModalOpen && (
+        <BackupModal
+          onClose={() => setBackupModalOpen(false)}
+          onRestored={async () => {
+            await loadAll();
+            setBackupModalOpen(false);
+            showToast('Backup restaurado. Os dados anteriores foram salvos em Backup.');
+          }}
+        />
+      )}
+
       {assetModalOpen && (
         <AssetModal
           editingHolding={editingHolding}
@@ -692,9 +766,12 @@ export default function App() {
           holdings={summary.holdings}
           usdBrl={summary.indicators.usd_brl}
           prefill={txPrefill}
+          editing={editingTx}
+          onUpdate={handleUpdateTransaction}
           onClose={() => {
             setTxModalOpen(false);
             setTxPrefill(null);
+            setEditingTx(null);
           }}
           onCreate={handleCreateTransaction}
         />

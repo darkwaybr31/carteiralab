@@ -110,7 +110,7 @@ html.dark body {
   color: #94a3b8;
 }
 .dark .text-slate-400 {
-  color: #64748b;
+  color: #8c9bb0;
 }
 .dark .hover\:text-slate-900:hover,
 .dark .hover\:text-slate-800:hover,
@@ -232,6 +232,91 @@ html.dark body {
 }
 .dark .hover\:bg-rose-50:hover {
   background-color: rgba(244, 63, 94, 0.25);
+}
+
+/* Tints with any opacity (bg-rose-50/60, bg-emerald-100/70...). "hover:" variants never match: they start with it. */
+.dark :is([class^="bg-emerald-50/"], [class*=" bg-emerald-50/"]) {
+  background-color: rgba(16, 185, 129, 0.12);
+}
+.dark :is([class^="bg-amber-50/"], [class*=" bg-amber-50/"]) {
+  background-color: rgba(245, 158, 11, 0.12);
+}
+.dark :is([class^="bg-rose-50/"], [class*=" bg-rose-50/"]) {
+  background-color: rgba(244, 63, 94, 0.12);
+}
+.dark :is(.bg-indigo-50, [class^="bg-indigo-50/"], [class*=" bg-indigo-50/"]) {
+  background-color: rgba(99, 102, 241, 0.16);
+}
+.dark .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.2);
+}
+.dark .bg-rose-100 {
+  background-color: rgba(244, 63, 94, 0.2);
+}
+.dark .bg-violet-100 {
+  background-color: rgba(139, 92, 246, 0.24);
+}
+.dark .hover\:bg-indigo-100:hover {
+  background-color: rgba(99, 102, 241, 0.28);
+}
+.dark :is(.border-amber-300, [class*=" border-amber-200/"]) {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.dark [class*=" border-blue-200/"] {
+  border-color: rgba(59, 130, 246, 0.35);
+}
+.dark .border-indigo-200 {
+  border-color: rgba(99, 102, 241, 0.4);
+}
+.dark :is(.text-indigo-600, .text-indigo-700, .text-indigo-900) {
+  color: #a5b4fc;
+}
+.dark .text-emerald-600\/80 {
+  color: #6ee7b7;
+}
+.dark .text-rose-600\/80 {
+  color: #fda4af;
+}
+
+/* Muted text on solid accents */
+.dark .bg-slate-900 :is(.text-slate-300, .text-slate-400) {
+  color: #f1f5f9;
+}
+.dark .bg-amber-500 :is(.text-slate-800, .text-slate-900, .text-slate-950) {
+  color: #0f172a;
+}
+.dark :is(.bg-slate-200, .bg-slate-200\/80) .text-slate-600,
+.dark .text-slate-600:is(.bg-slate-200, .bg-slate-200\/80) {
+  color: #cbd5e1;
+}
+
+/* ============================================================
+   Contrast: every text at 4.5:1 or more (WCAG AA)
+   ============================================================ */
+html:not(.dark) :is(.text-slate-300, .text-slate-400, .text-slate-500) {
+  color: #5b6b82;
+}
+html:not(.dark) :is(.text-emerald-600, .text-emerald-600\/80) {
+  color: #047857;
+}
+/* The colored mark already identifies the series */
+html:not(.dark) .recharts-legend-item-text {
+  color: #475569 !important;
+}
+html:not(.dark) .terminal-dark .recharts-legend-item-text {
+  color: #cbd5e1 !important;
+}
+html:not(.dark) .text-amber-600 {
+  color: #b45309;
+}
+html:not(.dark) .bg-slate-900 :is(.text-slate-300, .text-slate-400) {
+  color: #cbd5e1;
+}
+.terminal-dark :is(.text-slate-400, .text-slate-500, .text-slate-600) {
+  color: #94a3b8 !important;
+}
+.terminal-dark .text-slate-300 {
+  color: #cbd5e1 !important;
 }
 
 /* Recharts Dark Theme Support */

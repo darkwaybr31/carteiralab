@@ -2,6 +2,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 import hashlib
 import math
+
+import httpx
 from sqlalchemy.orm import Session
 
 from app.schemas import (
@@ -34,10 +36,11 @@ from app.schemas import (
 from app.services.br_official_data import (
     fetch_bcb_focus_expectations,
     fetch_tesouro_direto_yield_curve,
+    last_known_nominal_rate,
 )
 from app.services.cvm_data import get_cached_cvm_financials
 from app.services.fundamental_pro import build_fundamental_pro_diagnostics
-from app.services.market_data import get_indicators_dict
+from app.services.market_data import HEADERS, get_indicators_dict
 from app.services.market_universe import (
     MARKET_UNIVERSE,
     find_market_entry,
@@ -62,15 +65,16 @@ from app.services.openbb_bridge import (
     _to_float,
     fetch_openbb_fundamentals,
     fetch_openbb_quote,
+    fetch_yahoo_dividends,
     get_openbb_status,
     resolve_openbb_provider,
     validate_openbb_api_url,
+    yahoo_price_and_change,
 )
 from app.services.screener import _compute_pillars_and_valuation
 
 
-def _hash_seed(key: str) -> int:
-    return int(hashlib.sha256(key.upper().encode("utf-8")).hexdigest()[:8], 16)
+YAHOO_BATCH = 20  # symbols per spark request
 
 
 def _currency_unit_label(currency: str) -> str:
@@ -110,14 +114,6 @@ def _infer_exchange_country(sym: str) -> tuple[str, str]:
     if up.endswith("-USD"):
         return "Mercado Cripto 24/7", "Global"
     return "NYSE / NASDAQ", "Estados Unidos"
-
-
-def _snap_weekday(d: date) -> date:
-    if d.weekday() == 5:
-        return d + timedelta(days=2)
-    if d.weekday() == 6:
-        return d + timedelta(days=1)
-    return d
 
 
 def _first_not_none(rec: dict, *keys: str) -> float | None:
@@ -193,6 +189,14 @@ def _fetch_v5_statement_triple(
     return out_lists[0], out_lists[1], out_lists[2]
 
 
+def _brazil_risk_free_pct(db: Session | None) -> float | None:
+    """10-year Tesouro Prefixado when the curve was already read, otherwise the stored CDI."""
+    ten_years = last_known_nominal_rate("10A")
+    if ten_years is not None or db is None:
+        return ten_years
+    return get_indicators_dict(db)[0]["CDI_ANNUAL"]
+
+
 def fetch_financial_statements(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -215,6 +219,7 @@ def fetch_financial_statements(
             catalog_roic_pct=cat.get("roic_pct") if cat else None,
             current_price=float(cat["price"]) if cat else None,
             eps=cat.get("lpa") if cat else None,
+            risk_free_pct=_brazil_risk_free_pct(db),
         )
         return FinancialStatementsOut(
             symbol=sym,
@@ -367,6 +372,7 @@ def fetch_financial_statements(
                 catalog_roic_pct=cat.get("roic_pct") if cat else None,
                 current_price=float(cat["price"]) if cat else None,
                 eps=cat.get("lpa") if cat else None,
+                risk_free_pct=_brazil_risk_free_pct(db) if currency == "BRL" else None,
             )
             return FinancialStatementsOut(
                 symbol=sym,
@@ -390,132 +396,21 @@ def fetch_financial_statements(
                     _cache_set(cache_key, res)
                     return res
 
-    # Do NOT fabricate financial statements for unknown symbols or non-corporate assets (crypto)
-    if cat is None or cat.get("asset_class") == "cripto":
-        out = FinancialStatementsOut(
-            symbol=sym,
-            currency=currency,
-            unit_label=unit_label,
-            provider=f"{prv} (unavailable)",
-            mode="fallback",
-            data_origin="unavailable",
-            note=(
-                "Demonstrações financeiras indisponíveis offline para este ativo. "
-                "Conecte o OpenBB v5 (SEC EDGAR / Nasdaq / TMX) para obter DRE, Balanço e Fluxo de Caixa reais."
-            ),
-            rows=[],
-        )
-        _cache_set(cache_key, out)
-        return out
-
-    # Reference multi-year model anchored to curated catalog metrics with strict accounting identities
-    base_year = date.today().year - 1
-    rev_cagr = (cat.get("revenue_cagr_5y_pct") if cat.get("revenue_cagr_5y_pct") is not None else 8.5) / 100.0
-    net_m = (cat.get("net_margin_pct") if cat.get("net_margin_pct") is not None else 15.0) / 100.0
-    if cat.get("ebitda_margin_pct") is not None:
-        ebitda_m = cat["ebitda_margin_pct"] / 100.0
-    elif net_m >= 0:
-        ebitda_m = net_m * 1.45
-    else:
-        ebitda_m = net_m + 0.04
-
-    roe = (cat.get("roe_pct") / 100.0) if cat.get("roe_pct") is not None else None
-    vpa_val = cat.get("vpa")
-    debt_ebitda = cat.get("debt_ebitda") if cat.get("debt_ebitda") is not None else 1.2
-    payout = (cat.get("payout_pct") if cat.get("payout_pct") is not None else (0.0 if net_m <= 0 else 50.0)) / 100.0
-
-    rev_scale_map = {
-        "WEGE3": 39.5,
-        "ITUB4": 168.0,
-        "BBAS3": 144.0,
-        "EGIE3": 12.8,
-        "TAEE11": 3.2,
-        "VALE3": 212.0,
-        "BBSE3": 11.4,
-        "PETR4": 518.0,
-        "SANB11": 82.0,
-        "EMBJ3": 36.2,
-        "BA": 66.5,
-        "AIR.PA": 69.2,
-        "AAPL": 391.0,
-        "MSFT": 245.1,
-        "NVDA": 130.5,
-    }
-    clean_t = sym.replace(".SA", "").replace("-USD", "")
-    h = _hash_seed(clean_t)
-    latest_rev = rev_scale_map.get(clean_t, round(15.0 + (h % 85), 1))
-
-    rows: list[FinancialYearRow] = []
-    for offset in range(4, -1, -1):
-        yr = base_year - offset
-        rev = latest_rev / ((1.0 + rev_cagr) ** offset)
-        jitter = 1.0 + math.sin(offset * 1.4 + h) * 0.03
-        rev = max(0.5, rev * jitter)
-        ebitda = rev * ebitda_m
-        ni = rev * net_m * (1.0 + math.cos(offset + h) * 0.04)
-
-        if vpa_val is not None and vpa_val < 0:
-            equity = -round(max(2.0, rev * 0.16), 2)
-        elif roe is not None and roe > 0.03 and ni > 0:
-            equity = max(0.5, ni / roe)
-        else:
-            equity = max(0.5, rev * 0.45)
-
-        cash = round(max(0.3, rev * 0.14), 2)
-        if ebitda > 0:
-            target_net_debt = ebitda * debt_ebitda
-            total_debt = round(max(0.0, target_net_debt + cash), 2)
-        else:
-            lev_scale = max(0.0, min(float(debt_ebitda), 10.0))
-            total_debt = round(max(0.0, rev * 0.18 * max(1.0, lev_scale / 2.5)), 2)
-        net_debt = round(total_debt - cash, 2)
-
-        total_assets = round(max(cash + rev * 0.35, equity + total_debt + rev * 0.22), 2)
-        ocf = round(ni * 1.18 if ni >= 0 else ebitda * 0.85, 2)
-        capex = round(rev * 0.065, 2)
-        fcf = round(ocf - capex, 2)
-        divs = round(max(0.0, ni * payout), 2) if ni > 0 else 0.0
-
-        rows.append(
-            FinancialYearRow(
-                year=str(yr),
-                revenue=round(rev, 2),
-                ebitda=round(ebitda, 2),
-                net_income=round(ni, 2),
-                ebitda_margin_pct=round((ebitda / rev) * 100.0, 1),
-                net_margin_pct=round((ni / rev) * 100.0, 1),
-                total_assets=total_assets,
-                cash_and_equiv=cash,
-                total_debt=total_debt,
-                net_debt=net_debt,
-                equity=round(equity, 2),
-                operating_cash_flow=ocf,
-                capex=capex,
-                free_cash_flow=fcf,
-                dividends_paid=divs,
-            )
-        )
-
-    diag = build_fundamental_pro_diagnostics(
-        rows,
-        currency=currency,
-        asset_class=cat.get("asset_class"),
-        sector=cat.get("sector"),
-        catalog_roic_pct=cat.get("roic_pct"),
-        current_price=float(cat["price"]) if cat.get("price") else None,
-        eps=cat.get("lpa"),
+    # Never model statements from catalog ratios: they would look like the company's real history
+    source = (
+        "Clique em Sincronizar CVM, na aba Screener, para baixar os balanços oficiais."
+        if sym.endswith(".SA")
+        else "Conecte o OpenBB v5 (SEC EDGAR, Nasdaq ou TMX) para obter os dados reais."
     )
-
     out = FinancialStatementsOut(
         symbol=sym,
         currency=currency,
         unit_label=unit_label,
-        provider=f"{prv} (model_fallback)",
+        provider=f"{prv} (unavailable)",
         mode="fallback",
-        data_origin="reference",
-        note="Série anual de referência modelada a partir dos fundamentos do catálogo (conecte o OpenBB v5 para balanços oficiais).",
-        rows=rows,
-        quality_diagnostics=diag,
+        data_origin="unavailable",
+        note=f"Demonstrações financeiras indisponíveis para {sym}. {source}",
+        rows=[],
     )
     _cache_set(cache_key, out)
     return out
@@ -655,10 +550,6 @@ def fetch_security_description(
         mc_label = f"{cur_prefix} {mc / 1e9:.1f}B"
     elif mc and mc >= 1e6:
         mc_label = f"{cur_prefix} {mc / 1e6:.0f}M"
-    elif cat:
-        h = _hash_seed(sym)
-        mc_est = 35.0 + (h % 280)
-        mc_label = f"{cur_prefix} {mc_est:.1f}B (ref.)"
     else:
         mc_label = "N/D"
 
@@ -672,8 +563,8 @@ def fetch_security_description(
         or consensus_rec.get("target_price")
     )
     if t_mean_live and t_mean_live > 0:
-        t_low_live = _to_float(consensus_rec.get("target_low")) or round(t_mean_live * 0.85, 2)
-        t_high_live = _to_float(consensus_rec.get("target_high")) or round(t_mean_live * 1.15, 2)
+        t_low_live = _to_float(consensus_rec.get("target_low")) or t_mean_live
+        t_high_live = _to_float(consensus_rec.get("target_high")) or t_mean_live
         buy_c = int(_to_float(consensus_rec.get("buy_ratings") or consensus_rec.get("buy") or consensus_rec.get("strong_buy")) or 0)
         hold_c = int(_to_float(consensus_rec.get("hold_ratings") or consensus_rec.get("hold")) or 0)
         sell_c = int(_to_float(consensus_rec.get("sell_ratings") or consensus_rec.get("sell") or consensus_rec.get("strong_sell")) or 0)
@@ -697,28 +588,6 @@ def fetch_security_description(
             upside_pct=round(((t_mean_live / px) - 1.0) * 100.0, 2) if (px and px > 0) else None,
         )
         consensus_origin = "live"
-    elif cat and px and px > 0 and cat.get("asset_class") != "cripto":
-        h = _hash_seed(sym)
-        pe = cat.get("pe_ratio")
-        upside_base = 0.14 if (pe is not None and 0 < pe <= 12) else 0.08
-        target_mean = round(px * (1.0 + upside_base + ((h % 9) - 3) * 0.01), 2)
-        target_low = round(target_mean * 0.84, 2)
-        target_high = round(target_mean * 1.22, 2)
-        buy_c = 7 + (h % 8)
-        hold_c = 3 + (h % 4)
-        sell_c = h % 3
-        rating = "Compra Forte" if buy_c >= 11 else ("Compra" if buy_c >= 7 else "Manter")
-        consensus = AnalystConsensusOut(
-            rating=rating,  # type: ignore[arg-type]
-            buy_count=buy_c,
-            hold_count=hold_c,
-            sell_count=sell_c,
-            target_low=target_low,
-            target_mean=target_mean,
-            target_high=target_high,
-            upside_pct=round(((target_mean / px) - 1.0) * 100.0, 2),
-        )
-        consensus_origin = "synthetic"
 
     # Dividends history (DVD)
     dividends: list[DividendHistoryRow] = []
@@ -732,24 +601,10 @@ def fetch_security_description(
                 dividends.append(DividendHistoryRow(ex_date=d, amount=round(amt, 4), label=lbl))
         if dividends:
             dividends_origin = "live"
-    elif cat and (cat.get("dpa_12m") or 0) > 0:
-        dpa = float(cat["dpa_12m"])
-        is_fii = cat["asset_class"] == "fiis"
-        count = 6 if is_fii else 4
-        step_days = 30 if is_fii else 91
-        per_pmt = dpa / (12 if is_fii else 4)
-        for i in range(count):
-            ex_d = (date.today() - timedelta(days=15 + i * step_days)).isoformat()
-            dividends.append(
-                DividendHistoryRow(
-                    ex_date=ex_d,
-                    amount=round(per_pmt * (0.96 + (i % 3) * 0.03), 4),
-                    label="Rendimento Mensal" if is_fii else "Dividendo / JCP",
-                )
-            )
-        dividends_origin = "reference"
+    if not dividends:
+        dividends = [DividendHistoryRow(ex_date=d, amount=round(a, 4), label="Provento") for d, a in fetch_yahoo_dividends(sym)[:8]]
+        dividends_origin = "live" if dividends else "unavailable"
 
-    h = _hash_seed(sym)
     data_origin = "live" if mode_used != "fallback" else ("reference" if cat else "live")
     out = SecurityDescriptionOut(
         symbol=sym,
@@ -760,7 +615,7 @@ def fetch_security_description(
         industry=str(profile_rec.get("industry_category") or profile_rec.get("industry_group") or (cat["sector"] if cat else "Ativo Listado")),
         currency=currency,
         market_cap_label=mc_label,
-        beta=_to_float(profile_rec.get("beta")) or _to_float(quote.raw.get("beta")) or (round(0.65 + (h % 65) / 100.0, 2) if cat else None),
+        beta=_to_float(profile_rec.get("beta")) or _to_float(quote.raw.get("beta")),
         employees=int(_to_float(profile_rec.get("employees")) or 0) or None,
         website=profile_rec.get("company_url"),
         description=str(
@@ -1075,6 +930,42 @@ def fetch_peer_comparison(
 #   - obb.ecb.yield_curve()              (/api/v1/ecb/yield_curve)
 #   - obb.nasdaq.economy.calendar()      (/api/v1/nasdaq/economy/calendar)
 # ============================================================
+def _call_v5(mode: str, obb, url: str, sdk_path: str, params: dict, timeout: float = 10.0) -> list[dict]:
+    """Rows of a provider-owned command through the SDK or the REST API; empty on any failure."""
+    try:
+        if mode == "sdk" and obb is not None:
+            fn = _resolve_attr_path(obb, sdk_path)
+            return _extract_records_list(fn(**params)) if callable(fn) else []
+        if mode == "rest_api":
+            return _fetch_rest_results(url, "/api/v1/" + sdk_path.replace(".", "/"), params, timeout)
+    except Exception:  # providers raise anything from HTTP errors to validation errors
+        pass
+    return []
+
+
+def _macro_feed(mode: str, obb, url: str, sdk_path: str, params: dict) -> list[dict]:
+    """Slow official feeds (up to 12 s), kept for 15 minutes once they answer."""
+    key = ("macro_feed", mode, url, sdk_path, tuple(sorted(params.items())))
+    rows = _cache_get(key, 900.0)
+    if rows is None:
+        rows = _call_v5(mode, obb, url, sdk_path, params, timeout=25.0)
+        if rows:
+            _cache_set(key, rows)
+    return rows  # type: ignore[return-value]
+
+
+COUNTRY_CODES = {
+    "BRAZIL": "BR", "UNITED STATES": "US", "EURO ZONE": "EU", "EUROZONE": "EU", "EUROPEAN UNION": "EU", "GERMANY": "DE",
+    "FRANCE": "FR", "ITALY": "IT", "SPAIN": "ES", "UNITED KINGDOM": "GB", "CHINA": "CN", "JAPAN": "JP", "CANADA": "CA",
+    "AUSTRALIA": "AU", "INDIA": "IN", "MEXICO": "MX", "SWITZERLAND": "CH", "SOUTH KOREA": "KR",
+}
+
+
+def _country_code(raw: object) -> str:
+    name = str(raw or "").strip().upper()
+    return COUNTRY_CODES.get(name) or (name if len(name) == 2 else name.title()[:14]) or "—"
+
+
 def fetch_yield_curve_and_macro(
     db: Session,
     provider: str = "federal_reserve",
@@ -1092,19 +983,12 @@ def fetch_yield_curve_and_macro(
     us_curve_map: dict[str, float] = {}
     eu_curve_map: dict[str, float] = {}
     fed_funds_label: str | None = None
-    fed_funds_detail = "Referência Federal Reserve"
+    no_source = "Sem fonte conectada"
+    fed_funds_detail = no_source
     us_cpi_label: str | None = None
-    us_cpi_detail = "Referência BLS"
+    us_cpi_detail = no_source
     live_calendar: list[EconomicEventItem] = []
     mode_used = "fallback"
-    nowcast_raw: dict[str, list[dict]] = {
-        "gdpnow": [],
-        "inflation": [],
-        "sofr": [],
-        "gscpi": [],
-        "cmdi": [],
-        "oecd_cli": [],
-    }
 
     def _parse_yc_rows(rows: list[dict], target_map: dict[str, float] | None = None) -> None:
         dest = target_map if target_map is not None else us_curve_map
@@ -1151,15 +1035,13 @@ def fetch_yield_curve_and_macro(
                     continue
             except ValueError:
                 continue
-            ctry = str(r.get("country") or "US").upper()
-            ctry_code = "BR" if "BRAZ" in ctry or ctry == "BR" else "US"
             imp_raw = str(r.get("importance") or "").lower()
             imp = "alto" if ("high" in imp_raw or "3" in imp_raw) else ("medio" if ("med" in imp_raw or "2" in imp_raw) else "baixo")
             cons = str(r.get("consensus") or r.get("actual") or r.get("previous") or "—")
             live_calendar.append(
                 EconomicEventItem(
                     date=ev_date,
-                    country=ctry_code,
+                    country=_country_code(r.get("country")),
                     event=ev_name[:120],
                     impact=imp,  # type: ignore[arg-type]
                     consensus=cons[:48],
@@ -1168,106 +1050,26 @@ def fetch_yield_curve_and_macro(
             if len(live_calendar) >= 6:
                 break
 
-    if prv == "fred":
-        yc_sdk, yc_rest = "fred.fixedincome.government.yield_curve", "/api/v1/fred/fixedincome/government/yield_curve"
-    elif prv == "ecb":
-        yc_sdk, yc_rest = "ecb.yield_curve", "/api/v1/ecb/yield_curve"
-    else:
-        yc_sdk, yc_rest = "federal_reserve.yield_curve", "/api/v1/federal_reserve/yield_curve"
-
+    us_curve_path = "fred.fixedincome.government.yield_curve" if prv == "fred" else "federal_reserve.yield_curve"
     today = date.today()
-    effr_start = (today - timedelta(days=14)).isoformat()
-    cal_end = (today + timedelta(days=14)).isoformat()
-    nowcast_start = (today - timedelta(days=180)).isoformat()
+    recent = {"start_date": (today - timedelta(days=14)).isoformat()}
+    half_year = {"start_date": (today - timedelta(days=180)).isoformat()}
+    calendar_window = {"start_date": today.isoformat(), "end_date": (today + timedelta(days=14)).isoformat()}
+    feeds: dict[str, tuple[str, dict]] = {
+        "us_curve": (us_curve_path, {}),
+        "eu_curve": ("ecb.yield_curve", {}),
+        "effr": ("federal_reserve.ny.effr", recent),
+        "calendar": ("nasdaq.economy.calendar", calendar_window),
+        "gdpnow": ("federal_reserve.atlanta.gdpnow", half_year),
+        "inflation": ("federal_reserve.cleveland.inflation_nowcast", half_year),
+        "sofr": ("federal_reserve.ny.sofr", recent),
+        "gscpi": ("federal_reserve.ny.supply_chain_pressure", half_year),
+        "cmdi": ("federal_reserve.ny.corporate_bond_distress", half_year),
+        "oecd_cli": ("oecd.composite_leading_indicator", {"country": "g20", **half_year}),
+    }
+    if prv == "fred":
+        feeds["cpi"] = ("fred.economy.cpi", {"country": "united_states", "transform": "yoy"})
 
-    eco_specs = [
-        ("gdpnow", "federal_reserve.atlanta.gdpnow", "/api/v1/federal_reserve/atlanta/gdpnow", {"start_date": nowcast_start}),
-        ("inflation", "federal_reserve.cleveland.inflation_nowcast", "/api/v1/federal_reserve/cleveland/inflation_nowcast", {"start_date": nowcast_start}),
-        ("sofr", "federal_reserve.ny.sofr", "/api/v1/federal_reserve/ny/sofr", {"start_date": effr_start}),
-        ("gscpi", "federal_reserve.ny.supply_chain_pressure", "/api/v1/federal_reserve/ny/supply_chain_pressure", {"start_date": nowcast_start}),
-        ("cmdi", "federal_reserve.ny.corporate_bond_distress", "/api/v1/federal_reserve/ny/corporate_bond_distress", {"start_date": nowcast_start}),
-        ("oecd_cli", "oecd.composite_leading_indicator", "/api/v1/oecd/composite_leading_indicator", {"country": "g20", "start_date": nowcast_start}),
-    ]
-
-    if status.mode == "sdk":
-        obb, _ = _load_obb_sdk()
-        if obb is not None:
-            fn_yc = _resolve_attr_path(obb, yc_sdk)
-            if callable(fn_yc):
-                try:
-                    _parse_yc_rows(_extract_records_list(fn_yc()))
-                    if us_curve_map:
-                        mode_used = "sdk"
-                except Exception:
-                    pass
-            fn_ecb = _resolve_attr_path(obb, "ecb.yield_curve")
-            if callable(fn_ecb):
-                try:
-                    _parse_yc_rows(_extract_records_list(fn_ecb()), eu_curve_map)
-                except Exception:
-                    pass
-            fn_effr = _resolve_attr_path(obb, "federal_reserve.ny.effr")
-            if callable(fn_effr):
-                try:
-                    _parse_effr_rows(_extract_records_list(fn_effr(start_date=effr_start)))
-                except Exception:
-                    pass
-            if prv == "fred":
-                fn_cpi = _resolve_attr_path(obb, "fred.economy.cpi")
-                if callable(fn_cpi):
-                    try:
-                        _parse_cpi_rows(_extract_records_list(fn_cpi(country="united_states", transform="yoy")))
-                    except Exception:
-                        pass
-            fn_cal = _resolve_attr_path(obb, "nasdaq.economy.calendar")
-            if callable(fn_cal):
-                try:
-                    _parse_calendar_rows(_extract_records_list(fn_cal(start_date=today.isoformat(), end_date=cal_end)))
-                except Exception:
-                    pass
-            for key, sdk_p, _rest_p, prm in eco_specs:
-                fn_eco = _resolve_attr_path(obb, sdk_p)
-                if callable(fn_eco):
-                    try:
-                        nowcast_raw[key] = _extract_records_list(fn_eco(**prm))
-                    except Exception:
-                        pass
-    elif status.mode == "rest_api":
-        try:
-            _parse_yc_rows(_fetch_rest_results(url, yc_rest))
-            if us_curve_map:
-                mode_used = "rest_api"
-        except Exception:
-            pass
-        try:
-            _parse_yc_rows(_fetch_rest_results(url, "/api/v1/ecb/yield_curve"), eu_curve_map)
-        except Exception:
-            pass
-        try:
-            _parse_effr_rows(_fetch_rest_results(url, "/api/v1/federal_reserve/ny/effr", {"start_date": effr_start}))
-        except Exception:
-            pass
-        if prv == "fred":
-            try:
-                _parse_cpi_rows(_fetch_rest_results(url, "/api/v1/fred/economy/cpi", {"country": "united_states", "transform": "yoy"}))
-            except Exception:
-                pass
-        try:
-            _parse_calendar_rows(_fetch_rest_results(url, "/api/v1/nasdaq/economy/calendar", {"start_date": today.isoformat(), "end_date": cal_end}))
-        except Exception:
-            pass
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            futs = {
-                key: pool.submit(_fetch_rest_results, url, rest_p, prm)
-                for key, _sdk_p, rest_p, prm in eco_specs
-            }
-            for key, fut in futs.items():
-                try:
-                    nowcast_raw[key] = fut.result()
-                except Exception:
-                    nowcast_raw[key] = []
-
-    # Official Brazilian Sovereign Curve via Tesouro Direto JSON (Nominal Prefixado + Real IPCA+ + Breakeven)
     tenors = [
         ("3M", 0.25),
         ("6M", 0.50),
@@ -1277,150 +1079,111 @@ def fetch_yield_curve_and_macro(
         ("5A", 5.00),
         ("10A", 10.0),
     ]
-    br_curve_map, br_curve_origin, br_curve_note = fetch_tesouro_direto_yield_curve(
-        cdi_annual=cdi,
-        ipca_annual=ipca,
-        tenors=tenors,
-    )
-    focus_expectations, focus_origin = fetch_bcb_focus_expectations(
-        cdi_annual=cdi,
-        ipca_annual=ipca,
-        usd_brl=usd_brl,
-    )
+    cdi_live = ind_sources.get("CDI_ANNUAL") == "bcb"
+    connected = status.mode in ("sdk", "rest_api")
+    obb = _load_obb_sdk()[0] if status.mode == "sdk" else None
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        br_future = pool.submit(fetch_tesouro_direto_yield_curve, cdi_annual=cdi if cdi_live else None, tenors=tenors)
+        focus_future = pool.submit(fetch_bcb_focus_expectations)
+        futures = {
+            key: pool.submit(_macro_feed, status.mode, obb, url, path, params)
+            for key, (path, params) in (feeds.items() if connected else ())
+        }
+        raw = {key: futures[key].result() if key in futures else [] for key in feeds}
+        br_curve_map, br_curve_origin, br_curve_note = br_future.result()
+        focus_expectations, focus_origin = focus_future.result()
 
-    us_defaults = {
-        "3M": ("MONTH_3", 4.35),
-        "6M": ("MONTH_6", 4.28),
-        "1A": ("YEAR_1", 4.18),
-        "2A": ("YEAR_2", 4.12),
-        "3A": ("YEAR_3", 4.15),
-        "5A": ("YEAR_5", 4.24),
-        "10A": ("YEAR_10", 4.42),
-    }
-    eu_defaults = {
-        "3M": ("MONTH_3", 2.55),
-        "6M": ("MONTH_6", 2.42),
-        "1A": ("YEAR_1", 2.28),
-        "2A": ("YEAR_2", 2.22),
-        "3A": ("YEAR_3", 2.28),
-        "5A": ("YEAR_5", 2.40),
-        "10A": ("YEAR_10", 2.68),
-    }
+    _parse_yc_rows(raw["us_curve"])
+    _parse_yc_rows(raw["eu_curve"], eu_curve_map)
+    _parse_effr_rows(raw["effr"])
+    _parse_calendar_rows(raw["calendar"])
+    _parse_cpi_rows(raw.get("cpi", []))
+    if any(raw.values()):
+        mode_used = status.mode
 
+    curve_keys = {
+        "3M": "MONTH_3", "6M": "MONTH_6", "1A": "YEAR_1", "2A": "YEAR_2", "3A": "YEAR_3", "5A": "YEAR_5", "10A": "YEAR_10",
+    }
     curve = [
         YieldCurvePoint(
             maturity=m,
             years=y,
-            br_rate_pct=float(br_curve_map[m]["nominal"] or cdi),
-            us_rate_pct=us_curve_map.get(us_defaults[m][0], us_defaults[m][1]),
-            eu_rate_pct=eu_curve_map.get(eu_defaults[m][0], eu_defaults[m][1]),
-            br_real_rate_pct=br_curve_map[m].get("real"),
-            br_breakeven_pct=br_curve_map[m].get("breakeven"),
+            br_rate_pct=br_curve_map[m]["nominal"],
+            us_rate_pct=us_curve_map.get(curve_keys[m]),
+            eu_rate_pct=eu_curve_map.get(curve_keys[m]),
+            br_real_rate_pct=br_curve_map[m]["real"],
+            br_breakeven_pct=br_curve_map[m]["breakeven"],
         )
         for m, y in tenors
     ]
 
-    # Build ECO Macro Nowcast cards from live OpenBB v5 feeds (with honest reference fallback)
-    def _latest_val(rows: list[dict], *keys: str) -> float | None:
-        for row in reversed(rows):
+    # ECO Macro Nowcast cards
+    def _latest_val(feed: str, *keys: str) -> float | None:
+        for row in reversed(raw[feed]):
             for k in keys:
-                if k in row and row[k] is not None:
-                    v = _to_float(row[k])
-                    if v is not None:
-                        return v
+                v = _to_float(row.get(k))
+                if v is not None:
+                    return v
         return None
 
-    gdp_v = _latest_val(nowcast_raw["gdpnow"], "gdp_now", "gdp", "value", "estimate")
-    inf_v = _latest_val(nowcast_raw["inflation"], "cpi", "pce", "value", "core_cpi")
-    sofr_v = _latest_val(nowcast_raw["sofr"], "rate", "value")
-    gscpi_v = _latest_val(nowcast_raw["gscpi"], "value", "gscpi", "index")
-    cmdi_v = _latest_val(nowcast_raw["cmdi"], "value", "cmdi", "overall", "index")
-    cli_v = _latest_val(nowcast_raw["oecd_cli"], "value", "cli")
+    def _card(
+        key: str, label: str, region: str, unit: str, source: str, detail: str,
+        value: float | None, fmt: str, is_alert: bool, is_positive: bool,
+    ) -> MacroNowcastCardOut:
+        live = value is not None
+        return MacroNowcastCardOut(
+            key=key,
+            label=label,
+            region=region,  # type: ignore[arg-type]
+            value=fmt.format(value) if live else "—",
+            unit=unit if live else None,
+            signal="neutro" if not live else "alerta" if is_alert else "positivo" if is_positive else "neutro",
+            source=source,
+            origin="live" if live else "unavailable",
+            detail=detail if live else (
+                "A fonte não respondeu agora." if connected else "Conecte o OpenBB v5 para ver este indicador."
+            ),
+        )
 
-    if sofr_v is not None and abs(sofr_v) < 0.50:
-        sofr_v *= 100.0
-    if inf_v is not None and abs(inf_v) < 0.30:
-        inf_v *= 100.0
-
+    gdp = _latest_val("gdpnow", "gdp_now", "gdpnow", "gdp", "value", "estimate")
+    cpi_month = _latest_val("inflation", "CPI Inflation")  # already in % of the month, not a decimal
+    sofr = _latest_val("sofr", "rate")
+    sofr = sofr * 100.0 if sofr is not None else None
+    gscpi = _latest_val("gscpi", "gscpi", "value")
+    cmdi = _latest_val("cmdi", "market", "value")
+    cli = _latest_val("oecd_cli", "value")
     nowcast_cards = [
-        MacroNowcastCardOut(
-            key="gdpnow",
-            label="Atlanta Fed GDPNow (PIB EUA)",
-            region="US",
-            value=f"{gdp_v:+.2f}%" if gdp_v is not None else "+2.10%",
-            unit="QoQ SAAR",
-            signal="positivo" if (gdp_v is None or gdp_v >= 1.5) else ("alerta" if gdp_v < 0 else "neutro"),
-            source="Federal Reserve Atlanta",
-            origin="live" if gdp_v is not None else "reference",
-            detail="Estimativa em tempo real do PIB trimestral dos EUA" if gdp_v is not None else "Referência (conecte OpenBB v5 p/ leitura ao vivo)",
-        ),
-        MacroNowcastCardOut(
-            key="inflation_nowcast",
-            label="Cleveland Fed Inflation Nowcast",
-            region="US",
-            value=f"{inf_v:.2f}%" if inf_v is not None else "2.65%",
-            unit="YoY CPI",
-            signal="alerta" if (inf_v is not None and inf_v >= 3.2) else "neutro",
-            source="Federal Reserve Cleveland",
-            origin="live" if inf_v is not None else "reference",
-            detail="Projeção diária de CPI/PCE antes da divulgação oficial" if inf_v is not None else "Referência (conecte OpenBB v5 p/ leitura ao vivo)",
-        ),
-        MacroNowcastCardOut(
-            key="sofr",
-            label="NY Fed SOFR Overnight",
-            region="US",
-            value=f"{sofr_v:.2f}%" if sofr_v is not None else "4.33%",
-            unit="% a.a.",
-            signal="neutro",
-            source="Federal Reserve NY",
-            origin="live" if sofr_v is not None else "reference",
-            detail="Taxa de financiamento garantido por Treasuries (substituta da LIBOR)" if sofr_v is not None else "Referência (conecte OpenBB v5 p/ leitura ao vivo)",
-        ),
-        MacroNowcastCardOut(
-            key="gscpi",
-            label="Supply Chain Pressure (GSCPI)",
-            region="GLOBAL",
-            value=f"{gscpi_v:+.2f} σ" if gscpi_v is not None else "-0.15 σ",
-            unit="Desvios-padrão",
-            signal="alerta" if (gscpi_v is not None and gscpi_v > 1.0) else "positivo",
-            source="Federal Reserve NY",
-            origin="live" if gscpi_v is not None else "reference",
-            detail="Pressão logística global (0 = média histórica; > +1σ = gargalo inflacionário)" if gscpi_v is not None else "Referência (conecte OpenBB v5 p/ leitura ao vivo)",
-        ),
-        MacroNowcastCardOut(
-            key="cmdi",
-            label="Corporate Bond Distress (CMDI)",
-            region="US",
-            value=f"{cmdi_v:.2f}" if cmdi_v is not None else "0.18",
-            unit="Índice 0–1",
-            signal="alerta" if (cmdi_v is not None and cmdi_v >= 0.45) else "positivo",
-            source="Federal Reserve NY",
-            origin="live" if cmdi_v is not None else "reference",
-            detail="Estresse no mercado de crédito corporativo dos EUA (< 0,30 = crédito saudável)" if cmdi_v is not None else "Referência (conecte OpenBB v5 p/ leitura ao vivo)",
-        ),
-        MacroNowcastCardOut(
-            key="oecd_cli",
-            label="OECD Composite Leading Indicator",
-            region="GLOBAL",
-            value=f"{cli_v:.1f}" if cli_v is not None else "100.3",
-            unit="Base 100",
-            signal="positivo" if (cli_v is None or cli_v >= 100.0) else "alerta",
-            source="OECD (G20)",
-            origin="live" if cli_v is not None else "reference",
-            detail="Ciclo antecedente global (> 100 indica expansão econômica)" if cli_v is not None else "Referência (conecte OpenBB v5 p/ leitura ao vivo)",
-        ),
+        _card("gdpnow", "Atlanta Fed GDPNow (PIB EUA)", "US", "QoQ SAAR", "Federal Reserve Atlanta",
+              "Estimativa em tempo real do PIB trimestral dos EUA",
+              gdp, "{:+.2f}%", (gdp or 0) < 0, (gdp or 0) >= 1.5),
+        _card("inflation_nowcast", "Cleveland Fed Inflation Nowcast", "US", "CPI no mês", "Federal Reserve Cleveland",
+              "Projeção da variação mensal do CPI antes da divulgação oficial",
+              cpi_month, "{:+.2f}%", (cpi_month or 0) >= 0.3, False),
+        _card("sofr", "NY Fed SOFR Overnight", "US", "% a.a.", "Federal Reserve NY",
+              "Taxa de financiamento garantido por Treasuries (substituta da LIBOR)",
+              sofr, "{:.2f}%", False, False),
+        _card("gscpi", "Supply Chain Pressure (GSCPI)", "GLOBAL", "Desvios-padrão", "Federal Reserve NY",
+              "Pressão logística global (0 = média histórica; > +1σ = gargalo inflacionário)",
+              gscpi, "{:+.2f} σ", (gscpi or 0) > 1.0, True),
+        _card("cmdi", "Corporate Bond Distress (CMDI)", "US", "Índice 0–1", "Federal Reserve NY",
+              "Estresse no mercado de crédito corporativo dos EUA (< 0,30 = crédito saudável)",
+              cmdi, "{:.2f}", (cmdi or 0) >= 0.45, True),
+        _card("oecd_cli", "OECD Composite Leading Indicator", "GLOBAL", "Base 100", "OECD (G20)",
+              "Ciclo antecedente global (> 100 indica expansão econômica)",
+              cli, "{:.1f}", (cli or 100) < 100.0, True),
     ]
 
-    br_2y = next(c.br_rate_pct for c in curve if c.maturity == "2A")
-    br_10y = next(c.br_rate_pct for c in curve if c.maturity == "10A")
-    us_2y = next(c.us_rate_pct for c in curve if c.maturity == "2A")
-    us_10y = next(c.us_rate_pct for c in curve if c.maturity == "10A")
+    by_tenor = {c.maturity: c for c in curve}
 
-    br_spread = int(round((br_10y - br_2y) * 100))
-    us_spread = int(round((us_10y - us_2y) * 100))
+    def _spread_bps(attr: str) -> int | None:
+        short, long = getattr(by_tenor["2A"], attr), getattr(by_tenor["10A"], attr)
+        return int(round((long - short) * 100)) if short is not None and long is not None else None
+
+    br_spread = _spread_bps("br_rate_pct")
+    us_spread = _spread_bps("us_rate_pct")
+    us_10y = by_tenor["10A"].us_rate_pct
     br_real = round((((1.0 + cdi / 100.0) / (1.0 + ipca / 100.0)) - 1.0) * 100.0, 2)
 
-    cdi_live = ind_sources.get("CDI_ANNUAL") == "bcb"
     ipca_live = ind_sources.get("IPCA_ANNUAL") == "bcb"
     fx_live = ind_sources.get("USD_BRL") in ("yahoo", "bcb")
 
@@ -1429,70 +1192,29 @@ def fetch_yield_curve_and_macro(
         MacroStatItem(country="BR", label="IPCA Acum. 12m", value=f"{ipca:.2f}%", detail="BCB SGS (Real)" if ipca_live else "Referência local"),
         MacroStatItem(country="BR", label="Juro Real Ex-Post", value=f"{br_real:.2f}% a.a.", detail="Equação de Fisher (CDI/IPCA)"),
         MacroStatItem(country="BR", label="Câmbio USD/BRL", value=f"R$ {usd_brl:.2f}", detail="PTAX / Spot (Real)" if fx_live else "Referência local"),
-        MacroStatItem(country="US", label="Fed Funds Rate", value=fed_funds_label or "4.25% – 4.50%", detail=fed_funds_detail),
-        MacroStatItem(country="US", label="US Treasury 10Y", value=f"{us_10y:.2f}%", detail="OpenBB v5 Live" if us_curve_map else "Referência Treasury"),
-        MacroStatItem(country="US", label="Spread US 10Y−2Y", value=f"{us_spread:+d} bps", detail="Termômetro de recessão"),
-        MacroStatItem(country="US", label="US CPI (12m)", value=us_cpi_label or "2.70%", detail=us_cpi_detail),
+        MacroStatItem(country="US", label="Fed Funds Rate", value=fed_funds_label or "—", detail=fed_funds_detail),
+        MacroStatItem(country="US", label="US Treasury 10Y", value=f"{us_10y:.2f}%" if us_10y is not None else "—", detail="OpenBB v5 Live" if us_10y is not None else no_source),
+        MacroStatItem(country="US", label="Spread US 10Y−2Y", value=f"{us_spread:+d} bps" if us_spread is not None else "—", detail="Termômetro de recessão" if us_spread is not None else no_source),
+        MacroStatItem(country="US", label="US CPI (12m)", value=us_cpi_label or "—", detail=us_cpi_detail),
     ]
-
-    ref_calendar = [
-        EconomicEventItem(
-            date=_snap_weekday(today + timedelta(days=3)).isoformat(),
-            country="BR",
-            event="Boletim Focus (Expectativas IPCA, Selic e PIB)",
-            impact="medio",
-            consensus=f"Selic {cdi:.2f}% (ref.)",
-        ),
-        EconomicEventItem(
-            date=_snap_weekday(today + timedelta(days=8)).isoformat(),
-            country="US",
-            event="US CPI — Inflação ao Consumidor (YoY)",
-            impact="alto",
-            consensus="2.7% a.a. (ref.)",
-        ),
-        EconomicEventItem(
-            date=_snap_weekday(today + timedelta(days=12)).isoformat(),
-            country="BR",
-            event="IPCA-15 / Prévia da Inflação Brasil",
-            impact="alto",
-            consensus="+0.38% m/m (ref.)",
-        ),
-        EconomicEventItem(
-            date=_snap_weekday(today + timedelta(days=16)).isoformat(),
-            country="US",
-            event="Decisão de Juros FOMC (Federal Reserve)",
-            impact="alto",
-            consensus="Manutenção / -25 bps (ref.)",
-        ),
-        EconomicEventItem(
-            date=_snap_weekday(today + timedelta(days=21)).isoformat(),
-            country="BR",
-            event="Decisão de Juros Copom (Banco Central)",
-            impact="alto",
-            consensus="Comunicado de política monetária (ref.)",
-        ),
-    ]
-
-    calendar = live_calendar if len(live_calendar) >= 4 else ref_calendar
-    calendar_origin = "live" if len(live_calendar) >= 4 else "reference"
 
     return YieldCurveMacroOut(
-        provider=prv if mode_used != "fallback" else ("Tesouro Direto + BCB" if br_curve_origin == "live" else "BCB + Treasury Ref"),
+        provider=prv if mode_used != "fallback" else "Tesouro Direto + BCB",
         mode=mode_used,  # type: ignore[arg-type]
         br_curve_origin=br_curve_origin,  # type: ignore[arg-type]
-        us_curve_origin="live" if us_curve_map else "reference",
-        eu_curve_origin="live" if eu_curve_map else "reference",
+        us_curve_origin="live" if us_curve_map else "unavailable",
+        eu_curve_origin="live" if eu_curve_map else "unavailable",
         macro_origin="live" if (cdi_live or ipca_live or fed_funds_label is not None) else "reference",
-        calendar_origin=calendar_origin,  # type: ignore[arg-type]
+        calendar_origin="live" if live_calendar else "unavailable",
         focus_origin=focus_origin,  # type: ignore[arg-type]
         br_curve_note=br_curve_note,
         br_spread_10y_2y_bps=br_spread,
         us_spread_10y_2y_bps=us_spread,
-        us_inverted=us_spread < 0,
+        us_inverted=us_spread is not None and us_spread < 0,
         br_real_rate_pct=br_real,
         curve=curve,
         macro_stats=macro_stats,
-        calendar=calendar,
+        calendar=live_calendar,
         focus_expectations=focus_expectations,
         nowcast_indicators=nowcast_cards,
     )
@@ -1501,9 +1223,52 @@ def fetch_yield_curve_and_macro(
 # ============================================================
 # MOST / HEAT — Market Movers & Sector Heatmap
 # OpenBB v5:
-#   - obb.nasdaq.markets.movers(category="most_advanced"|"most_declined"|"most_active_share_volume")
-#   - obb.tmx.markets.movers(category="gainers"|"losers")
+#   - obb.nasdaq.markets.movers(provider="nasdaq", category="most_advanced"|"most_declined"|"most_active_share_volume")
+#   - obb.tmx.markets.movers(provider="tmx", category="gainers"|"losers")
+# Without OpenBB: Yahoo quotes of the catalog universe.
 # ============================================================
+def _fetch_yahoo_radar() -> list[MarketMoverItem]:
+    entries = {row["symbol"]: row for row in MARKET_UNIVERSE}
+    symbols = list(entries)
+    batches = [symbols[i : i + YAHOO_BATCH] for i in range(0, len(symbols), YAHOO_BATCH)]
+
+    def _batch(batch: list[str]) -> list[dict]:
+        try:
+            with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=8.0) as client:
+                resp = client.get(
+                    "https://query1.finance.yahoo.com/v7/finance/spark",
+                    params={"symbols": ",".join(batch), "range": "5d", "interval": "1d"},
+                )
+                resp.raise_for_status()
+                return resp.json()["spark"]["result"] or []
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return []
+
+    items: list[MarketMoverItem] = []
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        for results in pool.map(_batch, batches):
+            for result in results:
+                row = entries.get(result.get("symbol"))
+                responses = result.get("response") or []
+                price, change = yahoo_price_and_change(responses[0]) if responses else (None, None)
+                if row is None or price is None or change is None:
+                    continue
+                items.append(
+                    MarketMoverItem(
+                        symbol=row["symbol"],
+                        ticker=row["ticker"],
+                        name=row["name"],
+                        market=row["market"],
+                        sector=row["peer_group"],
+                        price=round(price, 2),
+                        currency=row["currency"],
+                        change_pct=change,
+                        volume_label="—",
+                    )
+                )
+    return items
+
+
 def fetch_market_movers(
     provider: str = DEFAULT_OPENBB_PROVIDER,
     api_url: str | None = None,
@@ -1527,7 +1292,7 @@ def fetch_market_movers(
             if not sym or px is None or chg is None:
                 continue
             # OpenBB v5 markets.movers returns normalized decimal change_percent
-            chg_pct = round(chg * 100.0, 2) if abs(chg) <= 1.0 else round(chg, 2)
+            chg_pct = round(chg * 100.0, 2)
             vol = _to_float(r.get("volume") or r.get("trade_volume")) or 0.0
             cur = "CAD" if movers_prv == "tmx" else infer_currency_from_symbol(sym)
             m_entry = find_market_entry(sym)
@@ -1551,40 +1316,26 @@ def fetch_market_movers(
             )
         return mapped
 
-    # 1. Try real OpenBB v5 provider-owned markets.movers endpoints when connected
-    live_gainers: list[MarketMoverItem] = []
-    live_losers: list[MarketMoverItem] = []
-    live_active: list[MarketMoverItem] = []
+    # 1. Provider-owned markets.movers; this router requires `provider` even inside its own namespace
+    categories = ("gainers", "losers") if movers_prv == "tmx" else ("most_advanced", "most_declined", "most_active_share_volume")
+    obb = _load_obb_sdk()[0] if status.mode == "sdk" else None
 
-    if status.mode == "sdk":
-        obb, _ = _load_obb_sdk()
-        if obb is not None:
-            fn_mov = _resolve_attr_path(obb, f"{movers_prv}.markets.movers")
-            if callable(fn_mov):
-                try:
-                    if movers_prv == "tmx":
-                        live_gainers = _map_discovery_rows(_extract_records_list(fn_mov(category="gainers", limit=8)))
-                        live_losers = _map_discovery_rows(_extract_records_list(fn_mov(category="losers", limit=8)))
-                    else:
-                        live_gainers = _map_discovery_rows(_extract_records_list(fn_mov(category="most_advanced", limit=8)))
-                        live_losers = _map_discovery_rows(_extract_records_list(fn_mov(category="most_declined", limit=8)))
-                        live_active = _map_discovery_rows(_extract_records_list(fn_mov(category="most_active_share_volume", limit=8)))
-                except Exception:
-                    pass
-    elif status.mode == "rest_api":
-        rest_ep = f"/api/v1/{movers_prv}/markets/movers"
-        try:
-            if movers_prv == "tmx":
-                live_gainers = _map_discovery_rows(_fetch_rest_results(url, rest_ep, {"category": "gainers", "limit": 8}))
-                live_losers = _map_discovery_rows(_fetch_rest_results(url, rest_ep, {"category": "losers", "limit": 8}))
-            else:
-                live_gainers = _map_discovery_rows(_fetch_rest_results(url, rest_ep, {"category": "most_advanced", "limit": 8}))
-                live_losers = _map_discovery_rows(_fetch_rest_results(url, rest_ep, {"category": "most_declined", "limit": 8}))
-                live_active = _map_discovery_rows(_fetch_rest_results(url, rest_ep, {"category": "most_active_share_volume", "limit": 8}))
-        except Exception:
-            pass
+    def _category(category: str) -> list[MarketMoverItem]:
+        params = {"provider": movers_prv, "category": category, "limit": 8}
+        return _map_discovery_rows(_call_v5(status.mode, obb, url, f"{movers_prv}.markets.movers", params))
 
-    if live_gainers and live_losers:
+    lists: list[list[MarketMoverItem]] = [[], [], []]
+    if status.mode in ("sdk", "rest_api"):
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for idx, rows in enumerate(pool.map(_category, categories)):
+                lists[idx] = rows
+    # TMX may answer both categories with the same mixed list, so the sign decides
+    ranked = list({m.symbol: m for m in lists[0] + lists[1]}.values())
+    live_gainers = sorted((m for m in ranked if m.change_pct > 0), key=lambda m: m.change_pct, reverse=True)
+    live_losers = sorted((m for m in ranked if m.change_pct < 0), key=lambda m: m.change_pct)
+    live_active = lists[2]
+
+    if ranked:
         seen: set[str] = set()
         heatmap: list[MarketMoverItem] = []
         for item in live_gainers + live_losers + live_active:
@@ -1603,45 +1354,19 @@ def fetch_market_movers(
         _cache_set(cache_key, out)
         return out
 
-    # 2. Deterministic offline radar fallback — explicitly labeled as synthetic fallback
-    items: list[MarketMoverItem] = []
-    today_ordinal = date.today().toordinal()
-
-    for row in MARKET_UNIVERSE:
-        t = row["ticker"]
-        h = _hash_seed(f"{t}-{today_ordinal}")
-        amp = 4.6 if row["asset_class"] == "cripto" else (1.4 if row["asset_class"] == "fiis" else 2.8)
-        chg = round(math.sin(h) * amp, 2)
-        vol_m = 45 + (h % 680)
-        cur_p = _currency_prefix(row["currency"])
-        items.append(
-            MarketMoverItem(
-                symbol=row["symbol"],
-                ticker=t,
-                name=row["name"],
-                market=row["market"],  # type: ignore[arg-type]
-                sector=row["peer_group"],
-                price=float(row["price"]),
-                currency=row["currency"],
-                change_pct=chg,
-                volume_label=f"{cur_p} {vol_m}M",
-            )
-        )
-
-    gainers = sorted(items, key=lambda x: x.change_pct, reverse=True)[:6]
-    losers = sorted(items, key=lambda x: x.change_pct)[:6]
-    most_active = sorted(items, key=lambda x: abs(x.change_pct), reverse=True)[:8]
-
+    # 2. Real quotes of the catalog universe from Yahoo. It has no volume, so there is no "most active" list
+    items = _fetch_yahoo_radar()
     out = MarketMoversOut(
-        provider=f"{prv} (radar simulado)",
+        provider="yahoo" if items else f"{prv} (unavailable)",
         mode="fallback",
-        data_origin="synthetic",
-        gainers=gainers,
-        losers=losers,
-        most_active=most_active,
+        data_origin="live" if items else "unavailable",
+        gainers=sorted((i for i in items if i.change_pct > 0), key=lambda x: x.change_pct, reverse=True)[:6],
+        losers=sorted((i for i in items if i.change_pct < 0), key=lambda x: x.change_pct)[:6],
+        most_active=[],
         heatmap=items,
     )
-    _cache_set(cache_key, out)
+    if items:
+        _cache_set(cache_key, out)
     return out
 
 
@@ -1762,60 +1487,16 @@ def fetch_earnings_analysis(
         _cache_set(cache_key, out)
         return out
 
-    # Transparent reference quarterly EPS model for known corporate equities (never for crypto/FIIs/unknown)
-    if cat is None or cat.get("asset_class") in ("cripto", "fiis") or cat.get("lpa") is None:
-        out = EarningsAnalysisOut(
-            symbol=sym,
-            currency=currency,
-            provider=f"{prv} (unavailable)",
-            mode="fallback",
-            data_origin="unavailable",
-            note=(
-                "Histórico trimestral de surpresas de LPA (ERN) indisponível offline para este ativo. "
-                "Conecte o OpenBB v5 (`openbb-api --port 6900`) para consultar resultados reais via Nasdaq."
-            ),
-        )
-        _cache_set(cache_key, out)
-        return out
-
-    lpa = float(cat["lpa"])
-    cagr = (cat.get("earnings_cagr_5y_pct") or 6.0) / 100.0
-    q_growth = (1.0 + cagr) ** 0.25 - 1.0
-    h = _hash_seed(sym)
-    today = date.today()
-    ref_quarters: list[EarningsQuarterRow] = []
-    for idx in range(7, -1, -1):
-        q_end = today - timedelta(days=45 + idx * 91)
-        base_eps = (lpa / 4.0) / ((1.0 + q_growth) ** idx)
-        surp_wave = ((h + idx * 37) % 13 - 4) * 1.15  # deterministic slight positive skew
-        est = round(base_eps, 2)
-        act = round(est * (1.0 + surp_wave / 100.0), 2)
-        surp_pct = round(((act - est) / abs(est)) * 100.0, 2) if abs(est) > 1e-4 else 0.0
-        ref_quarters.append(
-            EarningsQuarterRow(
-                period_ending=q_end.isoformat(),
-                report_date=_snap_weekday(q_end + timedelta(days=28)).isoformat(),
-                eps_estimated=est,
-                eps_actual=act,
-                surprise_pct=surp_pct,
-                beat=act >= est,
-            )
-        )
-
-    beats = [q.beat for q in ref_quarters if q.beat is not None]
-    surps = [q.surprise_pct for q in ref_quarters if q.surprise_pct is not None]
     out = EarningsAnalysisOut(
         symbol=sym,
         currency=currency,
-        provider=f"{prv} (reference)",
+        provider=f"{prv} (unavailable)",
         mode="fallback",
-        data_origin="reference",
-        beat_rate_pct=round((sum(1 for b in beats if b) / len(beats)) * 100.0, 1) if beats else None,
-        avg_surprise_pct=round(sum(surps) / len(surps), 2) if surps else None,
-        next_earnings_date=_snap_weekday(today + timedelta(days=32)).isoformat(),
-        quarters=ref_quarters,
-        revisions=[],
-        note="Série trimestral de referência ancorada no LPA anual do catálogo. Conecte o OpenBB v5 (Nasdaq) para surpresas e revisões reais.",
+        data_origin="unavailable",
+        note=(
+            f"Histórico de surpresas de LPA indisponível para {sym}. "
+            "Conecte o OpenBB v5 (`openbb-api --port 6900`) para consultar resultados reais via Nasdaq."
+        ),
     )
     _cache_set(cache_key, out)
     return out

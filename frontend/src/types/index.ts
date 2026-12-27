@@ -1,7 +1,7 @@
 export type AssetClass = 'acoes_br' | 'fiis' | 'renda_fixa' | 'internacional' | 'cripto';
 export type Currency = 'BRL' | 'USD';
 export type RfIndexer = 'PRE' | 'CDI' | 'IPCA';
-export type TxType = 'buy' | 'sell' | 'dividend' | 'split' | 'bonus';
+export type TxType = 'buy' | 'sell' | 'dividend' | 'jcp' | 'split' | 'bonus';
 
 export interface MarketIndicators {
   usd_brl: number;
@@ -38,6 +38,7 @@ export interface HoldingPosition {
   rf_indexer: RfIndexer | null;
   rf_rate: number | null;
   rf_maturity_date: string | null;
+  is_closed: boolean;
   quantity: number;
   avg_price_native: number;
   current_price_native: number;
@@ -90,6 +91,7 @@ export interface TransactionItem {
   total_native: number;
   total_brl: number;
   notes: string | null;
+  price_warning: string | null;
 }
 
 export interface RebalanceRequest {
@@ -165,8 +167,22 @@ export interface AssetUpdatePayload {
   last_price?: number | null;
 }
 
-export interface TransactionCreatePayload {
+export interface MissingCorporateEvent {
+  id: number;
   asset_id: number;
+  ticker: string;
+  event_date: string;
+  factor: number;
+  quantity_before: number;
+  suggested_type: 'split' | 'bonus';
+  suggested_quantity: number;
+}
+
+export interface TransactionCreatePayload extends TransactionUpdatePayload {
+  asset_id: number;
+}
+
+export interface TransactionUpdatePayload {
   tx_type: TxType;
   trade_date: string;
   quantity: number;
@@ -204,6 +220,7 @@ export interface AttributionRow {
   price_return_brl: number;
   dividends_brl: number;
   fx_effect_brl: number;
+  realized_brl: number;
   total_pnl_brl: number;
   contribution_pct: number;
 }
@@ -212,6 +229,7 @@ export interface PerformanceAttribution {
   total_price_return_brl: number;
   total_dividends_brl: number;
   total_fx_effect_brl: number;
+  total_realized_brl: number;
   total_pnl_brl: number;
   by_class: AttributionRow[];
   top_contributors: AttributionRow[];
@@ -308,7 +326,7 @@ export interface DividendsSummaryResponse {
 
 export interface MonthlyTaxRow {
   month: string;
-  regime: 'acoes_br' | 'fiis' | 'cripto_br';
+  regime: 'acoes_br' | 'etf_bdr' | 'day_trade' | 'fiis' | 'cripto_br';
   darf_code: string;
   gross_sales_brl: number;
   realized_pnl_brl: number;
@@ -318,6 +336,15 @@ export interface MonthlyTaxRow {
   tax_due_brl: number;
   exempt: boolean;
   note: string;
+}
+
+export interface DarfMonth {
+  month: string;
+  darf_code: string;
+  tax_brl: number;
+  carried_in_brl: number;
+  payable_brl: number;
+  due_date: string;
 }
 
 export interface AnnualExteriorTaxRow {
@@ -352,8 +379,9 @@ export interface IrpfPositionRow {
   rfb_code: string;
   quantity: number;
   avg_cost_brl: number;
+  previous_cost_brl: number;
   total_cost_brl: number;
-  current_value_brl: number;
+  current_value_brl: number | null;
   discrimination: string;
 }
 
@@ -361,6 +389,7 @@ export interface TaxReportResponse {
   reference_year: number;
   crypto_custody: 'nacional' | 'exterior';
   current_month: string;
+  position_date: string;
   acoes_month_sales_brl: number;
   acoes_exemption_limit_brl: number;
   acoes_remaining_exempt_brl: number;
@@ -369,6 +398,7 @@ export interface TaxReportResponse {
   cripto_exemption_limit_brl: number;
   cripto_remaining_exempt_brl: number;
   loss_carryforward_acoes_brl: number;
+  loss_carryforward_day_trade_brl: number;
   loss_carryforward_fiis_brl: number;
   loss_carryforward_exterior_brl: number;
   total_darf_due_year_brl: number;
@@ -376,10 +406,15 @@ export interface TaxReportResponse {
   exempt_dividends_year_brl: number;
   exempt_fii_income_year_brl: number;
   exterior_dividends_year_brl: number;
+  bdr_dividends_year_brl: number;
+  jcp_gross_year_brl: number;
+  jcp_withheld_year_brl: number;
   monthly_apurations: MonthlyTaxRow[];
+  darf_schedule: DarfMonth[];
   exterior_annual: AnnualExteriorTaxRow[];
   harvest_opportunities: TaxLossHarvestCandidate[];
   irpf_positions: IrpfPositionRow[];
+  warnings: string[];
   disclaimer: string;
 }
 
@@ -474,6 +509,8 @@ export interface ScreenerItem {
   currency: Currency;
   sector: string;
   price: number;
+  price_from_catalog: boolean;
+  fundamentals_source: string;
   pe_ratio: number | null;
   pb_ratio: number | null;
   ev_ebitda: number | null;
@@ -561,6 +598,8 @@ export interface B3ImportRow {
   is_duplicate: boolean;
   asset_exists: boolean;
   warning: string | null;
+  needs_review: boolean;
+  known_matches: number;
 }
 
 export interface B3ImportPreviewResponse {
@@ -572,6 +611,19 @@ export interface B3ImportPreviewResponse {
   new_assets_to_create: string[];
   warnings: string[];
   rows: B3ImportRow[];
+}
+
+export interface BackupInfo {
+  name: string;
+  created_at: string;
+  reason: string;
+  reason_label: string;
+  size_bytes: number;
+}
+
+export interface BackupRestoreResponse {
+  restored: boolean;
+  safety_backup: string;
 }
 
 export interface B3ImportCommitResponse {
@@ -987,7 +1039,7 @@ export interface WaccEva {
 export interface PiotroskiCriterion {
   code: string;
   label: string;
-  passed: boolean;
+  passed: boolean | null;
   detail: string;
 }
 
@@ -1108,8 +1160,8 @@ export interface PeerComparison {
 export interface YieldCurvePoint {
   maturity: string;
   years: number;
-  br_rate_pct: number;
-  us_rate_pct: number;
+  br_rate_pct: number | null;
+  us_rate_pct: number | null;
   eu_rate_pct?: number | null;
   br_real_rate_pct?: number | null;
   br_breakeven_pct?: number | null;
@@ -1144,7 +1196,7 @@ export interface MacroStatItem {
 
 export interface EconomicEventItem {
   date: string;
-  country: 'BR' | 'US';
+  country: string;
   event: string;
   impact: 'alto' | 'medio' | 'baixo';
   consensus: string;
@@ -1160,8 +1212,8 @@ export interface YieldCurveMacro {
   calendar_origin?: DataOrigin;
   focus_origin?: DataOrigin;
   br_curve_note?: string | null;
-  br_spread_10y_2y_bps: number;
-  us_spread_10y_2y_bps: number;
+  br_spread_10y_2y_bps: number | null;
+  us_spread_10y_2y_bps: number | null;
   us_inverted: boolean;
   br_real_rate_pct: number;
   curve: YieldCurvePoint[];
@@ -1357,8 +1409,8 @@ export interface FamaFrenchReport {
   data_origin: DataOrigin;
   provider: string;
   observations: number;
-  alpha_annualized_pct: number;
-  r_squared: number;
+  alpha_annualized_pct: number | null;
+  r_squared: number | null;
   factors: FamaFrenchFactorBeta[];
   note: string;
 }
@@ -1407,7 +1459,7 @@ export interface PolicyStatementUpdate {
 export interface PolicyStatement extends PolicyStatementUpdate {
   id: number;
   updated_at?: string | null;
-  adherence_score_pct: number;
+  adherence_score_pct: number | null;
   checks: IpsCheckItem[];
 }
 

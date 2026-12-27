@@ -12,7 +12,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { DividendsSummaryResponse } from '../types';
-import { CLASS_META, formatBRL, formatDateBR, formatPct } from '../utils/format';
+import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
 
 interface DividendsPanelProps {
   portfolioVersion: number;
@@ -258,7 +258,7 @@ export function DividendsPanel({ portfolioVersion, onAddDividend }: DividendsPan
                   </span>
                   <div className="flex items-center gap-1.5">
                     <span className="text-slate-500">R$</span>
-                    <input
+                    <input aria-label="Meta mensal de renda passiva (R$)"
                       type="number"
                       min={50}
                       step={50}
@@ -275,9 +275,9 @@ export function DividendsPanel({ portfolioVersion, onAddDividend }: DividendsPan
                   />
                 </div>
                 <div className="mt-1.5 flex justify-between text-[11px] text-slate-500 tabular-nums">
-                  <span>Realizado (12m): <strong>{currentCovPct.toFixed(1)}%</strong> da meta</span>
+                  <span>Realizado (12m): <strong>{formatDecimal(currentCovPct, 1)}%</strong> da meta</span>
                   <span className="font-semibold text-emerald-700">
-                    Projetado (Próx. 12m): {projCovPct.toFixed(1)}% da meta
+                    Projetado (Próx. 12m): {formatDecimal(projCovPct, 1)}% da meta
                   </span>
                 </div>
               </div>

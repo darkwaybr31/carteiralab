@@ -2,8 +2,9 @@
 
 - DuPont ROE Decomposition (Net Margin x Asset Turnover x Equity Multiplier)
 - WACC & Economic Value Added (ROIC - WACC spread)
-- Piotroski F-Score (0-9) multi-year accounting quality scorecard
-- Altman Z-Score (corporate solvency; guarded for financials/FIIs)
+- Adapted Piotroski F-Score: F5-F7 use total leverage, cash coverage and free cash flow instead of the original
+  long-term debt, current ratio and share issuance
+- Adapted Altman Z-Score (corporate solvency; guarded for financials/FIIs)
 - Reverse DCF (implied 5-year annual growth baked into current market price)
 - 5x5 DCF Sensitivity Matrix (Discount Rate x Terminal Growth)
 """
@@ -152,6 +153,7 @@ def build_fundamental_pro_diagnostics(
     catalog_roic_pct: float | None = None,
     current_price: float | None = None,
     eps: float | None = None,
+    risk_free_pct: float | None = None,
 ) -> FundamentalProOut | None:
     """Compute DuPont, WACC/EVA, Piotroski F-Score, Altman Z-Score, and Reverse DCF from annual statements."""
     if not rows:
@@ -190,7 +192,7 @@ def build_fundamental_pro_diagnostics(
 
     # 2. WACC & EVA (ROIC - WACC)
     is_br = currency.upper() == "BRL"
-    rf = 11.5 if is_br else 4.4
+    rf = risk_free_pct if risk_free_pct is not None else 11.5 if is_br else 4.4
     erp = 5.5 if is_br else 5.0
     tax = 0.34 if is_br else 0.21
     b_val = beta if (beta is not None and 0.2 <= beta <= 3.0) else 1.0
@@ -206,13 +208,15 @@ def build_fundamental_pro_diagnostics(
         w_e, w_d = 1.0, 0.0
     wacc = w_e * ke + w_d * kd_after_tax
 
-    roic = catalog_roic_pct
-    if roic is None and not is_financial and curr.equity is not None:
+    roic = None
+    if not is_financial and curr.equity is not None:
         invested_cap = (curr.equity or 0.0) + (curr.total_debt or 0.0) - (curr.cash_and_equiv or 0.0)
         ebit_proxy = (curr.ebitda * 0.82) if curr.ebitda is not None else (curr.net_income / max(1.0 - tax, 0.5))
         if invested_cap > 0.2:
             roic = round(((ebit_proxy * (1.0 - tax)) / invested_cap) * 100.0, 2)
 
+    if roic is None:
+        roic = catalog_roic_pct
     eva_spread = round(roic - wacc, 2) if roic is not None else None
     wacc_eva = WaccEvaOut(
         cost_of_equity_pct=round(ke, 2),
@@ -226,8 +230,8 @@ def build_fundamental_pro_diagnostics(
     # 3. Piotroski F-Score (0-9)
     roa_curr = (curr.net_income / curr.total_assets) if (curr.total_assets and curr.total_assets > 0) else None
     roa_prev = (prev.net_income / prev.total_assets) if (prev and prev.total_assets and prev.total_assets > 0) else None
-    lev_curr = ((curr.total_debt or 0.0) / curr.total_assets) if (curr.total_assets and curr.total_assets > 0) else None
-    lev_prev = ((prev.total_debt or 0.0) / prev.total_assets) if (prev and prev.total_assets and prev.total_assets > 0) else None
+    lev_curr = (curr.total_debt / curr.total_assets) if (curr.total_debt is not None and curr.total_assets and curr.total_assets > 0) else None
+    lev_prev = (prev.total_debt / prev.total_assets) if (prev and prev.total_debt is not None and prev.total_assets and prev.total_assets > 0) else None
     cash_cov_curr = (curr.cash_and_equiv / max(curr.total_debt or 0.0, 0.05)) if curr.cash_and_equiv is not None else None
     cash_cov_prev = (prev.cash_and_equiv / max(prev.total_debt or 0.0, 0.05)) if (prev and prev.cash_and_equiv is not None) else None
     m_curr = curr.ebitda_margin_pct if curr.ebitda_margin_pct is not None else curr.net_margin_pct
@@ -235,65 +239,37 @@ def build_fundamental_pro_diagnostics(
     at_curr = (curr.revenue / curr.total_assets) if (curr.total_assets and curr.total_assets > 0) else None
     at_prev = (prev.revenue / prev.total_assets) if (prev and prev.total_assets and prev.total_assets > 0) else None
 
-    criteria: list[PiotroskiCriterionOut] = [
-        PiotroskiCriterionOut(
-            code="F1",
-            label="Lucro Líquido Positivo",
-            passed=curr.net_income > 0,
-            detail=f"Lucro {curr.year}: {curr.net_income:.2f}",
-        ),
-        PiotroskiCriterionOut(
-            code="F2",
-            label="Caixa Operacional (FCO) > 0",
-            passed=(curr.operating_cash_flow is not None and curr.operating_cash_flow > 0),
-            detail=f"FCO {curr.year}: {curr.operating_cash_flow:.2f}" if curr.operating_cash_flow is not None else "FCO indisponível",
-        ),
-        PiotroskiCriterionOut(
-            code="F3",
-            label="ROA em Expansão",
-            passed=bool(roa_curr is not None and roa_prev is not None and roa_curr >= roa_prev - 1e-4),
-            detail=f"{roa_curr * 100:.1f}% vs {roa_prev * 100:.1f}%" if (roa_curr is not None and roa_prev is not None) else "Requer 2 anos",
-        ),
-        PiotroskiCriterionOut(
-            code="F4",
-            label="Qualidade do Lucro (FCO > Lucro)",
-            passed=bool(curr.operating_cash_flow is not None and curr.operating_cash_flow >= curr.net_income),
-            detail="Caixa confirma o lucro contábil" if (curr.operating_cash_flow is not None and curr.operating_cash_flow >= curr.net_income) else "Accruals acima do caixa",
-        ),
-        PiotroskiCriterionOut(
-            code="F5",
-            label="Alavancagem Estável/Menor",
-            passed=bool(lev_curr is not None and lev_prev is not None and lev_curr <= lev_prev + 0.005),
-            detail=f"Dív/Ativo {lev_curr * 100:.1f}% vs {lev_prev * 100:.1f}%" if (lev_curr is not None and lev_prev is not None) else "Requer 2 anos",
-        ),
-        PiotroskiCriterionOut(
-            code="F6",
-            label="Cobertura de Caixa Estável/Maior",
-            passed=bool(cash_cov_curr is not None and cash_cov_prev is not None and cash_cov_curr >= cash_cov_prev - 0.02),
-            detail="Liquidez preservada" if (cash_cov_curr is not None and cash_cov_prev is not None and cash_cov_curr >= cash_cov_prev - 0.02) else "Cobertura de caixa caiu",
-        ),
-        PiotroskiCriterionOut(
-            code="F7",
-            label="Geração de Caixa Livre (FCF > 0)",
-            passed=bool(curr.free_cash_flow is not None and curr.free_cash_flow > 0),
-            detail=f"FCF {curr.year}: {curr.free_cash_flow:.2f}" if curr.free_cash_flow is not None else "FCF indisponível",
-        ),
-        PiotroskiCriterionOut(
-            code="F8",
-            label="Margem Operacional Estável/Maior",
-            passed=bool(m_curr is not None and m_prev is not None and m_curr >= m_prev - 0.1),
-            detail=f"{m_curr:.1f}% vs {m_prev:.1f}%" if (m_curr is not None and m_prev is not None) else "Requer 2 anos",
-        ),
-        PiotroskiCriterionOut(
-            code="F9",
-            label="Giro do Ativo Estável/Maior",
-            passed=bool(at_curr is not None and at_prev is not None and at_curr >= at_prev - 0.01),
-            detail=f"{at_curr:.2f}x vs {at_prev:.2f}x" if (at_curr is not None and at_prev is not None) else "Requer 2 anos",
-        ),
+    def compare(current: float | None, previous: float | None, margin: float) -> bool | None:
+        return current >= previous - margin if current is not None and previous is not None else None
+
+    def versus(current: float | None, previous: float | None, fmt: str) -> str:
+        return f"{fmt.format(current)} vs {fmt.format(previous)}" if current is not None and previous is not None else "Sem dados"
+
+    ocf, fcf = curr.operating_cash_flow, curr.free_cash_flow
+    leverage_ok = compare(-lev_curr if lev_curr is not None else None, -lev_prev if lev_prev is not None else None, 0.005)
+    cash_ok = compare(cash_cov_curr, cash_cov_prev, 0.02)
+    # A criterion without data is left out of the score instead of counting as a failure
+    checks: list[tuple[str, str, bool | None, str]] = [
+        ("F1", "Lucro Líquido Positivo", curr.net_income > 0, f"Lucro {curr.year}: {curr.net_income:.2f}"),
+        ("F2", "Caixa Operacional (FCO) > 0", ocf > 0 if ocf is not None else None,
+         f"FCO {curr.year}: {ocf:.2f}" if ocf is not None else "Sem dados"),
+        ("F3", "ROA em Expansão", compare(roa_curr, roa_prev, 1e-4), versus(roa_curr, roa_prev, "{:.1%}")),
+        ("F4", "Qualidade do Lucro (FCO > Lucro)", ocf >= curr.net_income if ocf is not None else None,
+         "Sem dados" if ocf is None else "Caixa confirma o lucro contábil" if ocf >= curr.net_income else "Accruals acima do caixa"),
+        ("F5", "Alavancagem Estável/Menor", leverage_ok, "Dív/Ativo " * (leverage_ok is not None) + versus(lev_curr, lev_prev, "{:.1%}")),
+        ("F6", "Cobertura de Caixa Estável/Maior", cash_ok,
+         "Sem dados" if cash_ok is None else "Liquidez preservada" if cash_ok else "Cobertura de caixa caiu"),
+        ("F7", "Geração de Caixa Livre (FCF > 0)", fcf > 0 if fcf is not None else None,
+         f"FCF {curr.year}: {fcf:.2f}" if fcf is not None else "Sem dados"),
+        ("F8", "Margem Operacional Estável/Maior", compare(m_curr, m_prev, 0.1), versus(m_curr, m_prev, "{:.1f}%")),
+        ("F9", "Giro do Ativo Estável/Maior", compare(at_curr, at_prev, 0.01), versus(at_curr, at_prev, "{:.2f}x")),
     ]
+    criteria = [PiotroskiCriterionOut(code=c, label=label, passed=ok, detail=detail) for c, label, ok, detail in checks]
     f_score = sum(1 for c in criteria if c.passed)
-    f_grade = "forte" if f_score >= 7 else ("moderado" if f_score >= 4 else "fraco")
-    piotroski = PiotroskiScoreOut(score=f_score, max_score=9, grade=f_grade, criteria=criteria)
+    evaluated = sum(1 for c in criteria if c.passed is not None)
+    f_ratio = f_score / evaluated
+    f_grade = "forte" if f_ratio >= 7 / 9 else "moderado" if f_ratio >= 4 / 9 else "fraco"
+    piotroski = PiotroskiScoreOut(score=f_score, max_score=evaluated, grade=f_grade, criteria=criteria)
 
     # 4. Altman Z-Score (guarded for financials/FIIs)
     if is_financial or is_fii:
@@ -320,7 +296,11 @@ def build_fundamental_pro_diagnostics(
         else:
             zone = "alerta"
             z_note = "Zona de alerta (Z < 1,81): balanço alavancado ou pressão de lucratividade."
-        altman = AltmanZScoreOut(z_score=z, zone=zone, note=z_note)
+        altman = AltmanZScoreOut(
+            z_score=z,
+            zone=zone,
+            note=f"{z_note} Versão adaptada: usa caixa, lucro do ano e patrimônio contábil no lugar das contas originais.",
+        )
     else:
         altman = AltmanZScoreOut(
             z_score=None,

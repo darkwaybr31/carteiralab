@@ -2,7 +2,7 @@ import calendar
 from datetime import date, timedelta
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import ASSET_CLASSES, Transaction
+from app.models import ASSET_CLASSES, Asset, Transaction
 from app.schemas import (
     AssetDividendItem,
     DividendsSummaryResponse,
@@ -10,6 +10,8 @@ from app.schemas import (
     ProjectedDividendMonth,
     UpcomingDividendEvent,
 )
+from app.services.balance import apply_to_quantity, factor_between, replay_key, share_adjustments
+from app.services.fiscal import INCOME_TYPES, income_net_brl
 from app.services.portfolio import build_portfolio_summary
 from app.services.screener import SCREENER_UNIVERSE
 
@@ -20,6 +22,25 @@ def _add_months(d: date, months: int) -> date:
     mo = m % 12 + 1
     last_day = calendar.monthrange(y, mo)[1]
     return date(y, mo, min(d.day, last_day))
+
+
+def _months_held(asset: Asset, today: date) -> int:
+    first = min((t.trade_date for t in asset.transactions if t.tx_type == "buy"), default=today)
+    return (today.year - first.year) * 12 + today.month - first.month
+
+
+def _shares_in_todays_units(asset: Asset, paid_on: date, today: date) -> float:
+    """Shares held when the income was paid, multiplied by the splits and bonuses that came later."""
+    if asset.asset_class == "renda_fixa":
+        return 0.0
+    held = 0.0
+    for tx in sorted(asset.transactions, key=lambda t: (*replay_key(t), t.id or 0)):
+        if tx.trade_date > paid_on:
+            break
+        # A sale on the payment day does not change the entitlement
+        if tx.trade_date < paid_on or tx.tx_type != "sell":
+            held = apply_to_quantity(held, tx.tx_type, tx.quantity)
+    return held * factor_between(share_adjustments(asset, today), paid_on, today)
 
 
 def _build_dividend_snowball_projection(
@@ -49,8 +70,11 @@ def _build_dividend_snowball_projection(
         basis = "historico"
         annual_brl = 0.0
 
-        if hist and hist["last_12m_brl"] > 0:
-            annual_brl = float(hist["last_12m_brl"])
+        if hist and hist["current_12m_brl"] > 0:
+            annual_brl = hist["current_12m_brl"]
+            if h.asset_class == "fiis" and hist["months_held"] < 12:
+                # FIIs pay every month: a short history covers only part of the year
+                annual_brl *= 12.0 / max(1, len(tx_months_by_asset.get(h.asset_id, ())))
             basis = "historico"
         elif cat and (cat.get("dpa_12m") or 0) > 0:
             fx = usd_brl if h.currency == "USD" else 1.0
@@ -131,8 +155,8 @@ def build_dividends_summary(db: Session) -> DividendsSummaryResponse:
 
     div_txs = (
         db.query(Transaction)
-        .options(joinedload(Transaction.asset))
-        .filter(Transaction.tx_type == "dividend")
+        .options(joinedload(Transaction.asset).selectinload(Asset.transactions))
+        .filter(Transaction.tx_type.in_(INCOME_TYPES))
         .order_by(Transaction.trade_date.asc(), Transaction.id.asc())
         .all()
     )
@@ -148,7 +172,7 @@ def build_dividends_summary(db: Session) -> DividendsSummaryResponse:
     tx_months_by_asset: dict[int, set[int]] = {}
 
     for tx in div_txs:
-        amount_brl = float(tx.quantity * tx.unit_price * tx.fx_rate)
+        amount_brl = income_net_brl(tx)
         total_received += amount_brl
         in_12m = tx.trade_date >= cutoff_12m
         if in_12m:
@@ -174,6 +198,8 @@ def build_dividends_summary(db: Session) -> DividendsSummaryResponse:
                 "asset": tx.asset,
                 "total_brl": 0.0,
                 "last_12m_brl": 0.0,
+                "current_12m_brl": 0.0,  # what today's position would have received in the last 12 months
+                "months_held": _months_held(tx.asset, today),
                 "count": 0,
                 "last_date": tx.trade_date,
             }
@@ -181,6 +207,10 @@ def build_dividends_summary(db: Session) -> DividendsSummaryResponse:
         bucket["total_brl"] += amount_brl
         if in_12m:
             bucket["last_12m_brl"] += amount_brl
+            holding = holdings_by_id.get(tx.asset_id)
+            if holding is not None and holding.quantity > 1e-9:
+                shares = _shares_in_todays_units(tx.asset, tx.trade_date, today) or tx.quantity
+                bucket["current_12m_brl"] += amount_brl / shares * holding.quantity
         bucket["count"] += 1
         if tx.trade_date > bucket["last_date"]:
             bucket["last_date"] = tx.trade_date
@@ -204,8 +234,8 @@ def build_dividends_summary(db: Session) -> DividendsSummaryResponse:
         holding = holdings_by_id.get(asset_id)
         cost_brl = holding.cost_basis_brl if holding else 0.0
         cur_brl = holding.current_value_brl if holding else 0.0
-        yoc = (b["last_12m_brl"] / cost_brl * 100.0) if cost_brl > 1e-6 else 0.0
-        dy = (b["last_12m_brl"] / cur_brl * 100.0) if cur_brl > 1e-6 else 0.0
+        yoc = (b["current_12m_brl"] / cost_brl * 100.0) if cost_brl > 1e-6 else 0.0
+        dy = (b["current_12m_brl"] / cur_brl * 100.0) if cur_brl > 1e-6 else 0.0
         share = (b["total_brl"] / total_received * 100.0) if total_received > 1e-6 else 0.0
 
         by_asset.append(
@@ -227,8 +257,9 @@ def build_dividends_summary(db: Session) -> DividendsSummaryResponse:
 
     by_asset.sort(key=lambda x: x.total_brl, reverse=True)
 
-    portfolio_yoc = (last_12m_total / summary.total_cost_brl * 100.0) if summary.total_cost_brl > 1e-6 else 0.0
-    portfolio_dy = (last_12m_total / summary.total_value_brl * 100.0) if summary.total_value_brl > 1e-6 else 0.0
+    current_12m_total = sum(b["current_12m_brl"] for b in asset_buckets.values())
+    portfolio_yoc = (current_12m_total / summary.total_cost_brl * 100.0) if summary.total_cost_brl > 1e-6 else 0.0
+    portfolio_dy = (current_12m_total / summary.total_value_brl * 100.0) if summary.total_value_brl > 1e-6 else 0.0
     top = by_asset[0] if by_asset else None
 
     projected_12m, projected_months, upcoming_events = _build_dividend_snowball_projection(

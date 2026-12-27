@@ -10,6 +10,15 @@ from app.services.market_data import infer_yahoo_symbol
 router = APIRouter(prefix="/api/assets", tags=["Assets"])
 
 
+def _unprocessable(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+
+
+def _validate_currency(asset_class: str, currency: str) -> None:
+    if asset_class in ("acoes_br", "fiis", "renda_fixa") and currency != "BRL":
+        raise _unprocessable("Ações, FIIs e renda fixa do Brasil são cotados em reais (BRL).")
+
+
 @router.get("", response_model=list[AssetOut])
 def list_assets(db: Session = Depends(get_db)):
     return db.query(Asset).order_by(Asset.asset_class, Asset.ticker).all()
@@ -25,10 +34,11 @@ def create_asset(payload: AssetCreate, db: Session = Depends(get_db)):
             detail=f"Ativo com ticker '{ticker}' já existe.",
         )
 
+    _validate_currency(payload.asset_class, payload.currency)
     yahoo_symbol = (
         payload.yahoo_symbol.strip().upper()
         if payload.yahoo_symbol
-        else infer_yahoo_symbol(ticker, payload.asset_class)
+        else infer_yahoo_symbol(ticker, payload.asset_class, payload.currency)
     )
 
     now = datetime.now(timezone.utc)
@@ -61,8 +71,27 @@ def update_asset(asset_id: int, payload: AssetUpdate, db: Session = Depends(get_
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ativo não encontrado.")
 
     data = payload.model_dump(exclude_unset=True)
-    if "last_price" in data and data["last_price"] is not None:
-        asset.last_price = data.pop("last_price")
+    asset_class = data.get("asset_class", asset.asset_class)
+    currency = data.get("currency", asset.currency)
+    _validate_currency(asset_class, currency)
+    if asset.transactions:
+        if currency != asset.currency:
+            raise _unprocessable("A moeda não pode mudar depois do primeiro lançamento: os valores registrados perderiam o sentido.")
+        if (asset_class == "renda_fixa") != (asset.asset_class == "renda_fixa"):
+            raise _unprocessable("Um ativo com lançamentos não pode mudar entre renda fixa e renda variável.")
+
+    if "sector" in data:
+        data["sector"] = data["sector"].strip() or "Geral"
+    if asset_class != "renda_fixa":
+        data.update(rf_indexer=None, rf_rate=None, rf_maturity_date=None)
+    if data.get("yahoo_symbol"):
+        data["yahoo_symbol"] = data["yahoo_symbol"].strip().upper()
+    elif asset.yahoo_symbol == infer_yahoo_symbol(asset.ticker, asset.asset_class, asset.currency) or "yahoo_symbol" in data:
+        data["yahoo_symbol"] = infer_yahoo_symbol(asset.ticker, asset_class, currency)
+
+    price = data.pop("last_price", None)
+    if price is not None and asset_class != "renda_fixa":
+        asset.last_price = price
         asset.price_source = "manual"
         asset.price_updated_at = datetime.now(timezone.utc)
 

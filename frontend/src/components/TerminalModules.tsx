@@ -49,6 +49,10 @@ function themeTokens(dark: boolean) {
   };
 }
 
+function formatBps(value: number | null): string {
+  return value === null ? '—' : `${value >= 0 ? '+' : ''}${value} bps`;
+}
+
 function OriginBadge({ origin, label }: { origin?: DataOrigin; label?: string }) {
   if (!origin) return null;
   const styles: Record<DataOrigin, { cls: string; text: string }> = {
@@ -556,7 +560,7 @@ export function TerminalFaView({
                         : 'bg-rose-500/20 text-rose-400'
                   }`}
                 >
-                  PIOTROSKI F-SCORE: {qd.piotroski.score}/{qd.piotroski.max_score} ({qd.piotroski.grade.toUpperCase()})
+                  PIOTROSKI ADAPTADO: {qd.piotroski.score}/{qd.piotroski.max_score} ({qd.piotroski.grade.toUpperCase()})
                 </span>
               )}
             </div>
@@ -673,13 +677,15 @@ export function TerminalFaView({
                   <div
                     key={c.code}
                     className={`flex items-center justify-between gap-2 rounded px-2.5 py-1.5 ${
-                      c.passed
+                      c.passed === null
+                        ? 'bg-slate-500/10 text-slate-400'
+                        : c.passed
                         ? 'bg-emerald-500/10 text-emerald-400'
                         : 'bg-rose-500/10 text-rose-400'
                     }`}
                   >
                     <span className="truncate font-bold">
-                      {c.passed ? '✓' : '✗'} {c.code} {c.label}
+                      {c.passed === null ? '–' : c.passed ? '✓' : '✗'} {c.code} {c.label}
                     </span>
                     <span className="shrink-0 opacity-80">{c.detail}</span>
                   </div>
@@ -961,15 +967,21 @@ export function TerminalYcrvView({
             </span>
             <OriginBadge
               origin={data.br_curve_origin}
-              label={data.br_curve_origin === 'live' ? 'BR: TESOURO DIRETO LIVE' : 'BR: SINTÉTICA'}
+              label={
+                data.br_curve_origin === 'live'
+                  ? 'BR: TESOURO DIRETO'
+                  : data.br_curve_origin === 'cached'
+                    ? 'BR: ÚLTIMA LEITURA'
+                    : 'BR: SEM FONTE'
+              }
             />
             <OriginBadge
               origin={data.us_curve_origin}
-              label={data.us_curve_origin === 'live' ? 'US: OPENBB v5 LIVE' : 'US: REFERÊNCIA'}
+              label={data.us_curve_origin === 'live' ? 'US: OPENBB v5 LIVE' : 'US: SEM FONTE'}
             />
             <OriginBadge
               origin={data.eu_curve_origin}
-              label={data.eu_curve_origin === 'live' ? 'EU: ECB LIVE' : 'EU: REFERÊNCIA'}
+              label={data.eu_curve_origin === 'live' ? 'EU: ECB LIVE' : 'EU: SEM FONTE'}
             />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
@@ -990,8 +1002,7 @@ export function TerminalYcrvView({
               REAL BR (IPCA+ &amp; BREAKEVEN)
             </button>
             <span className="rounded bg-amber-500/15 px-2 py-0.5 text-amber-400">
-              BR 10A−2A: {data.br_spread_10y_2y_bps >= 0 ? '+' : ''}
-              {data.br_spread_10y_2y_bps} bps
+              BR 10A−2A: {formatBps(data.br_spread_10y_2y_bps)}
             </span>
             <span
               className={`rounded px-2 py-0.5 ${
@@ -1000,8 +1011,7 @@ export function TerminalYcrvView({
                   : 'bg-sky-500/15 text-sky-400'
               }`}
             >
-              US 10Y−2Y: {data.us_spread_10y_2y_bps >= 0 ? '+' : ''}
-              {data.us_spread_10y_2y_bps} bps {data.us_inverted ? '(INVERTIDA)' : ''}
+              US 10Y−2Y: {formatBps(data.us_spread_10y_2y_bps)} {data.us_inverted ? '(INVERTIDA)' : ''}
             </span>
           </div>
         </div>
@@ -1061,7 +1071,7 @@ export function TerminalYcrvView({
                   <span className="font-mono text-[10px] font-bold text-slate-400">
                     {card.region} · {card.source}
                   </span>
-                  <OriginBadge origin={card.origin} label={card.origin === 'live' ? 'LIVE' : 'REF'} />
+                  <OriginBadge origin={card.origin} label={card.origin === 'live' ? 'LIVE' : 'SEM FONTE'} />
                 </div>
                 <div className="mt-1 font-mono text-xs font-semibold">{card.label}</div>
                 <div className="mt-1.5 flex items-baseline gap-2 font-mono tabular-nums">
@@ -1086,6 +1096,11 @@ export function TerminalYcrvView({
       )}
 
       {/* Boletim Focus (BCB Olinda) Consensus Expectations */}
+      {data.focus_origin === 'unavailable' && (
+        <div className={`rounded-xl border p-4 font-mono text-xs text-slate-500 ${t.panel}`}>
+          FOCUS // O Banco Central não respondeu agora. Tente novamente em alguns minutos.
+        </div>
+      )}
       {data.focus_expectations && data.focus_expectations.length > 0 && (
         <div className={`overflow-x-auto rounded-xl border p-4 ${t.panel}`}>
           <div className={`mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b pb-2 ${t.border}`}>
@@ -1094,7 +1109,7 @@ export function TerminalYcrvView({
             </span>
             <OriginBadge
               origin={data.focus_origin}
-              label={data.focus_origin === 'live' ? 'BCB FOCUS LIVE' : 'FOCUS REFERÊNCIA'}
+              label="BCB FOCUS LIVE"
             />
           </div>
           <table className="w-full border-collapse font-mono text-xs tabular-nums">
@@ -1154,9 +1169,14 @@ export function TerminalYcrvView({
               <Calendar className="h-3.5 w-3.5" />
               ECO // CALENDÁRIO ECONÔMICO
             </span>
-            <OriginBadge origin={data.calendar_origin} label="AGENDA REF." />
+            <OriginBadge origin={data.calendar_origin} />
           </div>
           <div className="space-y-2 font-mono text-[11px]">
+            {data.calendar.length === 0 && (
+              <div className="py-6 text-center text-slate-500">
+                Agenda indisponível. Conecte o OpenBB v5 para ver os próximos eventos.
+              </div>
+            )}
             {data.calendar.map((ev, idx) => (
               <div key={idx} className={`flex items-start justify-between gap-2 rounded-lg p-2.5 ${t.subtle}`}>
                 <div>
@@ -1244,7 +1264,9 @@ export function TerminalMostView({
             </span>
             <OriginBadge
               origin={data.data_origin}
-              label={data.data_origin === 'live' ? 'OPENBB v5 LIVE' : 'RADAR SIMULADO'}
+              label={
+                data.data_origin !== 'live' ? 'SEM FONTE' : data.provider === 'yahoo' ? 'YAHOO' : 'OPENBB v5 LIVE'
+              }
             />
           </div>
           <div className="flex gap-1 font-mono text-[10px]">
@@ -1262,6 +1284,13 @@ export function TerminalMostView({
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 font-mono sm:grid-cols-4 lg:grid-cols-6">
+          {heatFiltered.length === 0 && (
+            <div className="col-span-full py-8 text-center text-xs text-slate-500">
+              {data.heatmap.length === 0
+                ? 'Cotações indisponíveis. Verifique a conexão e tente novamente.'
+                : 'Nenhum ativo deste mercado na lista atual.'}
+            </div>
+          )}
           {heatFiltered.map((item) => (
             <button
               key={item.symbol}

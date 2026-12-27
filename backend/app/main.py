@@ -2,14 +2,17 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.database import Base, SessionLocal, engine
-from app.routers import assets, governance, news, openbb, portfolio, study, transactions
+from app.database import DB_PATH, SessionLocal
+from app.migrations import prepare_database
+from app.routers import assets, backup, governance, news, openbb, portfolio, study, transactions
+from app.security import LocalRequestGuard
+from app.services.backup import create_backup
 from app.services.seed import seed_sample_portfolio
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    prepare_database(DB_PATH, before_upgrade=lambda conn: create_backup(conn, "antes-migracao"))
     db = SessionLocal()
     try:
         seed_sample_portfolio(db, force=False)
@@ -36,6 +39,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Added last so it runs first, before CORS and routing.
+app.add_middleware(LocalRequestGuard)
 
 app.include_router(assets.router)
 app.include_router(transactions.router)
@@ -44,6 +49,7 @@ app.include_router(study.router)
 app.include_router(news.router)
 app.include_router(openbb.router)
 app.include_router(governance.router)
+app.include_router(backup.router)
 
 
 @app.get("/api/health", tags=["Health"])

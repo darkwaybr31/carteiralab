@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
@@ -11,85 +11,33 @@ from app.schemas import (
     B3ImportPreviewResponse,
     TransactionCreate,
     TransactionOut,
+    TransactionUpdate,
 )
+from app.services.balance import InsufficientBalanceError, validate_balance_sequence
 from app.services.b3_importer import (
     commit_b3_import,
     decode_b3_preview_payload,
     preview_b3_import,
 )
-from app.services.fixed_income import calculate_fixed_income_position
-from app.services.market_data import get_indicators_dict
+from app.services.price_check import price_warnings
 
 router = APIRouter(prefix="/api/transactions", tags=["Transactions"])
 
 
-def _validate_asset_balance_sequence(
-    db: Session,
-    asset: Asset,
-    candidate_txs: list[Transaction],
-) -> None:
-    """Ensure no sell exceeds available position at any point in chronological order."""
-    ordered = sorted(
-        candidate_txs,
-        key=lambda t: (
-            t.trade_date,
-            0 if t.tx_type == "buy" else 1 if t.tx_type in ("split", "bonus") else 2,
-            t.id or 10**9,
-        ),
-    )
-    if asset.asset_class == "renda_fixa":
-        ind_values, _, _ = get_indicators_dict(db)
-        cdi_ann = ind_values["CDI_ANNUAL"]
-        ipca_ann = ind_values["IPCA_ANNUAL"]
-        so_far: list[Transaction] = []
-        for tx in ordered:
-            if tx.tx_type == "sell":
-                _, _, cur_val = calculate_fixed_income_position(
-                    asset=asset,
-                    transactions=so_far,
-                    cdi_annual=cdi_ann,
-                    ipca_annual=ipca_ann,
-                    as_of=tx.trade_date,
-                )
-                redeem_brl = (tx.quantity * tx.unit_price) * tx.fx_rate
-                if redeem_brl > cur_val + 0.05:
-                    raise HTTPException(
-                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                        detail=(
-                            f"Saldo insuficiente para resgatar R$ {redeem_brl:.2f} de {asset.ticker} "
-                            f"em {tx.trade_date.isoformat()} (valor disponível na curva: R$ {cur_val:.2f})."
-                        ),
-                    )
-            so_far.append(tx)
-        return
-
-    qty = 0.0
-    for tx in ordered:
-        if tx.tx_type == "buy":
-            qty += tx.quantity
-        elif tx.tx_type == "split" and qty > 1e-9 and tx.quantity > 0:
-            qty *= tx.quantity
-        elif tx.tx_type == "bonus" and tx.quantity > 0:
-            qty += tx.quantity
-        elif tx.tx_type == "sell":
-            if tx.quantity > qty + 1e-6:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=(
-                        f"Saldo insuficiente para vender {tx.quantity:g} de {asset.ticker} "
-                        f"em {tx.trade_date.isoformat()} (saldo disponível: {max(0.0, qty):g})."
-                    ),
-                )
-            qty = max(0.0, qty - tx.quantity)
+def _validate_balance(db: Session, asset: Asset, transactions: list[Transaction]) -> None:
+    try:
+        validate_balance_sequence(db, asset, transactions)
+    except InsufficientBalanceError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
 
-def _serialize_tx(tx: Transaction) -> TransactionOut:
+def _serialize_tx(tx: Transaction, price_warning: str | None = None) -> TransactionOut:
     if tx.tx_type == "split":
         total_native = 0.0
     elif tx.tx_type == "bonus":
         total_native = tx.quantity * max(0.0, tx.unit_price)
     else:
-        total_native = tx.quantity * tx.unit_price + (tx.fees if tx.tx_type == "buy" else -tx.fees if tx.tx_type == "sell" else 0.0)
+        total_native = tx.quantity * tx.unit_price + (tx.fees if tx.tx_type == "buy" else -tx.fees if tx.tx_type in ("sell", "jcp") else 0.0)
     total_brl = total_native * tx.fx_rate
     return TransactionOut(
         id=tx.id,
@@ -107,7 +55,28 @@ def _serialize_tx(tx: Transaction) -> TransactionOut:
         total_native=round(total_native, 2),
         total_brl=round(total_brl, 2),
         notes=tx.notes,
+        price_warning=price_warning,
     )
+
+
+def _validate_rules(asset: Asset, payload: TransactionUpdate) -> None:
+    if payload.trade_date > date.today():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A data da transação não pode ser futura.",
+        )
+
+    if payload.tx_type == "jcp":
+        if asset.asset_class != "acoes_br":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="JCP só se aplica a ações brasileiras. Use Provento / Dividendo para os demais ativos.",
+            )
+        if payload.fees > payload.quantity * payload.unit_price:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="O IR retido não pode ser maior que o valor bruto do JCP.",
+            )
 
 
 @router.get("", response_model=list[TransactionOut])
@@ -118,7 +87,8 @@ def list_transactions(db: Session = Depends(get_db)):
         .order_by(Transaction.trade_date.desc(), Transaction.id.desc())
         .all()
     )
-    return [_serialize_tx(tx) for tx in rows]
+    warnings = price_warnings(db, rows)
+    return [_serialize_tx(tx, warnings.get(tx.id)) for tx in rows]
 
 
 @router.post("", response_model=TransactionOut, status_code=status.HTTP_201_CREATED)
@@ -127,6 +97,7 @@ def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)
     if not asset:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ativo não encontrado.")
 
+    _validate_rules(asset, payload)
     fx_rate = 1.0 if asset.currency == "BRL" else payload.fx_rate
     tx = Transaction(
         asset_id=asset.id,
@@ -138,13 +109,14 @@ def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)
         fx_rate=fx_rate,
         notes=payload.notes,
     )
-    if payload.tx_type == "sell":
+    # A reverse split dated before an existing sale can also leave that sale uncovered.
+    if payload.tx_type in ("sell", "split"):
         existing_txs = (
             db.query(Transaction)
             .filter(Transaction.asset_id == asset.id)
             .all()
         )
-        _validate_asset_balance_sequence(db, asset, [*existing_txs, tx])
+        _validate_balance(db, asset, [*existing_txs, tx])
 
     db.add(tx)
 
@@ -157,7 +129,34 @@ def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)
     db.commit()
     db.refresh(tx)
     tx.asset = asset
-    return _serialize_tx(tx)
+    return _serialize_tx(tx, price_warnings(db, [tx]).get(tx.id))
+
+
+@router.put("/{tx_id}", response_model=TransactionOut)
+def update_transaction(tx_id: int, payload: TransactionUpdate, db: Session = Depends(get_db)):
+    """Replace every field of a transaction except its asset."""
+    tx = db.get(Transaction, tx_id)
+    if not tx:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transação não encontrada.")
+    asset = tx.asset
+    _validate_rules(asset, payload)
+
+    values = payload.model_dump()
+    if asset.currency == "BRL":
+        values["fx_rate"] = 1.0
+    changes_position = any(getattr(tx, key) != value for key, value in values.items() if key not in ("notes", "fees"))
+    for key, value in values.items():
+        setattr(tx, key, value)
+    if changes_position:
+        try:
+            _validate_balance(db, asset, list(asset.transactions))
+        except HTTPException:
+            db.rollback()
+            raise
+
+    db.commit()
+    db.refresh(tx)
+    return _serialize_tx(tx, price_warnings(db, [tx]).get(tx.id))
 
 
 @router.delete("/{tx_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -173,7 +172,7 @@ def delete_transaction(tx_id: int, db: Session = Depends(get_db)):
                 .filter(Transaction.asset_id == tx.asset_id, Transaction.id != tx.id)
                 .all()
             )
-            _validate_asset_balance_sequence(db, asset, remaining)
+            _validate_balance(db, asset, remaining)
     db.delete(tx)
     db.commit()
 
@@ -196,4 +195,8 @@ def post_import_b3_preview(payload: B3ImportPreviewRequest, db: Session = Depend
 
 @router.post("/import-b3/commit", response_model=B3ImportCommitResponse)
 def post_import_b3_commit(payload: B3ImportCommitRequest, db: Session = Depends(get_db)):
-    return commit_b3_import(db, payload)
+    try:
+        return commit_b3_import(db, payload)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc

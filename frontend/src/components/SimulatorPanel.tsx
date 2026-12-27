@@ -13,7 +13,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { PortfolioSummary, SimulationResponse } from '../types';
-import { formatBRL, formatPct } from '../utils/format';
+import { formatBRL, formatDecimal, formatPct } from '../utils/format';
 
 interface SimulatorPanelProps {
   summary: PortfolioSummary;
@@ -153,10 +153,10 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
 
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="simulator-panel-1" className="block text-xs font-semibold text-slate-700">
               Patrimônio Inicial (R$)
             </label>
-            <input
+            <input id="simulator-panel-1"
               type="number"
               min={0}
               step={1000}
@@ -167,10 +167,10 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="simulator-panel-2" className="block text-xs font-semibold text-slate-700">
               Aporte Mensal (R$)
             </label>
-            <input
+            <input id="simulator-panel-2"
               type="number"
               min={0}
               step={250}
@@ -181,11 +181,11 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
           </div>
 
           <div>
-            <label className="flex items-center justify-between text-xs font-semibold text-slate-700">
+            <label htmlFor="simulator-panel-3" className="flex items-center justify-between text-xs font-semibold text-slate-700">
               <span>Horizonte</span>
               <span className="font-bold text-violet-700 tabular-nums">{years} anos</span>
             </label>
-            <input
+            <input id="simulator-panel-3"
               type="range"
               min={3}
               max={35}
@@ -196,10 +196,10 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="simulator-panel-4" className="block text-xs font-semibold text-slate-700">
               Meta de Renda Passiva (R$/mês hoje)
             </label>
-            <input
+            <input id="simulator-panel-4"
               type="number"
               min={0}
               step={500}
@@ -210,10 +210,10 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="simulator-panel-5" className="block text-xs font-semibold text-slate-700">
               Retorno Esperado (% a.a. nominal)
             </label>
-            <input
+            <input id="simulator-panel-5"
               type="number"
               min={0}
               max={35}
@@ -225,10 +225,10 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="simulator-panel-6" className="block text-xs font-semibold text-slate-700">
               Inflação Esperada (% a.a.)
             </label>
-            <input
+            <input id="simulator-panel-6"
               type="number"
               min={0}
               max={15}
@@ -240,10 +240,10 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="simulator-panel-7" className="block text-xs font-semibold text-slate-700">
               Volatilidade Anual (% — Monte Carlo)
             </label>
-            <input
+            <input id="simulator-panel-7"
               type="number"
               min={0}
               max={50}
@@ -256,10 +256,10 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700">
+              <label htmlFor="simulator-panel-8" className="block text-[11px] font-semibold text-slate-700">
                 Reajuste Aporte %
               </label>
-              <input
+              <input id="simulator-panel-8"
                 type="number"
                 min={0}
                 max={20}
@@ -270,10 +270,10 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700">
+              <label htmlFor="simulator-panel-9" className="block text-[11px] font-semibold text-slate-700">
                 Retirada (SWR %)
               </label>
-              <input
+              <input id="simulator-panel-9"
                 type="number"
                 min={2}
                 max={10}
@@ -355,7 +355,7 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
                       : 'text-rose-600'
                 }`}
               >
-                {s.success_probability_pct.toFixed(1).replace('.', ',')}%
+                {formatDecimal(s.success_probability_pct, 1)}%
               </div>
               <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
                 Meta ({formatBRL(s.target_patrimony_real_brl)}):{' '}
@@ -403,8 +403,8 @@ export function SimulatorPanel({ summary, portfolioVersion }: SimulatorPanelProp
                   <YAxis
                     tickFormatter={(v) =>
                       v >= 1_000_000
-                        ? `R$ ${(Number(v) / 1_000_000).toFixed(1)}M`
-                        : `R$ ${(Number(v) / 1000).toFixed(0)}k`
+                        ? `R$ ${formatDecimal(Number(v) / 1_000_000, 1)}M`
+                        : `R$ ${formatDecimal(Number(v) / 1000, 0)}k`
                     }
                     tick={{ fontSize: 11, fill: '#64748b' }}
                     axisLine={false}

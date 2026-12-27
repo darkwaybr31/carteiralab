@@ -16,7 +16,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { QuantLabResponse } from '../types';
-import { formatBRL, formatPct } from '../utils/format';
+import { formatBRL, formatDecimal, formatPct } from '../utils/format';
 
 interface QuantLabSectionProps {
   portfolioVersion: number;
@@ -225,7 +225,7 @@ export function QuantLabSection({ portfolioVersion }: QuantLabSectionProps) {
                     <Tooltip
                       cursor={{ strokeDasharray: '3 3' }}
                       formatter={(val, name) => [
-                        `${Number(val).toFixed(2)}${String(name).includes('Sharpe') ? '' : '%'}`,
+                        `${formatDecimal(Number(val), 2)}${String(name).includes('Sharpe') ? '' : '%'}`,
                         String(name),
                       ]}
                     />
@@ -265,7 +265,7 @@ export function QuantLabSection({ portfolioVersion }: QuantLabSectionProps) {
                       </div>
                       <div>
                         <div className="text-[10px] text-slate-500">Sharpe</div>
-                        <div className="font-bold text-indigo-700">{st.sharpe_ratio.toFixed(2)}</div>
+                        <div className="font-bold text-indigo-700">{formatDecimal(st.sharpe_ratio, 2)}</div>
                       </div>
                     </div>
                     <div className="mt-2.5 space-y-1">
@@ -275,7 +275,7 @@ export function QuantLabSection({ portfolioVersion }: QuantLabSectionProps) {
                         .map(([tk, wt]) => (
                           <div key={tk} className="flex justify-between text-[11px] tabular-nums">
                             <span className="font-medium text-slate-600">{tk}</span>
-                            <span className="font-semibold text-slate-900">{wt.toFixed(1)}%</span>
+                            <span className="font-semibold text-slate-900">{formatDecimal(wt, 1)}%</span>
                           </div>
                         ))}
                     </div>
@@ -295,17 +295,21 @@ export function QuantLabSection({ portfolioVersion }: QuantLabSectionProps) {
               <div className="text-[11px] uppercase text-slate-500">Alpha Anualizado (α)</div>
               <div
                 className={`mt-1 text-2xl font-bold tabular-nums ${
-                  data.fama_french.alpha_annualized_pct >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                  (data.fama_french.alpha_annualized_pct ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'
                 }`}
               >
-                {formatPct(data.fama_french.alpha_annualized_pct, true)}
+                {data.fama_french.alpha_annualized_pct !== null
+                  ? formatPct(data.fama_french.alpha_annualized_pct, true)
+                  : 'Indisponível'}
               </div>
               <div className="mt-0.5 text-[11px] text-slate-500">Retorno não explicado pelos fatores</div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
               <div className="text-[11px] uppercase text-slate-500">Poder Explicativo (R²)</div>
               <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-                {(data.fama_french.r_squared * 100).toFixed(1)}%
+                {data.fama_french.r_squared !== null
+                  ? `${formatDecimal(data.fama_french.r_squared * 100, 1)}%`
+                  : 'Indisponível'}
               </div>
               <div className="mt-0.5 text-[11px] text-slate-500">
                 {data.fama_french.observations} observações mensais
@@ -329,7 +333,7 @@ export function QuantLabSection({ portfolioVersion }: QuantLabSectionProps) {
                 <XAxis dataKey="factor" tick={{ fontSize: 11, fill: '#475569', fontWeight: 700 }} />
                 <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
                 <ReferenceLine y={0} stroke="#94a3b8" />
-                <Tooltip formatter={(v) => [`β = ${Number(v).toFixed(2)}`, 'Exposição']} />
+                <Tooltip formatter={(v) => [`β = ${formatDecimal(Number(v), 2)}`, 'Exposição']} />
                 <Bar dataKey="beta" name="Beta Fatorial" radius={[6, 6, 0, 0]} maxBarSize={56}>
                   {data.fama_french.factors.map((f) => (
                     <Cell key={f.factor} fill={f.beta >= 0 ? '#2563eb' : '#f59e0b'} />
@@ -348,7 +352,7 @@ export function QuantLabSection({ portfolioVersion }: QuantLabSectionProps) {
                   </span>
                   <span className="rounded bg-slate-100 px-2 py-0.5 font-mono font-bold text-slate-800 tabular-nums">
                     β {f.beta >= 0 ? '+' : ''}
-                    {f.beta.toFixed(2)}
+                    {formatDecimal(f.beta, 2)}
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-600">{f.interpretation}</p>

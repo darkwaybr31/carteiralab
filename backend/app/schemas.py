@@ -1,18 +1,36 @@
 from datetime import date, datetime
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, Literal
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
 
 AssetClassLiteral = Literal["acoes_br", "fiis", "renda_fixa", "internacional", "cripto"]
 CurrencyLiteral = Literal["BRL", "USD"]
 RfIndexerLiteral = Literal["PRE", "CDI", "IPCA"]
-TxTypeLiteral = Literal["buy", "sell", "dividend", "split", "bonus"]
+# For "jcp", quantity x unit_price is the gross amount and fees is the income tax withheld at source.
+TxTypeLiteral = Literal["buy", "sell", "dividend", "jcp", "split", "bonus"]
+
+
+def _clean_text(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
+
+
+def _iso_date_or_none(value: str | None) -> str | None:
+    if value is None or not value.strip():
+        return None
+    try:
+        return date.fromisoformat(value.strip()).isoformat()
+    except ValueError:
+        raise ValueError("Data de vencimento inválida. Use o formato AAAA-MM-DD.") from None
+
+
+RequiredText = Annotated[str, BeforeValidator(_clean_text), Field(min_length=1)]
+MaturityDate = Annotated[str | None, AfterValidator(_iso_date_or_none)]
 
 
 class AssetCreate(BaseModel):
-    ticker: str = Field(..., min_length=1, max_length=32)
+    ticker: RequiredText = Field(..., max_length=32)
     yahoo_symbol: str | None = Field(default=None, max_length=40)
-    name: str = Field(..., min_length=1, max_length=120)
+    name: RequiredText = Field(..., max_length=120)
     asset_class: AssetClassLiteral
     currency: CurrencyLiteral = "BRL"
     sector: str = Field(default="Geral", max_length=64)
@@ -20,21 +38,23 @@ class AssetCreate(BaseModel):
     thesis_notes: str | None = None
     rf_indexer: RfIndexerLiteral | None = None
     rf_rate: float | None = Field(default=None, ge=0.0, le=500.0)
-    rf_maturity_date: str | None = None
+    rf_maturity_date: MaturityDate = None
     last_price: float | None = Field(default=None, gt=0.0)
 
 
 class AssetUpdate(BaseModel):
+    """Omitted fields keep their value; only the nullable ones accept an explicit null."""
+
     yahoo_symbol: str | None = Field(default=None, max_length=40)
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    asset_class: AssetClassLiteral | None = None
-    currency: CurrencyLiteral | None = None
-    sector: str | None = Field(default=None, max_length=64)
-    target_score: float | None = Field(default=None, ge=0.0, le=10.0)
+    name: RequiredText = Field(default="", max_length=120)
+    asset_class: AssetClassLiteral = "acoes_br"
+    currency: CurrencyLiteral = "BRL"
+    sector: str = Field(default="Geral", max_length=64)
+    target_score: float = Field(default=5.0, ge=0.0, le=10.0)
     thesis_notes: str | None = None
     rf_indexer: RfIndexerLiteral | None = None
     rf_rate: float | None = Field(default=None, ge=0.0, le=500.0)
-    rf_maturity_date: str | None = None
+    rf_maturity_date: MaturityDate = None
     last_price: float | None = Field(default=None, gt=0.0)
 
 
@@ -58,8 +78,7 @@ class AssetOut(BaseModel):
     price_source: str
 
 
-class TransactionCreate(BaseModel):
-    asset_id: int
+class TransactionUpdate(BaseModel):
     tx_type: TxTypeLiteral
     trade_date: date
     quantity: float = Field(..., gt=0.0)
@@ -67,6 +86,10 @@ class TransactionCreate(BaseModel):
     fees: float = Field(default=0.0, ge=0.0)
     fx_rate: float = Field(default=1.0, gt=0.0)
     notes: str | None = Field(default=None, max_length=255)
+
+
+class TransactionCreate(TransactionUpdate):
+    asset_id: int
 
 
 class TransactionOut(BaseModel):
@@ -87,6 +110,7 @@ class TransactionOut(BaseModel):
     total_native: float
     total_brl: float
     notes: str | None
+    price_warning: str | None = None
 
 
 class AllocationTargetItem(BaseModel):
@@ -121,6 +145,7 @@ class HoldingPosition(BaseModel):
     rf_indexer: str | None
     rf_rate: float | None
     rf_maturity_date: str | None
+    is_closed: bool = False  # bought and fully sold
     quantity: float
     avg_price_native: float
     current_price_native: float
@@ -214,8 +239,20 @@ class RebalanceResponse(BaseModel):
 class QuoteRefreshResponse(BaseModel):
     updated_assets: int
     failed_assets: list[str]
+    failed_sources: list[str] = []  # indicators that kept an older value
     history_points_saved: int = 0
     indicators: MarketIndicatorsOut
+
+
+class MissingCorporateEventOut(BaseModel):
+    id: int
+    asset_id: int
+    ticker: str
+    event_date: date
+    factor: float
+    quantity_before: float
+    suggested_type: Literal["split", "bonus"]
+    suggested_quantity: float  # factor for a split, new shares for a bonus
 
 
 class PerformancePoint(BaseModel):
@@ -244,6 +281,7 @@ class AttributionRowOut(BaseModel):
     price_return_brl: float
     dividends_brl: float
     fx_effect_brl: float
+    realized_brl: float = 0.0
     total_pnl_brl: float
     contribution_pct: float
 
@@ -252,6 +290,7 @@ class PerformanceAttributionOut(BaseModel):
     total_price_return_brl: float
     total_dividends_brl: float
     total_fx_effect_brl: float
+    total_realized_brl: float = 0.0
     total_pnl_brl: float
     by_class: list[AttributionRowOut] = []
     top_contributors: list[AttributionRowOut] = []
@@ -348,7 +387,7 @@ class DividendsSummaryResponse(BaseModel):
 
 class MonthlyTaxRowOut(BaseModel):
     month: str  # YYYY-MM
-    regime: Literal["acoes_br", "fiis", "cripto_br"]
+    regime: Literal["acoes_br", "etf_bdr", "day_trade", "fiis", "cripto_br"]
     darf_code: str
     gross_sales_brl: float
     realized_pnl_brl: float
@@ -358,6 +397,15 @@ class MonthlyTaxRowOut(BaseModel):
     tax_due_brl: float
     exempt: bool
     note: str
+
+
+class DarfMonthOut(BaseModel):
+    month: str  # YYYY-MM
+    darf_code: str
+    tax_brl: float
+    carried_in_brl: float
+    payable_brl: float  # 0 while the accumulated amount is under R$ 10
+    due_date: date
 
 
 class AnnualExteriorTaxRowOut(BaseModel):
@@ -392,8 +440,9 @@ class IrpfPositionRowOut(BaseModel):
     rfb_code: str
     quantity: float
     avg_cost_brl: float
+    previous_cost_brl: float  # on December 31st of the previous year
     total_cost_brl: float
-    current_value_brl: float
+    current_value_brl: float | None  # only when the position date is today
     discrimination: str
 
 
@@ -401,6 +450,7 @@ class TaxReportResponse(BaseModel):
     reference_year: int
     crypto_custody: Literal["nacional", "exterior"]
     current_month: str
+    position_date: date
     acoes_month_sales_brl: float
     acoes_exemption_limit_brl: float = 20000.0
     acoes_remaining_exempt_brl: float
@@ -409,6 +459,7 @@ class TaxReportResponse(BaseModel):
     cripto_exemption_limit_brl: float = 35000.0
     cripto_remaining_exempt_brl: float
     loss_carryforward_acoes_brl: float
+    loss_carryforward_day_trade_brl: float
     loss_carryforward_fiis_brl: float
     loss_carryforward_exterior_brl: float
     total_darf_due_year_brl: float
@@ -416,10 +467,15 @@ class TaxReportResponse(BaseModel):
     exempt_dividends_year_brl: float
     exempt_fii_income_year_brl: float
     exterior_dividends_year_brl: float
+    bdr_dividends_year_brl: float
+    jcp_gross_year_brl: float
+    jcp_withheld_year_brl: float
     monthly_apurations: list[MonthlyTaxRowOut] = []
+    darf_schedule: list[DarfMonthOut] = []
     exterior_annual: list[AnnualExteriorTaxRowOut] = []
     harvest_opportunities: list[TaxLossHarvestCandidateOut] = []
     irpf_positions: list[IrpfPositionRowOut] = []
+    warnings: list[str] = []
     disclaimer: str
 
 
@@ -512,6 +568,8 @@ class ScreenerItem(BaseModel):
     currency: CurrencyLiteral
     sector: str
     price: float
+    price_from_catalog: bool = False
+    fundamentals_source: str = "Catálogo"  # or "CVM 2025"
     pe_ratio: float | None = None
     pb_ratio: float | None = None
     ev_ebitda: float | None = None
@@ -593,8 +651,9 @@ class CvmSyncResponse(BaseModel):
 
 class B3ImportPreviewRequest(BaseModel):
     filename: str = Field(..., min_length=1, max_length=180)
-    content_base64: str | None = None
-    content_text: str | None = None
+    # 20 MB file, with base64 overhead
+    content_base64: str | None = Field(default=None, max_length=28_000_000)
+    content_text: str | None = Field(default=None, max_length=20_000_000)
 
 
 class B3ImportRowOut(BaseModel):
@@ -605,15 +664,19 @@ class B3ImportRowOut(BaseModel):
     asset_class: AssetClassLiteral
     currency: CurrencyLiteral = "BRL"
     tx_type: TxTypeLiteral
-    quantity: float
-    unit_price: float
-    fees: float = 0.0
+    quantity: float = Field(..., gt=0.0)
+    unit_price: float = Field(..., ge=0.0)
+    fees: float = Field(default=0.0, ge=0.0)
     total_brl: float
     notes: str | None = None
     raw_movement: str | None = None
     is_duplicate: bool = False
     asset_exists: bool = False
     warning: str | None = None
+    # The row is ambiguous and must be confirmed by the user before it is imported.
+    needs_review: bool = False
+    # Identical transactions already stored at preview time; lets commit detect a repeated submit.
+    known_matches: int = Field(default=0, ge=0)
 
 
 class B3ImportPreviewResponse(BaseModel):
@@ -628,7 +691,7 @@ class B3ImportPreviewResponse(BaseModel):
 
 
 class B3ImportCommitRequest(BaseModel):
-    rows: list[B3ImportRowOut]
+    rows: list[B3ImportRowOut] = Field(..., max_length=50_000)
     skip_duplicates: bool = True
     create_missing_assets: bool = True
 
@@ -1051,7 +1114,7 @@ class WaccEvaOut(BaseModel):
 class PiotroskiCriterionOut(BaseModel):
     code: str
     label: str
-    passed: bool
+    passed: bool | None  # None: no data to evaluate
     detail: str
 
 
@@ -1172,8 +1235,8 @@ class PeerComparisonOut(BaseModel):
 class YieldCurvePoint(BaseModel):
     maturity: str
     years: float
-    br_rate_pct: float
-    us_rate_pct: float
+    br_rate_pct: float | None = None
+    us_rate_pct: float | None = None
     eu_rate_pct: float | None = None
     br_real_rate_pct: float | None = None
     br_breakeven_pct: float | None = None
@@ -1208,7 +1271,7 @@ class MacroStatItem(BaseModel):
 
 class EconomicEventItem(BaseModel):
     date: str
-    country: Literal["BR", "US"]
+    country: str
     event: str
     impact: Literal["alto", "medio", "baixo"]
     consensus: str
@@ -1224,8 +1287,8 @@ class YieldCurveMacroOut(BaseModel):
     calendar_origin: DataOriginLiteral = "reference"
     focus_origin: DataOriginLiteral = "reference"
     br_curve_note: str | None = None
-    br_spread_10y_2y_bps: int
-    us_spread_10y_2y_bps: int
+    br_spread_10y_2y_bps: int | None = None
+    us_spread_10y_2y_bps: int | None = None
     us_inverted: bool
     br_real_rate_pct: float
     curve: list[YieldCurvePoint]
@@ -1421,8 +1484,8 @@ class FamaFrenchReportOut(BaseModel):
     data_origin: DataOriginLiteral
     provider: str
     observations: int
-    alpha_annualized_pct: float
-    r_squared: float
+    alpha_annualized_pct: float | None = None
+    r_squared: float | None = None
     factors: list[FamaFrenchFactorBetaOut] = []
     note: str
 
@@ -1480,7 +1543,7 @@ class IpsCheckItemOut(BaseModel):
 class PolicyStatementOut(PolicyStatementUpdate):
     id: int = 1
     updated_at: datetime | None = None
-    adherence_score_pct: int = 100
+    adherence_score_pct: int | None = None  # None while the portfolio is empty
     checks: list[IpsCheckItemOut] = []
 
 
@@ -1552,5 +1615,14 @@ class AlertRuleEvaluatedOut(BaseModel):
     created_at: datetime | None = None
 
 
+class BackupInfoOut(BaseModel):
+    name: str
+    created_at: datetime
+    reason: str
+    reason_label: str
+    size_bytes: int
 
 
+class BackupRestoreOut(BaseModel):
+    restored: bool
+    safety_backup: str

@@ -432,7 +432,7 @@ export function TerminalWorkspace({
         sector: 'Terminal Watchlist',
         target_score: 5,
         thesis_notes: 'Adicionado via CarteiraLab Terminal (OpenBB).',
-        last_price: terminal.quote.price,
+        last_price: terminal.data_origin === 'live' ? terminal.quote.price : null,
       });
       onNotify(`${ticker} adicionado à carteira!`);
     } finally {
@@ -445,9 +445,10 @@ export function TerminalWorkspace({
   const techSum = terminal?.technical_summary;
   const currency = quote?.currency || 'BRL';
   const isMarketWideFn = activeFn === 'YCRV' || activeFn === 'MOST' || activeFn === 'PORT';
+  const isSplit = splitMode && !isMarketWideFn;
 
   const shellBg = terminalDark
-    ? 'bg-[#06090f] text-slate-100'
+    ? 'terminal-dark bg-[#06090f] text-slate-100'
     : 'terminal-light bg-slate-100 text-slate-900';
   const panelBg = terminalDark ? 'border-[#1a2335] bg-[#0b101b]' : 'border-slate-200 bg-white';
   const subtleBg = terminalDark ? 'bg-[#101726]' : 'bg-slate-50';
@@ -531,6 +532,7 @@ export function TerminalWorkspace({
                     blurTimerRef.current = window.setTimeout(() => setShowSuggestions(false), 180);
                   }}
                   onChange={(e) => setCommandInput(e.target.value)}
+                  aria-label="Linha de comando do Terminal"
                   placeholder="Comando: ITUB4 FA | WEGE3 RV | YCRV | MOST | WEGE3 COMP IBOV  [/]"
                   className={`w-full rounded-l-lg border py-1.5 pr-3 pl-9 font-mono text-xs font-semibold uppercase tracking-wide focus:outline-none ${
                     terminalDark
@@ -633,6 +635,7 @@ export function TerminalWorkspace({
             </button>
 
             <select
+              aria-label="Provedor de dados"
               value={provider}
               onChange={(e) => setProvider(e.target.value as OpenBBProvider)}
               className={`rounded-lg border px-2 py-1.5 font-mono text-xs font-semibold ${
@@ -787,7 +790,14 @@ export function TerminalWorkspace({
 
         <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-12">
           {/* MAIN STAGE (8 cols on security screens, 12 cols on PORT/YCRV/MOST) */}
-          <div className={`space-y-3.5 ${isMarketWideFn ? 'xl:col-span-12' : 'xl:col-span-8'}`}>
+          <div
+            className={
+              isSplit
+                ? 'grid items-start gap-3.5 xl:col-span-12 xl:grid-cols-2'
+                : `space-y-3.5 ${isMarketWideFn ? 'xl:col-span-12' : 'xl:col-span-8'}`
+            }
+          >
+            <div className="min-w-0 space-y-3.5">
             {/* Active Security Header Bar (shown on security-level functions GP, DES, FA, RV, CN) */}
             {!isMarketWideFn && (
               <div className={`rounded-xl border p-4 ${panelBg}`}>
@@ -1340,9 +1350,11 @@ export function TerminalWorkspace({
               />
             )}
 
+            </div>
+
             {/* Split View Secondary Analytical Panel */}
-            {splitMode && !isMarketWideFn && (
-              <div className={`rounded-xl border p-3 ${panelBg}`}>
+            {isSplit && (
+              <div className={`min-w-0 rounded-xl border p-3 ${panelBg}`}>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-inherit pb-2">
                   <span className="font-mono text-[11px] font-bold text-amber-500">
                     SPLIT // PAINEL ANALÍTICO PARALELO ({activeSymbol})
@@ -1411,7 +1423,7 @@ export function TerminalWorkspace({
 
           {/* RIGHT SIDEBAR (4 cols on security-focused screens) */}
           {!isMarketWideFn && (
-            <div className="space-y-3.5 xl:col-span-4">
+            <div className={isSplit ? 'grid gap-3.5 md:grid-cols-2 xl:col-span-12' : 'space-y-3.5 xl:col-span-4'}>
               {/* Active Portfolio Position Card — only visible when Portfolio Overlay is explicitly ON */}
               {portfolioOverlayEnabled && overlay?.in_portfolio && (
                 <div className={`rounded-xl border p-4 ${panelBg}`}>

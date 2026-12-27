@@ -69,6 +69,7 @@ export function HoldingsTable({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Buscar ativo"
             placeholder="Buscar ticker, nome ou setor..."
             className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none"
           />
@@ -136,6 +137,14 @@ export function HoldingsTable({
                             >
                               {meta.label.replace(' (B3)', '')}
                             </span>
+                            {h.is_closed && (
+                              <span
+                                title="Totalmente vendido: não entra na meta nem recebe sugestão de aporte. Uma nova compra o reativa."
+                                className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                              >
+                                Encerrado
+                              </span>
+                            )}
                             {h.rf_indexer && h.rf_rate !== null && (
                               <span className="rounded-md bg-emerald-100/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
                                 {h.rf_indexer === 'CDI'
@@ -214,12 +223,13 @@ export function HoldingsTable({
                         }`}
                       >
                         {formatPct(h.weight_diff_pct, true)}
-                        {isUnderweight ? ' (aportar)' : isOverweight ? ' (acima)' : ' (ok)'}
+                        {h.is_closed ? '' : isUnderweight ? ' (aportar)' : isOverweight ? ' (acima)' : ' (ok)'}
                       </div>
                     </td>
 
                     <td className="px-3 py-3.5 text-center align-top">
                       <select
+                        aria-label={`Nota de ${h.ticker}`}
                         value={Math.round(h.target_score)}
                         disabled={updatingId === h.asset_id}
                         onChange={(e) => handleScoreChange(h.asset_id, Number(e.target.value))}

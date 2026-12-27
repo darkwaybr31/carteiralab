@@ -1,22 +1,31 @@
 """Official Brazilian public financial data feeds (keyless, zero-cost):
 
-1. Tesouro Direto JSON (B3 / Tesouro Nacional):
-   Real sovereign nominal (Prefixado) and real (IPCA+) yield curves + Fisher implied inflation (breakeven).
+1. Tesouro Transparente CSV (Tesouro Nacional):
+   Daily Tesouro Direto rates: nominal (Prefixado) and real (IPCA+) curves + Fisher implied inflation (breakeven).
 2. Banco Central do Brasil — Olinda OData API:
    Live Boletim Focus consensus expectations (IPCA, Selic, PIB Total, Câmbio) for the next 4 years.
+
+Without a source, the result is empty and marked "unavailable"; nothing is estimated.
 """
 
 from datetime import date, datetime
+from itertools import islice
 import threading
 import time
+from urllib.parse import quote, urlencode
+
 import httpx
 
 from app.schemas import FocusExpectationRow
 from app.services.market_data import HEADERS
 
 TESOURO_URL = (
-    "https://www.tesourodireto.com.br/json/br/com/b3/tesourodireto/service/api/treasurybondsinfo.json"
+    "https://www.tesourotransparente.gov.br/ckan/dataset/df56aa42-484a-4a59-8184-7676580c81e3"
+    "/resource/796d2059-14e9-44e3-80c9-2d9e30b405c1/download/precotaxatesourodireto.csv"
 )
+TESOURO_HEAD_LINES = 300  # the file has every day since 2002 (15 MB), newest first
+TESOURO_MAX_AGE_DAYS = 15
+
 BCB_FOCUS_URL = (
     "https://olinda.bcb.gov.br/olinda/servico/Expectativas/versao/v1/odata/ExpectativasMercadoAnuais"
 )
@@ -69,112 +78,88 @@ def compute_fisher_breakeven(nominal_pct: float | None, real_pct: float | None) 
     return round((((1.0 + nominal_pct / 100.0) / denom) - 1.0) * 100.0, 2)
 
 
+def _parse_tesouro_rows(lines: list[str]) -> tuple[date | None, list[tuple[str, float, float]]]:
+    """Return the newest base date and its (bond type, years to maturity, buy rate %) rows."""
+    rows: list[tuple[date, str, date, float]] = []
+    for line in lines:
+        cells = line.strip().split(";")
+        try:
+            maturity = datetime.strptime(cells[1], "%d/%m/%Y").date()
+            base = datetime.strptime(cells[2], "%d/%m/%Y").date()
+            rows.append((base, cells[0].strip(), maturity, float(cells[3].replace(",", "."))))
+        except (IndexError, ValueError):
+            continue  # header or blank rate
+    if not rows:
+        return None, []
+    newest = max(r[0] for r in rows)
+    bonds = [
+        (kind, (maturity - newest).days / 365.25, rate)
+        for base, kind, maturity, rate in rows
+        if base == newest and (maturity - newest).days >= 30 and rate > 0
+    ]
+    return newest, bonds
+
+
+def _nominal_points(bonds: list[tuple[str, float, float]]) -> list[tuple[float, float]]:
+    """Zero-coupon bonds, extended by coupon bonds only beyond the longest of them."""
+    zero = [(years, rate) for kind, years, rate in bonds if kind == "Tesouro Prefixado"]
+    longest = max((years for years, _ in zero), default=0.0)
+    coupon = [(y, r) for kind, y, r in bonds if kind == "Tesouro Prefixado com Juros Semestrais" and y > longest]
+    return zero + coupon
+
+
 def fetch_tesouro_direto_yield_curve(
-    cdi_annual: float,
-    ipca_annual: float,
+    cdi_annual: float | None,
     tenors: list[tuple[str, float]],
 ) -> tuple[dict[str, dict[str, float | None]], str, str | None]:
-    """Fetch real Brazilian Sovereign Yield Curve from Tesouro Direto official JSON.
+    """Return (curve by maturity, "live", "cached" or "unavailable", note).
 
-    Returns:
-        (curve_by_maturity, origin ['live' | 'synthetic'], note)
+    ``cdi_annual`` anchors the short end; pass None when it did not come from the Central Bank.
     """
     cached = _cache_get("tesouro_curve", 1800.0)
     if cached is not None:
         return cached  # type: ignore[return-value]
 
-    today = date.today()
-    nominal_pts: list[tuple[float, float]] = [(0.08, cdi_annual)]  # anchor overnight/1M to live CDI
-    real_pts: list[tuple[float, float]] = []
-
+    base: date | None = None
+    bonds: list[tuple[str, float, float]] = []
     try:
-        with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=6.0) as client:
-            resp = client.get(TESOURO_URL)
-            if resp.status_code == 200:
-                payload = resp.json()
-                bonds = (
-                    payload.get("response", {}).get("TrsrBdTradgList")
-                    or payload.get("response", {}).get("TrsrBonds")
-                    or []
-                )
-                for item in bonds:
-                    bd = item.get("TrsrBd") if isinstance(item, dict) and "TrsrBd" in item else item
-                    if not isinstance(bd, dict):
-                        continue
-                    name = str(bd.get("nm") or "").upper()
-                    mat_raw = str(bd.get("mtrtyDt") or "")[:10]
-                    # Prefer buy (investimento) yield; fall back to sell (resgate) yield
-                    rate = bd.get("anulInvstmtRate") or bd.get("anulRedRate")
-                    if not mat_raw or not rate:
-                        continue
-                    try:
-                        rate_f = float(rate)
-                        mat_d = datetime.strptime(mat_raw, "%Y-%m-%d").date()
-                    except Exception:
-                        continue
-                    if rate_f <= 0.1 or mat_d <= today:
-                        continue
-                    years_to_mat = max(0.15, (mat_d - today).days / 365.25)
-                    if "PREFIXADO" in name:
-                        nominal_pts.append((years_to_mat, rate_f))
-                    elif "IPCA" in name and "RENDA+" not in name and "EDUCA+" not in name:
-                        real_pts.append((years_to_mat, rate_f))
-    except Exception:
+        with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=25.0) as client:  # often slow to answer
+            with client.stream("GET", TESOURO_URL) as resp:
+                if resp.status_code == 200:
+                    base, bonds = _parse_tesouro_rows(list(islice(resp.iter_lines(), TESOURO_HEAD_LINES)))
+    except httpx.HTTPError:
         pass
 
-    # Need at least 2 real Tesouro Prefixado vertices (beyond CDI anchor) to consider live
-    if len(nominal_pts) >= 3:
-        out: dict[str, dict[str, float | None]] = {}
-        for label, yrs in tenors:
-            nom = _interpolate_curve(nominal_pts, yrs)
-            real = _interpolate_curve(real_pts, yrs) if len(real_pts) >= 2 else None
-            be = compute_fisher_breakeven(nom, real)
-            out[label] = {
-                "nominal": nom if nom is not None else round(cdi_annual, 2),
-                "real": real,
-                "breakeven": be,
-            }
-        result = (
-            out,
-            "live",
-            f"Curva soberana BR obtida ao vivo do Tesouro Direto ({len(nominal_pts) - 1} vértices Prefixado e {len(real_pts)} vértices IPCA+).",
-        )
-        _cache_set("tesouro_curve", result)
-        return result
+    nominal = _nominal_points(bonds)
+    real = [(years, rate) for kind, years, rate in bonds if kind == "Tesouro IPCA+"]
+    if base is None or (date.today() - base).days > TESOURO_MAX_AGE_DAYS or len(nominal) < 2:
+        previous = _cache_get("tesouro_curve", float("inf"))
+        if previous is not None:
+            return previous[0], "cached", previous[2]  # type: ignore[index]
+        empty = {label: {"nominal": None, "real": None, "breakeven": None} for label, _ in tenors}
+        return empty, "unavailable", "Curva do Tesouro Direto indisponível no momento."
 
-    # Transparent synthetic fallback anchored to CDI/IPCA when offline
-    br_real_anchor = round((((1.0 + cdi_annual / 100.0) / (1.0 + ipca_annual / 100.0)) - 1.0) * 100.0, 2)
-    spread_map = {
-        "3M": (0.15, -0.30),
-        "6M": (0.35, -0.15),
-        "1A": (0.65, 0.05),
-        "2A": (0.95, 0.25),
-        "3A": (1.10, 0.35),
-        "5A": (1.22, 0.48),
-        "10A": (1.38, 0.62),
-    }
-    fallback_out: dict[str, dict[str, float | None]] = {}
-    for label, _ in tenors:
-        nom_sp, real_sp = spread_map.get(label, (0.8, 0.2))
-        nom = round(cdi_annual + nom_sp, 2)
-        real = round(max(1.5, br_real_anchor + real_sp), 2)
-        fallback_out[label] = {
-            "nominal": nom,
-            "real": real,
-            "breakeven": compute_fisher_breakeven(nom, real),
-        }
-    return (
-        fallback_out,
-        "synthetic",
-        "Tesouro Direto indisponível offline; curva BR estimada a partir do CDI/IPCA local.",
-    )
+    if cdi_annual is not None:
+        nominal = [(0.08, cdi_annual), *nominal]
+    first_real = min((years for years, _ in real), default=float("inf"))
+    curve: dict[str, dict[str, float | None]] = {}
+    for label, years in tenors:
+        nom = _interpolate_curve(nominal, years)
+        # No IPCA+ bond matures that soon: a flat extrapolation would not be a market rate
+        rea = _interpolate_curve(real, years) if years >= first_real * 0.8 else None
+        curve[label] = {"nominal": nom, "real": rea, "breakeven": compute_fisher_breakeven(nom, rea)}
+    result = (curve, "live", f"Taxas de compra do Tesouro Direto em {base:%d/%m/%Y} (Tesouro Transparente).")
+    _cache_set("tesouro_curve", result)
+    return result
 
 
-def fetch_bcb_focus_expectations(
-    cdi_annual: float,
-    ipca_annual: float,
-    usd_brl: float,
-) -> tuple[list[FocusExpectationRow], str]:
+def last_known_nominal_rate(tenor: str) -> float | None:
+    """Rate from the last curve read, without going to the network."""
+    cached = _cache_get("tesouro_curve", float("inf"))
+    return cached[0].get(tenor, {}).get("nominal") if cached is not None else None  # type: ignore[index]
+
+
+def fetch_bcb_focus_expectations() -> tuple[list[FocusExpectationRow], str]:
     """Fetch official Boletim Focus market expectations via BCB Olinda OData API (keyless)."""
     cached = _cache_get("bcb_focus", 21600.0)
     if cached is not None:
@@ -203,11 +188,12 @@ def fetch_bcb_focus_expectations(
         params = {
             "$filter": filter_expr,
             "$orderby": "Data desc",
-            "$top": "120",
+            "$top": "200",
             "$format": "json",
         }
         with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=6.0) as client:
-            resp = client.get(BCB_FOCUS_URL, params=params)
+            # httpx encodes spaces as "+", which this API rejects as a malformed URI
+            resp = client.get(f"{BCB_FOCUS_URL}?{urlencode(params, quote_via=quote)}")
             if resp.status_code == 200:
                 rows = resp.json().get("value") or []
                 for row in rows:
@@ -241,15 +227,4 @@ def fetch_bcb_focus_expectations(
         _cache_set("bcb_focus", result)
         return result
 
-    # Reference fallback anchored to current BCB SGS indicators when Olinda is offline
-    fallback_rows = [
-        FocusExpectationRow(
-            year=cur_year + i,
-            ipca_pct=round(max(3.5, ipca_annual - i * 0.35), 2),
-            selic_pct=round(max(9.0, cdi_annual - i * 1.25), 2),
-            pib_pct=round(2.1 - i * 0.05, 2),
-            cambio_brl=round(usd_brl + i * 0.12, 2),
-        )
-        for i in range(4)
-    ]
-    return fallback_rows, "reference"
+    return [], "unavailable"

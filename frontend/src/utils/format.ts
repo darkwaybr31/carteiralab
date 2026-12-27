@@ -7,6 +7,11 @@ export function formatBRL(value: number): string {
   }).format(value);
 }
 
+/** 1234.5 -> '1.234,50' */
+export function formatDecimal(value: number, decimals = 2): string {
+  return value.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
 export function formatNative(value: number, currency: string): string {
   const code = (currency || 'BRL').trim().toUpperCase();
   if (code === 'BRL') {

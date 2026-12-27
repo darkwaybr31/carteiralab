@@ -7,8 +7,24 @@ from app.schemas import (
     MarketIndicatorsOut,
     PortfolioSummaryOut,
 )
+from app.services.balance import apply_to_quantity, replay_key
+from app.services.fiscal import INCOME_TYPES, income_net_brl
 from app.services.fixed_income import calculate_fixed_income_position
 from app.services.market_data import get_indicators_dict
+from app.services.rate_history import RateHistory, load_rate_history
+
+
+def _is_closed(asset: Asset, cdi_annual: float, ipca_annual: float, rates: RateHistory) -> bool:
+    """Bought and fully sold: it keeps its history, but no longer takes a share of the class target."""
+    if not any(tx.tx_type == "sell" for tx in asset.transactions):
+        return False
+    if asset.asset_class == "renda_fixa":
+        _, _, value = calculate_fixed_income_position(asset, asset.transactions, cdi_annual, ipca_annual, rates=rates)
+        return value < 0.05  # rounding left by the last redemption
+    quantity = 0.0
+    for tx in sorted(asset.transactions, key=lambda t: (*replay_key(t), t.id or 0)):
+        quantity = apply_to_quantity(quantity, tx.tx_type, tx.quantity)
+    return quantity <= 1e-9
 
 
 def ensure_default_targets(db: Session) -> dict[str, AllocationTarget]:
@@ -47,8 +63,10 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
 
     # Pre-compute score sums per class for intra-class target distribution
     class_score_sums: dict[str, float] = {code: 0.0 for code in ASSET_CLASSES}
+    rates = load_rate_history(db, cdi_annual, ipca_annual)
+    closed_ids = {a.id for a in assets if _is_closed(a, cdi_annual, ipca_annual, rates)}
     for asset in assets:
-        if asset.asset_class in class_score_sums:
+        if asset.asset_class in class_score_sums and asset.id not in closed_ids:
             class_score_sums[asset.asset_class] += max(0.0, float(asset.target_score or 0.0))
 
     raw_positions: list[dict] = []
@@ -59,9 +77,9 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
 
     for asset in assets:
         dividends_brl = sum(
-            tx.quantity * tx.unit_price * tx.fx_rate
+            income_net_brl(tx)
             for tx in asset.transactions
-            if tx.tx_type == "dividend"
+            if tx.tx_type in INCOME_TYPES
         )
         total_dividends_brl += dividends_brl
 
@@ -71,6 +89,7 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
                 transactions=asset.transactions,
                 cdi_annual=cdi_annual,
                 ipca_annual=ipca_annual,
+                rates=rates,
             )
             avg_price_native = (cost_brl / qty) if qty > 1e-9 else 1.0
             current_price_native = (current_val_brl / qty) if qty > 1e-9 else 1.0
@@ -126,7 +145,7 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
         class_target_pct = float(class_target_obj.target_pct) if class_target_obj else 0.0
         score_sum = class_score_sums.get(asset.asset_class, 0.0)
         score = max(0.0, float(asset.target_score or 0.0))
-        target_weight_pct = (class_target_pct * (score / score_sum)) if score_sum > 0 else 0.0
+        target_weight_pct = (class_target_pct * (score / score_sum)) if score_sum > 0 and asset.id not in closed_ids else 0.0
 
         total_value_brl += current_val_brl
         total_cost_brl += cost_brl
@@ -183,6 +202,7 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
                 rf_indexer=asset.rf_indexer,
                 rf_rate=asset.rf_rate,
                 rf_maturity_date=asset.rf_maturity_date,
+                is_closed=asset.id in closed_ids,
                 quantity=round(pos["quantity"], 8),
                 avg_price_native=round(pos["avg_price_native"], 6),
                 current_price_native=round(pos["current_price_native"], 6),

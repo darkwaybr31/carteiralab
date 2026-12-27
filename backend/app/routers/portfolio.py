@@ -1,14 +1,17 @@
+from datetime import datetime, timezone
+import sqlite3
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import AllocationTarget
+from app.models import AllocationTarget, Asset
 from app.schemas import (
     AllocationTargetItem,
     AllocationTargetsUpdate,
     DividendsSummaryResponse,
     MarketIndicatorsOut,
+    MissingCorporateEventOut,
     PerformanceResponse,
     PortfolioSummaryOut,
     QuantLabResponse,
@@ -20,8 +23,10 @@ from app.schemas import (
     SimulationResponse,
     TaxReportResponse,
 )
+from app.services.backup import BackupError, create_session_backup
+from app.services.corporate_events import dismiss_event, list_missing_events
 from app.services.dividends import build_dividends_summary
-from app.services.market_data import get_indicators_dict, refresh_market_data
+from app.services.market_data import get_indicators_dict, list_stale_indicators, refresh_market_data
 from app.services.performance import build_portfolio_performance
 from app.services.portfolio import build_portfolio_summary, ensure_default_targets
 from app.services.quant_lab import build_quant_lab
@@ -127,11 +132,13 @@ def post_refresh_quotes(
     include_history: bool = Query(default=True),
     db: Session = Depends(get_db),
 ):
+    started_at = datetime.now(timezone.utc)
     updated, failed, history_saved = refresh_market_data(db, include_history=include_history)
     values, sources, latest = get_indicators_dict(db)
     return QuoteRefreshResponse(
         updated_assets=updated,
         failed_assets=failed,
+        failed_sources=list_stale_indicators(db, started_at),
         history_points_saved=history_saved,
         indicators=MarketIndicatorsOut(
             usd_brl=round(values["USD_BRL"], 4),
@@ -143,7 +150,27 @@ def post_refresh_quotes(
     )
 
 
+@router.get("/corporate-events", response_model=list[MissingCorporateEventOut])
+def get_missing_corporate_events(db: Session = Depends(get_db)):
+    return list_missing_events(db)
+
+
+@router.post("/corporate-events/{event_id}/dismiss", status_code=status.HTTP_204_NO_CONTENT)
+def post_dismiss_corporate_event(event_id: int, db: Session = Depends(get_db)):
+    if not dismiss_event(db, event_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evento não encontrado.")
+
+
 @router.post("/seed")
 def post_seed(force: bool = Query(default=False), db: Session = Depends(get_db)):
+    backup_name: str | None = None
+    if force and db.query(Asset.id).first() is not None:
+        try:
+            backup_name = create_session_backup(db, "antes-exemplo").name
+        except (BackupError, OSError, sqlite3.Error) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Não foi possível salvar o backup; a carteira atual foi mantida.",
+            ) from exc
     seeded = seed_sample_portfolio(db, force=force)
-    return {"seeded": seeded}
+    return {"seeded": seeded, "backup": backup_name}

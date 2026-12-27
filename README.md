@@ -7,7 +7,7 @@ Aplicação web completa (**FastAPI + SQLite + React + TypeScript + Tailwind CSS
 - **Modelagem por transações, Importador B3 (CSV/XLSX) e Eventos Corporativos:** compras, vendas, proventos, **desdobramentos/grupamentos (`split`)** e **bonificações (`bonus`)** com ajuste automático de preço médio e **Importador oficial B3 (Negociação e Movimentação)** com deduplicação automática.
 - **Dados Oficiais do Brasil (Custo Zero):** Curva soberana real do **Tesouro Direto** (Prefixado + IPCA+ + Inflação Implícita/Breakeven), **Boletim Focus ao vivo (BCB Olinda OData)**, **CVM Dados Abertos** (balanços DFP auditados de ações B3 e Informe Mensal oficial de FIIs em cache SQLite) e séries BCB SGS (CDI, IPCA, PTAX).
 - **Performance, XIRR vs. TWR & Atribuição Cambial:** sistema de cotas (**TWR**) vs. **XIRR (MWR)** + *Behavior Gap*, comparação com **CDI, IBOV, IPCA e S&P 500 (BRL)**, e decomposição exata de retorno (**Valorização Local + Proventos + Efeito Câmbio USD/BRL**).
-- **Motor Tributário IRPF Brasil & Bola de Neve 12m:** Isentômetro mensal R\$ 20k (Ações BR, DARF 6015), FIIs (20%, DARF 8523), Exterior **Lei 14.754/2023** (15% anual), Cripto custódia Nacional (R\$ 35k GCAP) vs. Estrangeira, compensação estritamente segregada de prejuízos, **Tax-Loss Harvesting**, relatório **Bens e Direitos** (CSV) e projeção **Bola de Neve de Proventos 12m** com agenda de Datas-Com.
+- **Motor Tributário IRPF Brasil & Bola de Neve 12m:** Isentômetro mensal R\$ 20k (Ações BR, DARF 6015), ETFs/BDRs (15%, sem isenção), day trade (20%), FIIs (20%, DARF 6015), JCP com IR retido, Exterior **Lei 14.754/2023** (15% anual), Cripto custódia Nacional (R\$ 35k GCAP) vs. Estrangeira, compensação estritamente segregada de prejuízos, **Tax-Loss Harvesting**, relatório **Bens e Direitos** (CSV) e projeção **Bola de Neve de Proventos 12m** com agenda de Datas-Com.
 - **Risco & Quant Lab Institucional:** volatilidade, **Sharpe/Sortino**, **Max Drawdown**, Beta, VaR 95%, HHI, Heatmap de Correlação, **Stress Testing de 6 Crises/Choques Macro**, **Fronteira Eficiente de Markowitz** (Mínima Variância, Máximo Sharpe e **Risk Parity ERC**) e **Regressão de Fatores Fama-French** (`obb.famafrench.factors`).
 - **Laboratório Fundamentalista Pro & Simulador FIRE:** Screener em 4 pilares, **DuPont ROE**, **WACC & EVA (ROIC − WACC)**, **Piotroski F-Score (0–9)**, **Altman Z-Score**, Graham, Bazin, Gordon DDM, FCD 2 estágios, **DCF Reverso**, **Matriz de Sensibilidade 5×5**, Caderno de Tese & Preço-Teto e **Simulador Monte Carlo FIRE** (500 cenários).
 - **Governança Comportamental, Alertas & Tear-Sheet:** **IPS (Política de Investimentos)** com score automático de aderência, **Diário de Decisões (Pre-Mortem & Post-Mortem)** com retorno desde a decisão, **Central de Alertas Inteligentes** (preço, margem de segurança, concentração e limite fiscal R\$ 20k) e **Tear-Sheet Institucional exportável (HTML/PDF)**.
@@ -43,6 +43,12 @@ py -3.12 -m venv .venv-openbb
 .\.venv-openbb\Scripts\openbb-api.exe --port 6900
 ```
 A configuração local do OpenBB v5 fica em `openbb.toml`. Provedores v5 suportados: `nasdaq` (padrão), `cboe`, `sec`, `tmx`, `federal_reserve`, `fred` e `ecb` (os provedores legados da v4 como `yfinance`, `fmp`, `polygon` e `intrinio` foram removidos no OpenBB v5).
+
+## Backup e segurança dos dados
+- O botão **Backup** (ícone de banco de dados, no topo) baixa, salva e restaura todos os dados. As cópias locais ficam em `backend/data/backups/`.
+- O app salva uma cópia automática antes de restaurar um backup, de restaurar a carteira de exemplo e de atualizar a estrutura do banco. São mantidas as 10 cópias automáticas mais recentes; as manuais nunca são apagadas.
+- A API só aceita alterações vindas de páginas locais (`localhost` / `127.0.0.1`). Para liberar outro endereço, defina `CARTEIRALAB_ALLOWED_HOSTS` (nomes separados por vírgula).
+- `CARTEIRALAB_DATA_DIR` muda a pasta do banco. Mudanças em tabelas existentes devem ser registradas em `backend/app/migrations.py`.
 
 ## Testes do Backend
 ```powershell

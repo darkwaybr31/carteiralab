@@ -11,16 +11,18 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { TaxReportResponse } from '../types';
-import { formatBRL, formatQty } from '../utils/format';
+import type { MonthlyTaxRow, TaxReportResponse } from '../types';
+import { formatBRL, formatDateBR, formatDecimal, formatQty } from '../utils/format';
 
 interface TaxesPanelProps {
   portfolioVersion: number;
   onNotify?: (msg: string) => void;
 }
 
-const REGIME_LABELS: Record<'acoes_br' | 'fiis' | 'cripto_br', string> = {
-  acoes_br: 'Ações BR (Swing)',
+const REGIME_LABELS: Record<MonthlyTaxRow['regime'], string> = {
+  acoes_br: 'Ações BR (comum)',
+  etf_bdr: 'ETF, BDR e opções',
+  day_trade: 'Day trade',
   fiis: 'FIIs (B3)',
   cripto_br: 'Cripto (Exch. Nacional)',
 };
@@ -76,21 +78,24 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
       'Codigo RFB',
       'Quantidade',
       'Custo Medio (BRL)',
-      'Custo Total Aquisicao (BRL)',
-      'Valor Atual (BRL)',
+      `Situacao em 31/12/${data.reference_year - 1} (BRL)`,
+      `Situacao em ${formatDateBR(data.position_date)} (BRL)`,
+      'Valor de Mercado Atual (BRL)',
       'Discriminacao IRPF',
     ];
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const decimal = (v: string | number) => String(v).replace('.', ',');
     const rows = data.irpf_positions.map((p) =>
       [
         p.ticker,
         p.name,
         p.rfb_group,
         p.rfb_code,
-        p.quantity,
-        p.avg_cost_brl.toFixed(4),
-        p.total_cost_brl.toFixed(2),
-        p.current_value_brl.toFixed(2),
+        decimal(p.quantity),
+        decimal(p.avg_cost_brl.toFixed(4)),
+        decimal(p.previous_cost_brl.toFixed(2)),
+        decimal(p.total_cost_brl.toFixed(2)),
+        p.current_value_brl === null ? '' : decimal(p.current_value_brl.toFixed(2)),
         p.discrimination,
       ]
         .map(esc)
@@ -126,7 +131,9 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
   if (!data) return null;
 
   const isentometroDanger = data.acoes_exemption_used_pct >= 85;
-  const yearsOptions = [currentYear, currentYear - 1, currentYear - 2];
+  const yearsOptions = Array.from({ length: 6 }, (_, i) => currentYear - i);
+  const previousDate = `31/12/${data.reference_year - 1}`;
+  const positionDate = formatDateBR(data.position_date);
 
   return (
     <div className="space-y-5">
@@ -148,6 +155,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
 
         <div className="flex flex-wrap items-center gap-2">
           <select
+            aria-label="Ano-calendário"
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
             className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
@@ -160,6 +168,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
           </select>
 
           <select
+            aria-label="Custódia de cripto"
             value={cryptoCustody}
             onChange={(e) => setCryptoCustody(e.target.value as 'nacional' | 'exterior')}
             className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
@@ -177,6 +186,20 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
           </button>
         </div>
       </div>
+
+      {data.warnings.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            Confira antes de declarar
+          </div>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {data.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Isentômetro Ações R$ 20k + Loss Carryforward Pools */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -198,7 +221,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
                   : 'bg-emerald-50 text-emerald-700'
               }`}
             >
-              {data.acoes_exemption_used_pct.toFixed(1)}% usado
+              {formatDecimal(data.acoes_exemption_used_pct, 1)}% usado
             </span>
           </div>
 
@@ -232,14 +255,24 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
         </div>
 
         {/* Segregated Loss Carryforwards + Year Tax Summary */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:col-span-6">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-6">
           <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-            <div className="text-[11px] font-semibold uppercase text-slate-500">Prejuízo Ações BR</div>
+            <div className="text-[11px] font-semibold uppercase text-slate-500">Prejuízo Operações Comuns</div>
             <div className="mt-1.5 text-xl font-bold text-blue-700 tabular-nums">
               {formatBRL(data.loss_carryforward_acoes_brl)}
             </div>
             <div className="mt-1 text-[10px] text-slate-500">
-              Compensável só em Ações (15%)
+              Ações, ETFs, BDRs e opções (15%)
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+            <div className="text-[11px] font-semibold uppercase text-slate-500">Prejuízo Day Trade</div>
+            <div className="mt-1.5 text-xl font-bold text-amber-700 tabular-nums">
+              {formatBRL(data.loss_carryforward_day_trade_brl)}
+            </div>
+            <div className="mt-1 text-[10px] text-slate-500">
+              Compensável só em day trade (20%)
             </div>
           </div>
 
@@ -263,10 +296,10 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs sm:col-span-3">
-            <div className="grid grid-cols-2 gap-3 text-xs tabular-nums sm:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs sm:col-span-2">
+            <div className="grid grid-cols-2 gap-3 text-xs tabular-nums sm:grid-cols-3">
               <div>
-                <div className="text-[10px] font-semibold uppercase text-slate-500">DARFs BR ({data.reference_year})</div>
+                <div className="text-[10px] font-semibold uppercase text-slate-500">Imposto BR ({data.reference_year})</div>
                 <div className="mt-0.5 text-base font-bold text-slate-900">{formatBRL(data.total_darf_due_year_brl)}</div>
               </div>
               <div>
@@ -280,6 +313,14 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
               <div>
                 <div className="text-[10px] font-semibold uppercase text-slate-500">Rend. Isentos (FIIs)</div>
                 <div className="mt-0.5 text-base font-bold text-emerald-700">{formatBRL(data.exempt_fii_income_year_brl)}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-semibold uppercase text-slate-500">JCP bruto</div>
+                <div className="mt-0.5 text-base font-bold text-slate-900">{formatBRL(data.jcp_gross_year_brl)}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-semibold uppercase text-slate-500">IR retido do JCP</div>
+                <div className="mt-0.5 text-base font-bold text-slate-900">{formatBRL(data.jcp_withheld_year_brl)}</div>
               </div>
             </div>
           </div>
@@ -315,11 +356,11 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data.monthly_apurations.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/70">
+                  <tr key={idx} title={row.note} className="hover:bg-slate-50/70">
                     <td className="py-2.5 font-semibold text-slate-900">{row.month}</td>
                     <td className="py-2.5">
                       <div className="font-medium text-slate-800">{REGIME_LABELS[row.regime]}</div>
-                      <div className="text-[10px] text-slate-400">DARF {row.darf_code} ({row.tax_rate_pct}%)</div>
+                      <div className="text-[10px] text-slate-500">DARF {row.darf_code} ({row.tax_rate_pct.toLocaleString('pt-BR')}%)</div>
                     </td>
                     <td className="py-2.5 text-right text-slate-700">{formatBRL(row.gross_sales_brl)}</td>
                     <td
@@ -337,7 +378,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
                         </span>
                       ) : row.tax_due_brl > 0 ? (
                         <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                          DARF
+                          TRIBUTADO
                         </span>
                       ) : (
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
@@ -349,6 +390,31 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
                 ))}
               </tbody>
             </table>
+          )}
+
+          {data.darf_schedule.length > 0 && (
+            <div className="mt-4 border-t border-slate-100 pt-3">
+              <h4 className="mb-2 text-xs font-semibold text-slate-900">DARFs a pagar</h4>
+              <ul className="space-y-1.5 text-xs tabular-nums">
+                {data.darf_schedule.map((d) => (
+                  <li key={`${d.month}-${d.darf_code}`} className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
+                    <span className="text-slate-600">
+                      {d.month} · código {d.darf_code}
+                      {d.carried_in_brl > 0 && ` · inclui ${formatBRL(d.carried_in_brl)} de meses anteriores`}
+                    </span>
+                    {d.payable_brl > 0 ? (
+                      <span className="font-semibold text-slate-900">
+                        {formatBRL(d.payable_brl)} · vence {formatDateBR(d.due_date)}
+                      </span>
+                    ) : (
+                      <span className="text-slate-600">
+                        {formatBRL(d.tax_brl + d.carried_in_brl)} · abaixo de R$ 10, soma no próximo mês
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
 
@@ -421,7 +487,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
             <FileSpreadsheet className="h-4 w-4 text-blue-600" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
-                Relatório IRPF — Ficha "Bens e Direitos" (Custo de Aquisição)
+                Relatório IRPF — Ficha "Bens e Direitos" em {positionDate}
               </h3>
               <p className="text-xs text-slate-500">
                 Na Receita Federal, bens são declarados pelo custo histórico de aquisição em R$, não pelo valor de mercado
@@ -438,7 +504,8 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
                 <th className="px-3 py-3">Grupo / Código RFB</th>
                 <th className="px-3 py-3 text-right">Qtd</th>
                 <th className="px-3 py-3 text-right">Custo Médio</th>
-                <th className="px-3 py-3 text-right">Custo Total (IRPF)</th>
+                <th className="px-3 py-3 text-right">Situação em {previousDate}</th>
+                <th className="px-3 py-3 text-right">Situação em {positionDate}</th>
                 <th className="py-3 pr-5 pl-3 text-right">Discriminação</th>
               </tr>
             </thead>
@@ -455,6 +522,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
                   </td>
                   <td className="px-3 py-3 text-right text-slate-700">{formatQty(p.quantity, p.asset_class)}</td>
                   <td className="px-3 py-3 text-right text-slate-600">{formatBRL(p.avg_cost_brl)}</td>
+                  <td className="px-3 py-3 text-right text-slate-700">{formatBRL(p.previous_cost_brl)}</td>
                   <td className="px-3 py-3 text-right font-bold text-slate-900">{formatBRL(p.total_cost_brl)}</td>
                   <td className="py-3 pr-5 pl-3 text-right">
                     <button

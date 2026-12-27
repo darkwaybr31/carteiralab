@@ -1,10 +1,47 @@
+import math
+
 from app.schemas import (
+    HoldingPosition,
     PortfolioSummaryOut,
     RebalanceClassProjection,
     RebalanceRequest,
     RebalanceResponse,
     RebalanceSuggestion,
 )
+
+
+def _unit_price_brl(h: HoldingPosition, usd_brl: float) -> float:
+    return h.current_price_native * (usd_brl if h.currency == "USD" else 1.0)
+
+
+def _whole_units(h: HoldingPosition) -> bool:
+    """B3 shares and quotas are bought in whole units; bonds, crypto and US assets accept fractions."""
+    return h.currency == "BRL" and h.asset_class in ("acoes_br", "fiis", "internacional") and h.current_price_native > 1e-9
+
+
+def _fit_whole_units(items: list[dict], ideal: dict[int, float], contribution: float, usd_brl: float) -> dict[int, float]:
+    """Turn ideal amounts into buyable ones; what whole units leave over goes to the furthest order below its ideal."""
+    amounts = dict(ideal)
+    whole = {i["holding"].asset_id: _unit_price_brl(i["holding"], usd_brl) for i in items if _whole_units(i["holding"])}
+    for asset_id, price in whole.items():
+        amounts[asset_id] = math.floor(ideal[asset_id] / price + 1e-9) * price
+    left = contribution - sum(amounts.values())
+
+    while True:
+        affordable = [a for a, price in whole.items() if price <= left + 1e-9]
+        if not affordable:
+            break
+        neediest = max(affordable, key=lambda a: (ideal[a] - amounts[a]) / whole[a])
+        # With a fractional order in the plan, only round up when it lands closer to the ideal amount
+        if len(whole) < len(items) and (ideal[neediest] - amounts[neediest]) / whole[neediest] < 0.5:
+            break
+        amounts[neediest] += whole[neediest]
+        left -= whole[neediest]
+
+    fractional = [a for a in amounts if a not in whole]
+    if fractional and left > 0:
+        amounts[max(fractional, key=lambda a: ideal[a])] += left
+    return amounts
 
 
 def simulate_rebalance(summary: PortfolioSummaryOut, req: RebalanceRequest) -> RebalanceResponse:
@@ -57,6 +94,11 @@ def simulate_rebalance(summary: PortfolioSummaryOut, req: RebalanceRequest) -> R
     else:
         candidates.sort(key=lambda x: -x["holding"].target_weight_pct)
 
+    # One share that costs more than the whole contribution cannot be bought: leave the slot to another asset
+    candidates = [
+        c for c in candidates
+        if not _whole_units(c["holding"]) or _unit_price_brl(c["holding"], usd_brl) <= contribution
+    ]
     if req.max_assets is not None and len(candidates) > req.max_assets:
         candidates = candidates[: req.max_assets]
 
@@ -66,29 +108,23 @@ def simulate_rebalance(summary: PortfolioSummaryOut, req: RebalanceRequest) -> R
             for item in items
         ]
         total_w = sum(weights)
-        if total_w <= 1e-9:
-            return {item["holding"].asset_id: contribution / len(items) for item in items}
-        return {
-            item["holding"].asset_id: contribution * (w / total_w)
+        ideal = {
+            item["holding"].asset_id: contribution * (w / total_w if total_w > 1e-9 else 1.0 / len(items))
             for item, w in zip(items, weights)
         }
+        return _fit_whole_units(items, ideal, contribution, usd_brl)
 
     # Respect min_order_brl strictly: iteratively remove smallest order below threshold,
     # including if even the last remaining order falls below min_order_brl.
     active = list(candidates)
-    alloc_map = distribute(active)
-    while len(active) > 1 and req.min_order_brl > 0:
+    alloc_map = distribute(active) if active else {}
+    while active:
         smallest = min(active, key=lambda x: alloc_map[x["holding"].asset_id])
-        if alloc_map[smallest["holding"].asset_id] < req.min_order_brl:
-            active.remove(smallest)
-            alloc_map = distribute(active)
-        else:
+        amount = alloc_map[smallest["holding"].asset_id]
+        if amount > 0 and amount + 1e-6 >= req.min_order_brl:
             break
-    if len(active) == 1 and req.min_order_brl > 0:
-        only_id = active[0]["holding"].asset_id
-        if alloc_map[only_id] + 1e-6 < req.min_order_brl:
-            active = []
-            alloc_map = {}
+        active.remove(smallest)
+        alloc_map = distribute(active) if active else {}
 
     suggestions: list[RebalanceSuggestion] = []
     class_added: dict[str, float] = {c.asset_class: 0.0 for c in summary.by_class}
@@ -102,12 +138,11 @@ def simulate_rebalance(summary: PortfolioSummaryOut, req: RebalanceRequest) -> R
         allocated_total += suggested
         class_added[h.asset_class] = class_added.get(h.asset_class, 0.0) + suggested
 
-        fx = usd_brl if h.currency == "USD" else 1.0
-        unit_price_brl = h.current_price_native * fx
+        unit_price_brl = _unit_price_brl(h, usd_brl)
         price_missing = unit_price_brl <= 1e-9
         if not price_missing:
             raw_units = suggested / unit_price_brl
-            decimals = 6 if h.asset_class == "cripto" else (4 if h.asset_class == "internacional" else 2)
+            decimals = 0 if _whole_units(h) else 6 if h.asset_class == "cripto" else 4 if h.asset_class == "internacional" else 2
             est_units = round(raw_units, decimals)
         else:
             est_units = 0.0

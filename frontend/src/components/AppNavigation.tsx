@@ -52,6 +52,8 @@ export const PAGE_ICONS: Record<PageKey, typeof Wallet> = {
   performance: Activity,
   dividends: Coins,
   risk: ShieldCheck,
+  risk_crises: ShieldCheck,
+  risk_mix: ShieldCheck,
   taxes: Landmark,
   tax_results: Landmark,
   tax_return: Landmark,

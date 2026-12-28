@@ -64,3 +64,22 @@ test('Each month of the tax year shows what asks for action first', () => {
   ]);
   assert.deepEqual([months[2].amount_brl, months[2].result_brl, months[2].sales_brl, months[4].amount_brl], [120, 20, 200, 6]);
 });
+
+test('A tiny loss is not written as minus zero', async () => {
+  const { formatDecimal, formatPct } = await import('../src/utils/format.ts');
+  assert.equal(formatDecimal(-0.001), '0,00');
+  assert.equal(formatDecimal(-0.4, 0), '0');
+  assert.equal(formatDecimal(-0.006), '-0,01');
+  assert.equal(formatPct(0.001, true), '0,00%');
+  assert.equal(formatPct(-0.001, true), '0,00%');
+  assert.equal(formatPct(0.02, true), '+0,02%');
+});
+
+test('Money in and out goes to its month', async () => {
+  const { lastMonths, monthName, netByMonth } = await import('../src/utils/months.ts');
+  const months = lastMonths(new Date(2026, 1, 10), 4);
+  assert.deepEqual(months, ['2025-11', '2025-12', '2026-01', '2026-02']);
+  assert.equal(monthName('2025-12'), 'dez/25');
+  const tx = (trade_date: string, tx_type: string, total_brl: number) => ({ trade_date, tx_type, total_brl });
+  assert.deepEqual(netByMonth([tx('2025-12-31', 'buy', 100), tx('2025-12-01', 'sell', 30), tx('2026-02-01', 'dividend', 9), tx('2025-10-31', 'buy', 5), tx('2026-02-10', 'sell', 8)], months), [0, 70, 0, -8]);
+});

@@ -26,9 +26,12 @@ export function formatAxisBRL(value: number): string {
   return maskAmount(`R$ ${text}${unit}`);
 }
 
+/** -0.001 with two places would be written as -0,00. */
+const noMinusZero = (value: number, decimals: number): number => (Math.abs(value) < 0.5 / 10 ** decimals ? 0 : value);
+
 /** 1234.5 -> '1.234,50' */
 export function formatDecimal(value: number, decimals = 2): string {
-  return value.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return noMinusZero(value, decimals).toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
 /** Public amounts in reais: 850 mil, 12,3 mi, 1,5 bi. */
@@ -74,8 +77,8 @@ export function safeExternalHref(raw: string | null | undefined): string | undef
 }
 
 export function formatPct(value: number, signed = false): string {
-  const prefix = signed && value > 0 ? '+' : '';
-  return `${prefix}${value.toFixed(2).replace('.', ',')}%`;
+  const shown = noMinusZero(value, 2);
+  return `${signed && shown > 0 ? '+' : ''}${shown.toFixed(2).replace('.', ',')}%`;
 }
 
 export function formatQty(value: number, assetClass: AssetClass): string {

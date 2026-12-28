@@ -1,16 +1,8 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
-import type { AssetClass, ClassBreakdownItem } from '../types';
+import type { ClassBreakdownItem } from '../types';
+import { CLASS_COLOR } from '../utils/classColor';
 import { formatBRL, formatPct } from '../utils/format';
 import { Section } from './Ui';
-
-/** The colour belongs to the class, whatever is hidden or how large it is. */
-const CLASS_COLOR: Record<AssetClass, string> = {
-  acoes_br: 'var(--chart-1)',
-  fiis: 'var(--chart-2)',
-  renda_fixa: 'var(--chart-3)',
-  internacional: 'var(--chart-4)',
-  cripto: 'var(--chart-5)',
-};
 
 const TOOLTIP = {
   backgroundColor: 'var(--ground)',

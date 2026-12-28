@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 /** Screens already on the visual base of index.css. Add each one as it moves; none may go back. */
-const MOVED = ['Ui', 'AppNavigation', 'HomePage', 'PositionsPage', 'FixedIncomePage', 'BrokersPage', 'CorporateEventsNotice', 'GoalProgress', 'Layout', 'AllocationBlocks', 'PortfolioMap', 'Sparkline', 'EvolutionChart', 'HomeHero', 'MonthAgenda', 'AppearancePage', 'PerformancePage', 'ReturnChart', 'TaxesPage', 'TaxPay', 'TaxResults', 'TaxReturn', 'MiniBars', 'IndicatorBar', 'AssetPage', 'AssetIndicators', 'AssetValue', 'AssetThesis', 'AssetPriceChart', 'ThesesPage', 'TransactionsTable', 'MarketBits'];
+const MOVED = ['Ui', 'AppNavigation', 'HomePage', 'PositionsPage', 'FixedIncomePage', 'BrokersPage', 'CorporateEventsNotice', 'GoalProgress', 'Layout', 'AllocationBlocks', 'PortfolioMap', 'Sparkline', 'EvolutionChart', 'HomeHero', 'MonthAgenda', 'AppearancePage', 'PerformancePage', 'ReturnChart', 'TaxesPage', 'TaxPay', 'TaxResults', 'TaxReturn', 'MiniBars', 'IndicatorBar', 'AssetPage', 'AssetIndicators', 'AssetValue', 'AssetThesis', 'AssetPriceChart', 'ThesesPage', 'TransactionsTable', 'MarketBits', 'Dialog', 'TransactionsPage', 'RebalancePage', 'DividendsPage', 'IncomeChart', 'RiskPage', 'RiskCrises', 'RiskMix', 'DrawdownChart', 'FrontierChart', 'GoalsPage', 'SimulatorPage', 'FanChart', 'PolicyPage', 'AlertsPage', 'JournalPage', 'MarketPage', 'ExplorePage', 'NewsPage', 'AnnouncementsPage', 'SettingsPage', 'CatalogStatusRow', 'CvmSyncButton'];
 
 const RULES: Array<[RegExp, string]> = [
   [/text-\[\d/, 'text size out of the scale (use text-note, body, lead, head or figure)'],

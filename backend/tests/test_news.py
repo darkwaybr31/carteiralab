@@ -48,6 +48,12 @@ def test_rss_rejects_xss_urls_and_dtd_and_parses_atom():
     assert atom_items[0]["url"] == "https://example.com/atom-1"
 
 
+def test_company_name_is_not_a_common_word():
+    vale = [Asset(id=1, ticker="VALE3", name="Vale S.A.", asset_class="acoes_br", currency="BRL")]
+    assert _match_portfolio_tickers("O governo diz que o acordo vale para todos", vale) == []
+    assert _match_portfolio_tickers("Lucro da Vale cresce", vale) == _match_portfolio_tickers("VALE sobe", vale) == ["VALE3"]
+
+
 def test_short_ticker_matching_avoids_portuguese_false_positives():
     assets = [
         Asset(id=1, ticker="O", name="Realty Income", asset_class="internacional", currency="USD"),

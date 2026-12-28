@@ -66,12 +66,12 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
         checks.append(
             IpsCheckItemOut(
                 rule_key="max_single_asset",
-                label="Limite Máximo por Ativo Individual",
+                label="Máximo em um ativo",
                 status=status_1,
                 current_value=f"{top.ticker}: {fmt_number(top.current_weight_pct, 1)}%",
-                limit_value=f"≤ {fmt_number(ips.max_single_asset_pct, 1)}%",
+                limit_value=f"até {fmt_number(ips.max_single_asset_pct, 1)}%",
                 detail=(
-                    f"{top.ticker} ultrapassou o teto individual definido no IPS."
+                    f"{top.ticker} passou do seu limite."
                     if status_1 == "breach"
                     else f"Maior posição individual ({top.ticker}) dentro da faixa definida."
                 ),
@@ -90,10 +90,10 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
         checks.append(
             IpsCheckItemOut(
                 rule_key="max_sector",
-                label="Limite Máximo por Setor (Renda Variável)",
+                label="Máximo em um setor",
                 status=status_2,
                 current_value=f"{top_sec}: {fmt_number(top_sec_w, 1)}%",
-                limit_value=f"≤ {fmt_number(ips.max_sector_pct, 1)}%",
+                limit_value=f"até {fmt_number(ips.max_sector_pct, 1)}%",
                 detail=(
                     f"Setor '{top_sec}' excede o limite setorial de {fmt_number(ips.max_sector_pct, 1)}%."
                     if status_2 == "breach"
@@ -112,12 +112,12 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
     checks.append(
         IpsCheckItemOut(
             rule_key="min_usd",
-            label="Proteção Cambial Mínima (USD)",
+            label="Mínimo em dólar",
             status=status_3,
-            current_value=f"{fmt_number(usd_w, 1)}% em USD",
-            limit_value=f"≥ {fmt_number(ips.min_usd_exposure_pct, 1)}%",
+            current_value=f"{fmt_number(usd_w, 1)}% em dólar",
+            limit_value=f"pelo menos {fmt_number(ips.min_usd_exposure_pct, 1)}%",
             detail=(
-                "Exposição cambial abaixo da meta mínima do IPS — priorize aportes internacionais."
+                "Os próximos aportes podem ir para ativos em dólar."
                 if status_3 != "ok"
                 else "Exposição em moeda forte alinhada à política de proteção cambial."
             ),
@@ -130,18 +130,18 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
     checks.append(
         IpsCheckItemOut(
             rule_key="min_quality_score",
-            label="Qualidade Fundamentalista Mínima (Nota)",
+            label="Nota mínima dos ativos",
             status=status_4,
             current_value=(
                 f"{len(low_score)} ativo(s) abaixo ({', '.join(h.ticker for h in low_score[:3])})"
                 if low_score
-                else "100% aprovados"
+                else "todos dentro"
             ),
-            limit_value=f"Nota ≥ {fmt_number(ips.min_quality_score, 1)}",
+            limit_value=f"nota {fmt_number(ips.min_quality_score, 1)} ou mais",
             detail=(
-                "Revise a tese dos ativos com nota inferior ao mínimo exigido no IPS."
+                "Revise a tese dos ativos com nota menor, ou mude a nota."
                 if low_score
-                else "Todos os ativos ativos atendem à nota mínima fundamentalista."
+                else "Todos os ativos têm a nota mínima."
             ),
         )
     )
@@ -152,16 +152,16 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
     checks.append(
         IpsCheckItemOut(
             rule_key="rebalance_band",
-            label="Banda de Tolerância por Classe (Rebalanceamento)",
+            label="Distância das metas de cada classe",
             status=status_5,
             current_value=(
-                ", ".join(f"{c.label} ({fmt_signed(c.diff_pct, 1)} p.p.)" for c in breached_classes[:2])
+                ", ".join(f"{c.label} ({fmt_signed(c.diff_pct, 1)} pontos)" for c in breached_classes[:2])
                 if breached_classes
-                else "Todas dentro da banda"
+                else "todas perto da meta"
             ),
-            limit_value=f"± {fmt_number(ips.rebalance_band_pp, 1)} p.p.",
+            limit_value=f"até {fmt_number(ips.rebalance_band_pp, 1)} pontos",
             detail=(
-                "Há classes fora da banda de tolerância: use a Calculadora de Rebalanceamento para convergir via aporte."
+                "Aporte mostra o que comprar para voltar às metas."
                 if breached_classes
                 else "Alocação macro disciplinada dentro das bandas estratégicas."
             ),

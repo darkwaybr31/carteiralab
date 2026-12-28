@@ -10,6 +10,8 @@ export type PageKey =
   | 'performance'
   | 'dividends'
   | 'risk'
+  | 'risk_crises'
+  | 'risk_mix'
   | 'taxes'
   | 'tax_results'
   | 'tax_return'
@@ -90,7 +92,9 @@ export const NAV_AREAS: NavArea[] = [
     pages: [
       { key: 'performance', path: '/resultados/performance', label: 'Rentabilidade', keywords: 'performance retorno cdi ibovespa xirr twr' },
       { key: 'dividends', path: '/resultados/proventos', label: 'Proventos', keywords: 'dividendos jcp rendimentos renda agenda' },
-      { key: 'risk', path: '/resultados/risco', label: 'Risco', keywords: 'diversificação volatilidade correlação quant lab stress markowitz sharpe' },
+      { key: 'risk', path: '/resultados/risco', label: 'Risco', item: 'Risco', tab: 'Visão geral', keywords: 'volatilidade drawdown queda beta sharpe var setor' },
+      { key: 'risk_crises', path: '/resultados/risco/crises', label: 'Crises simuladas', item: 'Risco', tab: 'Crises', keywords: 'stress teste 2008 covid juros dólar choque cenário' },
+      { key: 'risk_mix', path: '/resultados/risco/combinacoes', label: 'Combinações de ativos', item: 'Risco', tab: 'Combinações', keywords: 'correlação diversificação markowitz fronteira eficiente quant lab fatores fama french' },
     ],
   },
   {

@@ -13,6 +13,7 @@ from app.schemas import (
     RiskAnalysisResponse,
     RiskMetrics,
 )
+from app.services.fiscal import fmt_number
 from app.services.market_data import get_indicators_dict, infer_yahoo_symbol
 from app.services.performance import (
     _build_synthetic_asset_series,
@@ -414,8 +415,8 @@ def build_risk_analysis(db: Session, period: str = "all") -> RiskAnalysisRespons
         alerts.append(
             RiskAlert(
                 level="info",
-                title="Carteira sem posições ativas",
-                detail="Cadastre ativos e registre compras para acompanhar volatilidade, VaR, correlação e alertas de diversificação.",
+                title="A carteira está vazia",
+                detail="Registre uma compra para acompanhar o risco.",
             )
         )
     else:
@@ -424,16 +425,16 @@ def build_risk_analysis(db: Session, period: str = "all") -> RiskAnalysisRespons
             alerts.append(
                 RiskAlert(
                     level="warning",
-                    title=f"Concentração elevada em {top_asset.ticker} ({top_asset.current_weight_pct:.1f}%)",
-                    detail="Manter mais de 20% em um único ativo aumenta o risco idiossincrático. Use a Calculadora de Aporte para diluir aos poucos.",
+                    title=f"{top_asset.ticker} pesa {fmt_number(top_asset.current_weight_pct, 1)}% da carteira",
+                    detail="Com mais de 20% em um só ativo, um problema nele pesa em tudo. Os próximos aportes podem diluir.",
                 )
             )
         else:
             alerts.append(
                 RiskAlert(
                     level="good",
-                    title=f"Concentração individual controlada (maior peso: {top_asset.ticker} com {top_asset.current_weight_pct:.1f}%)",
-                    detail=f"Sua carteira possui {len(active_holdings)} ativos ativos e {effective_n:.1f} ativos efetivos (HHI {hhi:.2f}).",
+                    title="Nenhum ativo domina a carteira",
+                    detail=f"O maior é {top_asset.ticker}, com {fmt_number(top_asset.current_weight_pct, 1)}%. São {len(active_holdings)} ativos, que diluem o risco como {fmt_number(effective_n, 1)} de pesos iguais.",
                 )
             )
 
@@ -441,24 +442,24 @@ def build_risk_analysis(db: Session, period: str = "all") -> RiskAnalysisRespons
             alerts.append(
                 RiskAlert(
                     level="warning",
-                    title=f"Baixa proteção cambial ({summary.usd_exposure_pct:.1f}% em USD)",
-                    detail="Ter ao menos 15%–25% em moeda forte ajuda a proteger o patrimônio em cenários de estresse local.",
+                    title=f"Só {fmt_number(summary.usd_exposure_pct, 1)}% em dólar",
+                    detail="Uma parte entre 15% e 25% em moeda forte protege o patrimônio quando o real cai.",
                 )
             )
         elif summary.usd_exposure_pct <= 40.0:
             alerts.append(
                 RiskAlert(
                     level="good",
-                    title=f"Exposição internacional equilibrada ({summary.usd_exposure_pct:.1f}% em USD)",
-                    detail="Boa diversificação geográfica e cambial sem perder o vínculo com gastos em reais.",
+                    title=f"{fmt_number(summary.usd_exposure_pct, 1)}% em dólar, um equilíbrio razoável",
+                    detail="Protege quando o real cai, sem se afastar dos seus gastos em reais.",
                 )
             )
         else:
             alerts.append(
                 RiskAlert(
                     level="info",
-                    title=f"Forte exposição ao dólar ({summary.usd_exposure_pct:.1f}% em USD)",
-                    detail="A variação cambial terá impacto relevante na volatilidade em BRL no curto prazo.",
+                    title=f"{fmt_number(summary.usd_exposure_pct, 1)}% em dólar",
+                    detail="O sobe e desce do dólar vai mexer bastante com o valor da carteira em reais.",
                 )
             )
 
@@ -466,16 +467,16 @@ def build_risk_analysis(db: Session, period: str = "all") -> RiskAnalysisRespons
             alerts.append(
                 RiskAlert(
                     level="warning",
-                    title=f"Correlação alta entre {highest_pair.ticker_a} e {highest_pair.ticker_b} ({highest_pair.correlation:+.2f})",
-                    detail="Esses dois ativos tendem a se mover juntos; avalie se trazem diversificação real ou sobreposição de risco.",
+                    title=f"{highest_pair.ticker_a} e {highest_pair.ticker_b} andam juntos ({fmt_number(highest_pair.correlation)} de 1)",
+                    detail="Costumam subir e cair ao mesmo tempo. Ter os dois diversifica menos do que parece.",
                 )
             )
         elif pair_list:
             alerts.append(
                 RiskAlert(
                     level="good",
-                    title=f"Correlação média saudável ({avg_corr:+.2f})",
-                    detail="Os ativos combinam diferentes motores de retorno, reduzindo a volatilidade conjunta da carteira.",
+                    title=f"Os ativos se completam (média de {fmt_number(avg_corr)})",
+                    detail="Quando um cai, os outros nem sempre caem juntos, e a carteira balança menos.",
                 )
             )
 
@@ -486,8 +487,8 @@ def build_risk_analysis(db: Session, period: str = "all") -> RiskAnalysisRespons
             alerts.append(
                 RiskAlert(
                     level="info",
-                    title="Sem reserva pós-fixada (CDI/Selic) relevante",
-                    detail="Ter uma parcela líquida atrelada ao CDI reduz o drawdown e permite aproveitar quedas da bolsa.",
+                    title="Pouco dinheiro em renda fixa pós-fixada",
+                    detail="Uma parte no CDI ou na Selic amortece as quedas e deixa dinheiro à mão para comprar barato.",
                 )
             )
 

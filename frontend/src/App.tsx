@@ -10,9 +10,9 @@ import { PageHead } from './components/Ui';
 import { AppearancePage } from './components/AppearancePage';
 import { B3ReconcileModal } from './components/B3ReconcileModal';
 import { CorporateEventsNotice } from './components/CorporateEventsNotice';
-import { SettingsPanel } from './components/SettingsPanel';
+import { SettingsPage } from './components/SettingsPage';
 import { TransactionModal, type TransactionPrefill } from './components/TransactionModal';
-import { TransactionsPanel } from './components/TransactionsPanel';
+import { TransactionsPage } from './components/TransactionsPage';
 
 const AnnouncementsPage = lazy(() =>
   import('./components/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage }))
@@ -26,8 +26,8 @@ const BrokersPage = lazy(() =>
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
-const DividendsPanel = lazy(() =>
-  import('./components/DividendsPanel').then((m) => ({ default: m.DividendsPanel }))
+const DividendsPage = lazy(() =>
+  import('./components/DividendsPage').then((m) => ({ default: m.DividendsPage }))
 );
 const FixedIncomePage = lazy(() =>
   import('./components/FixedIncomePage').then((m) => ({ default: m.FixedIncomePage }))
@@ -35,8 +35,14 @@ const FixedIncomePage = lazy(() =>
 const GoalsPage = lazy(() =>
   import('./components/GoalsPage').then((m) => ({ default: m.GoalsPage }))
 );
-const GovernancePanel = lazy(() =>
-  import('./components/GovernancePanel').then((m) => ({ default: m.GovernancePanel }))
+const PolicyPage = lazy(() =>
+  import('./components/PolicyPage').then((m) => ({ default: m.PolicyPage }))
+);
+const AlertsPage = lazy(() =>
+  import('./components/AlertsPage').then((m) => ({ default: m.AlertsPage }))
+);
+const JournalPage = lazy(() =>
+  import('./components/JournalPage').then((m) => ({ default: m.JournalPage }))
 );
 const ExplorePage = lazy(() =>
   import('./components/ExplorePage').then((m) => ({ default: m.ExplorePage }))
@@ -44,8 +50,8 @@ const ExplorePage = lazy(() =>
 const MarketPage = lazy(() =>
   import('./components/MarketPage').then((m) => ({ default: m.MarketPage }))
 );
-const NewsPanel = lazy(() =>
-  import('./components/NewsPanel').then((m) => ({ default: m.NewsPanel }))
+const NewsPage = lazy(() =>
+  import('./components/NewsPage').then((m) => ({ default: m.NewsPage }))
 );
 const OpenBBTestPanel = lazy(() =>
   import('./components/OpenBBTestPanel').then((m) => ({ default: m.OpenBBTestPanel }))
@@ -53,17 +59,17 @@ const OpenBBTestPanel = lazy(() =>
 const PerformancePage = lazy(() =>
   import('./components/PerformancePage').then((m) => ({ default: m.PerformancePage }))
 );
-const RebalancerPanel = lazy(() =>
-  import('./components/RebalancerPanel').then((m) => ({ default: m.RebalancerPanel }))
+const RebalancePage = lazy(() =>
+  import('./components/RebalancePage').then((m) => ({ default: m.RebalancePage }))
 );
-const RiskPanel = lazy(() =>
-  import('./components/RiskPanel').then((m) => ({ default: m.RiskPanel }))
+const RiskPage = lazy(() =>
+  import('./components/RiskPage').then((m) => ({ default: m.RiskPage }))
 );
 const ThesesPage = lazy(() =>
   import('./components/ThesesPage').then((m) => ({ default: m.ThesesPage }))
 );
-const SimulatorPanel = lazy(() =>
-  import('./components/SimulatorPanel').then((m) => ({ default: m.SimulatorPanel }))
+const SimulatorPage = lazy(() =>
+  import('./components/SimulatorPage').then((m) => ({ default: m.SimulatorPage }))
 );
 const TaxesPage = lazy(() =>
   import('./components/TaxesPage').then((m) => ({ default: m.TaxesPage }))
@@ -106,6 +112,8 @@ export default function App() {
   const [homeFailed, setHomeFailed] = useState(false);
   const [hideValues, setHideValues] = useState(valuesHidden);
   const [governanceCounts, setGovernanceCounts] = useState({ alerts: 0, reviews: 0 });
+  const setAlertCount = useCallback((alerts: number) => setGovernanceCounts((cur) => ({ ...cur, alerts })), []);
+  const setReviewCount = useCallback((reviews: number) => setGovernanceCounts((cur) => ({ ...cur, reviews })), []);
 
   useEffect(() => {
     document.title = `${pageTitle} · CarteiraLab`;
@@ -536,30 +544,23 @@ export default function App() {
       {/* Main Content */}
       <main key={String(hideValues)} id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 pt-6 pb-24 outline-none lg:px-8 lg:pb-12">
         {loading ? (
-          <div className="flex h-64 items-center justify-center text-sm text-slate-500">
-            Carregando carteira...
-          </div>
+          <p className="py-12 text-body text-muted">Carregando a carteira...</p>
         ) : error ? (
-          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700">
-            <p className="font-semibold">Erro ao carregar dados</p>
-            <p className="mt-1 text-xs">{error}</p>
-            <button
-              onClick={loadAll}
-              className="mt-3 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
-            >
-              Tentar novamente
+          <div role="alert" className="rounded-block bg-warn-soft p-5 text-body text-ink">
+            <p className="font-semibold">Não foi possível carregar a carteira</p>
+            <p className="mt-1 mb-4">{error}</p>
+            <button type="button" onClick={loadAll} className="btn btn-primary">
+              Tentar de novo
             </button>
           </div>
         ) : summary ? (
           <Suspense
             fallback={
-              <div className="flex h-48 items-center justify-center text-xs text-slate-500">
-                Carregando módulo...
-              </div>
+              <p className="py-12 text-body text-muted">Carregando...</p>
             }
           >
-            {/* The tabs of the taxes share the year, so they stay mounted */}
-            <div key={activePage?.startsWith('tax') ? 'taxes' : (activePage ?? (route.kind === 'asset' ? route.ticker : ''))} className="arrive space-y-(--gap)">
+            {/* The tabs of taxes and risk share what was loaded, so they stay mounted */}
+            <div key={activePage?.startsWith('tax') ? 'taxes' : activePage?.startsWith('risk') ? 'risk' : (activePage ?? (route.kind === 'asset' ? route.ticker : ''))} className="arrive space-y-(--gap)">
             {activePage && (
               <PageHead
                 page={activePage}
@@ -660,14 +661,14 @@ export default function App() {
             {activePage === 'fixed_income' && <FixedIncomePage portfolioVersion={version} />}
 
             {activePage === 'rebalance' && (
-              <RebalancerPanel
+              <RebalancePage
                 portfolioVersion={version}
                 onRegisterSuggestion={handleRegisterSuggestion}
               />
             )}
 
             {activePage === 'transactions' && (
-              <TransactionsPanel
+              <TransactionsPage
                 transactions={transactions}
                 onOpenReconcile={() => setReconcileOpen(true)}
                 onEditTransaction={(tx) => {
@@ -686,13 +687,24 @@ export default function App() {
               <TaxesPage tab={activePage} portfolioVersion={version} onNotify={showToast} />
             )}
 
-            {(activePage === 'ips' || activePage === 'journal' || activePage === 'alerts') && (
-              <GovernancePanel
-                tab={activePage}
+            {activePage === 'ips' && <PolicyPage portfolioVersion={version} onNotify={showToast} />}
+
+            {activePage === 'alerts' && (
+              <AlertsPage
                 ticker={route.kind === 'page' ? route.ticker : null}
-                onCountsChange={setGovernanceCounts}
                 portfolioVersion={version}
                 holdings={summary.holdings}
+                onCountChange={setAlertCount}
+                onNotify={showToast}
+              />
+            )}
+
+            {activePage === 'journal' && (
+              <JournalPage
+                ticker={route.kind === 'page' ? route.ticker : null}
+                portfolioVersion={version}
+                holdings={summary.holdings}
+                onCountChange={setReviewCount}
                 onNotify={showToast}
               />
             )}
@@ -707,22 +719,20 @@ export default function App() {
               />
             )}
 
-            {activePage === 'risk' && <RiskPanel portfolioVersion={version} />}
+            {(activePage === 'risk' || activePage === 'risk_crises' || activePage === 'risk_mix') && <RiskPage tab={activePage} portfolioVersion={version} />}
 
             {activePage === 'dividends' && (
-              <DividendsPanel
+              <DividendsPage
                 portfolioVersion={version}
-                onAddDividend={(assetId) => {
-                  const target =
-                    summary.holdings.find((h) => h.asset_id === assetId) ?? summary.holdings[0];
+                onAddDividend={() => {
+                  const target = summary.holdings.find((h) => h.quantity > 0) ?? summary.holdings[0];
                   setTxPrefill(
                     target
                       ? {
                           asset_id: target.asset_id,
                           tx_type: 'dividend',
                           quantity: target.quantity > 0 ? target.quantity : 1,
-                          unit_price: 0.5,
-                          notes: 'Provento recebido',
+                          blank_price: true,
                         }
                       : null
                   );
@@ -734,7 +744,7 @@ export default function App() {
             {activePage === 'checklists' && <ThesesPage holdings={summary.holdings} portfolioVersion={version} />}
 
             {activePage === 'settings' && (
-              <SettingsPanel
+              <SettingsPage
                 valuesHidden={hideValues}
                 onToggleValues={toggleValues}
                 onOpenBackup={() => setBackupModalOpen(true)}
@@ -756,11 +766,11 @@ export default function App() {
             )}
 
             {activePage === 'news' && (
-              <NewsPanel portfolioVersion={version} onNotify={showToast} />
+              <NewsPage portfolioVersion={version} onNotify={showToast} />
             )}
 
             {activePage === 'simulator' && (
-              <SimulatorPanel summary={summary} portfolioVersion={version} />
+              <SimulatorPage summary={summary} portfolioVersion={version} />
             )}
             </div>
           </Suspense>

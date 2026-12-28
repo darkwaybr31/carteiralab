@@ -5,15 +5,15 @@ import type { MarketRow } from '../types';
 import { formatNative, formatPct } from '../utils/format';
 
 /** Change of the last session. The arrow repeats the colour for who cannot tell red from green. */
-export function Change({ row }: { row: Pick<MarketRow, 'change_pct' | 'ex_rights'> }) {
+export function Change({ row, plain = false }: { row: Pick<MarketRow, 'change_pct' | 'ex_rights'>; /** On a coloured ground. */ plain?: boolean }) {
   if (row.change_pct == null) return <span className="text-muted">–</span>;
-  const tone = row.change_pct > 0 ? 'text-gain' : row.change_pct < 0 ? 'text-loss' : 'text-ink';
+  const tone = plain ? 'text-ink' : row.change_pct > 0 ? 'text-gain' : row.change_pct < 0 ? 'text-loss' : 'text-ink';
   return (
     <span className={`font-semibold tabular-nums whitespace-nowrap ${tone}`}>
       {row.change_pct > 0 ? '▲ ' : row.change_pct < 0 ? '▼ ' : ''}
       {formatPct(row.change_pct, true)}
       {row.ex_rights && (
-        <abbr title="Ex-provento: parte da variação é o provento que saiu do preço neste dia" className="ml-1 text-note font-normal text-muted no-underline">
+        <abbr title="Ex-provento: parte da variação é o provento que saiu do preço neste dia" className={`ml-1 text-note font-normal no-underline ${plain ? '' : 'text-muted'}`}>
           ex
         </abbr>
       )}

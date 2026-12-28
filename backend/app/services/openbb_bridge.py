@@ -27,6 +27,7 @@ from app.schemas import (
     OpenBBQuoteOut,
     OpenBBStatusOut,
     TerminalPortfolioOverlay,
+    TerminalDetailsOut,
     TerminalSnapshotOut,
     TerminalTradeMarker,
 )
@@ -126,6 +127,8 @@ def resolve_openbb_provider(
     removed in OpenBB v5 and are mapped cleanly to native v5 providers.
     """
     raw = (provider or default).strip().lower()
+    if raw == "auto":
+        return default
     mapped = LEGACY_V4_PROVIDER_MAP.get(raw, raw)
     if allowed is not None and mapped not in allowed:
         return default
@@ -768,6 +771,8 @@ def fetch_openbb_fundamentals(
     """
     sym = resolve_ticker_alias(symbol)
     prv = resolve_openbb_provider(provider, allowed=OPENBB_V5_EQUITY_PROVIDERS)
+    if provider == "auto" and "nasdaq" in PROVIDERS.paused():
+        prv = "sec"  # slower, but it answers; only US companies get here
     url = validate_openbb_api_url(api_url)
     cache_key = ("fundamentals", sym, prv, url)
     cached = _cache_get(cache_key, 300.0)
@@ -1315,6 +1320,55 @@ def _resolve_portfolio_overlay(db: Session, symbol: str) -> TerminalPortfolioOve
     )
 
 
+def _terminal_symbol(db: Session, symbol: str, include_portfolio: bool) -> str:
+    sym = resolve_ticker_alias(symbol)
+    if include_portfolio:
+        # Auto-resolve bare portfolio ticker (e.g. WEGE3 -> WEGE3.SA, BTC -> BTC-USD)
+        asset = db.query(Asset).filter(Asset.ticker == sym).first()
+        if asset and asset.asset_class != "renda_fixa":
+            return asset.yahoo_symbol or infer_yahoo_symbol(asset.ticker, asset.asset_class, asset.currency) or sym
+    return sym
+
+
+def _fair_prices(sym: str, fundamentals: OpenBBFundamentalsOut, figures: dict | None, price: float | None) -> tuple[float | None, float | None]:
+    """(Graham, Bazin)."""
+    eps, bvps = fundamentals.eps, fundamentals.book_value_per_share
+    if figures is not None:
+        dpa = figures.get("dpa_12m")
+    elif price and fundamentals.dividend_yield_pct:
+        dpa = round(price * fundamentals.dividend_yield_pct / 100.0, 4)
+    else:
+        dpa = None
+    graham = round(math.sqrt(22.5 * eps * bvps), 2) if (eps and bvps and eps > 0 and bvps > 0) else None
+    bazin_rate = 0.08 if infer_market_asset_class(sym) == "fiis" else 0.06
+    return graham, round(dpa / bazin_rate, 2) if (dpa and dpa > 0) else None
+
+
+def fetch_terminal_details(
+    db: Session,
+    symbol: str,
+    provider: str = DEFAULT_OPENBB_PROVIDER,
+    include_portfolio: bool = True,
+    api_url: str | None = None,
+) -> TerminalDetailsOut:
+    """Indicators and news, asked for apart so that the chart does not wait for them."""
+    url = validate_openbb_api_url(api_url)
+    sym = _terminal_symbol(db, symbol, include_portfolio)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_quote = pool.submit(fetch_openbb_quote, sym, provider, url)
+        f_fund = pool.submit(fetch_openbb_fundamentals, sym, provider, url)
+        f_news = pool.submit(fetch_openbb_news, sym, provider, 6, url)
+        quote, fundamentals, news = f_quote.result(), f_fund.result(), f_news.result()
+    if quote.price is None:
+        points = fetch_openbb_history(sym, provider, 365, "1d", url).points
+        quote.price = points[-1].close if points else None
+    book = Fundamentals(db)
+    price = with_stored_price(book, quote).price
+    fundamentals, figures = align_fundamentals(book, fundamentals, sym, price)
+    graham, bazin = _fair_prices(sym, fundamentals, figures, price)
+    return TerminalDetailsOut(symbol=sym, fundamentals=fundamentals, graham_fair_price=graham, bazin_fair_price=bazin, news=news)
+
+
 def fetch_terminal_snapshot(
     db: Session,
     symbol: str,
@@ -1323,29 +1377,22 @@ def fetch_terminal_snapshot(
     interval: str = "1d",
     include_portfolio: bool = True,
     api_url: str | None = None,
+    only_chart: bool = False,
 ) -> TerminalSnapshotOut:
     url = validate_openbb_api_url(api_url)
     prv = resolve_openbb_provider(provider, allowed=OPENBB_V5_EQUITY_PROVIDERS)
-    sym = resolve_ticker_alias(symbol)
-    if include_portfolio:
-        # Auto-resolve bare portfolio ticker (e.g. WEGE3 -> WEGE3.SA, BTC -> BTC-USD)
-        asset_match = db.query(Asset).filter(Asset.ticker == sym).first()
-        if asset_match and asset_match.asset_class != "renda_fixa":
-            sym = asset_match.yahoo_symbol or infer_yahoo_symbol(
-                asset_match.ticker, asset_match.asset_class, asset_match.currency
-            ) or sym
+    sym = _terminal_symbol(db, symbol, include_portfolio)
 
     status = get_openbb_status(url)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        f_quote = pool.submit(fetch_openbb_quote, sym, prv, url)
-        f_fund = pool.submit(fetch_openbb_fundamentals, sym, prv, url)
-        f_hist = pool.submit(fetch_openbb_history, sym, prv, days, interval, url)
-        f_news = pool.submit(fetch_openbb_news, sym, prv, 6, url)
+    details: TerminalDetailsOut | None = None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_quote = pool.submit(fetch_openbb_quote, sym, provider, url)
+        f_hist = pool.submit(fetch_openbb_history, sym, provider, days, interval, url)
+        if not only_chart:
+            details = fetch_terminal_details(db, sym, provider, False, url)
         quote = f_quote.result()
-        fundamentals = f_fund.result()
         history = f_hist.result()
-        news = f_news.result()
 
     technicals = compute_technical_series(history.points)
     tech_summary = compute_technical_summary(history.points, technicals)
@@ -1360,9 +1407,7 @@ def fetch_terminal_snapshot(
         if prev_c > 0:
             quote.change_pct = round(((last_c / prev_c) - 1.0) * 100.0, 2)
 
-    book = Fundamentals(db)
-    quote = with_stored_price(book, quote)
-    fundamentals, figures = align_fundamentals(book, fundamentals, sym, quote.price)
+    quote = with_stored_price(Fundamentals(db), quote)
     cat = _find_catalog_entry(sym)
     found = bool(quote.price is not None or history.points or cat is not None)
     if not found:
@@ -1374,38 +1419,24 @@ def fetch_terminal_snapshot(
     else:
         data_origin = "reference"
 
-    eps = fundamentals.eps
-    bvps = fundamentals.book_value_per_share
-    if figures is not None:
-        dpa = figures.get("dpa_12m")
-    elif quote.price and fundamentals.dividend_yield_pct:
-        dpa = round(quote.price * fundamentals.dividend_yield_pct / 100.0, 4)
-    else:
-        dpa = None
-
-    asset_cls = infer_market_asset_class(sym)
-    graham_fp = round(math.sqrt(22.5 * eps * bvps), 2) if (eps and bvps and eps > 0 and bvps > 0) else None
-    bazin_rate = 0.08 if asset_cls == "fiis" else 0.06
-    bazin_fp = round(dpa / bazin_rate, 2) if (dpa and dpa > 0) else None
-
     return TerminalSnapshotOut(
         symbol=sym,
         provider=prv,
         status=status,
         quote=quote,
-        fundamentals=fundamentals,
+        fundamentals=details.fundamentals if details else None,
         history=history,
         technicals=technicals,
         technical_summary=tech_summary,
-        news=news,
+        news=details.news if details else None,
         portfolio_overlay=overlay,
-        graham_fair_price=graham_fp,
-        bazin_fair_price=bazin_fp,
+        graham_fair_price=details.graham_fair_price if details else None,
+        bazin_fair_price=details.bazin_fair_price if details else None,
         strengths=cat.get("strengths", []) if cat else [],
         risks=cat.get("risks", []) if cat else [],
         found=found,
         data_origin=data_origin,  # type: ignore[arg-type]
-        asset_class=asset_cls,
+        asset_class=infer_market_asset_class(sym),
     )
 
 

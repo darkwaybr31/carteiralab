@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { cacheKey, readCache, writeCache } from '../utils/terminalCache';
 import type {
   CompareResponse,
   EarningsAnalysis,
@@ -16,6 +17,7 @@ import type {
   OwnershipAnalysis,
   PeerComparison,
   SecurityDescription,
+  TerminalDetails,
   TerminalSnapshot,
   YieldCurveMacro,
 } from '../types';
@@ -41,6 +43,7 @@ type ModuleKey =
   | 'news'
   | 'scan'
   | 'terminal'
+  | 'details'
   | 'compare'
   | 'macroTape'
   | 'financials'
@@ -51,6 +54,10 @@ type ModuleKey =
   | 'earnings'
   | 'ownership'
   | 'options';
+
+// The site of the Tesouro can take up to a minute to answer
+const CURVE_RETRY_MS = 1500;
+const CURVE_ATTEMPTS = 45;
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
@@ -68,7 +75,10 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
   const [fundamentals, setFundamentals] = useState<OpenBBFundamentals | null>(null);
   const [history, setHistory] = useState<OpenBBHistory | null>(null);
   const [news, setNews] = useState<OpenBBNews | null>(null);
-  const [terminal, setTerminal] = useState<TerminalSnapshot | null>(null);
+  const [chart, setChart] = useState<{ requested: string; data: TerminalSnapshot } | null>(null);
+  const [details, setDetails] = useState<{ requested: string; data: TerminalDetails } | null>(null);
+  const [requestedSymbol, setRequestedSymbol] = useState('');
+  const curveRunRef = useRef(0);
   const [compare, setCompare] = useState<CompareResponse | null>(null);
   const [macroTape, setMacroTape] = useState<MacroTapeResponse | null>(null);
   const [financials, setFinancials] = useState<FinancialStatements | null>(null);
@@ -297,6 +307,41 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
     [defaultProvider, apiUrl, startController, setBusy]
   );
 
+  /** Shows the last answer at once, asks again, and replaces it. Without an answer for ``id`` the screen says it is loading. */
+  const load = useCallback(
+    async <T extends object>(
+      key: ModuleKey,
+      id: string,
+      request: (signal: AbortSignal) => Promise<T>,
+      show: (value: T | null) => void,
+      failure: string,
+      keepOnScreen = false
+    ): Promise<T | null> => {
+      const ctrl = startController(key);
+      const known = readCache<T>(id);
+      clearModuleError(key);
+      if (known || !keepOnScreen) show(known);
+      setBusy(key, true);
+      try {
+        const res = await request(ctrl.signal);
+        if (ctrl.signal.aborted) return null;
+        const kept = writeCache(id, res);
+        show(kept);
+        return kept;
+      } catch (err) {
+        if (isAbortError(err) || ctrl.signal.aborted) return null;
+        const msg = err instanceof Error ? err.message : failure;
+        if (known) setError(`${msg} A tela mostra a última leitura.`);
+        else setModuleError(key, msg);
+        return null;
+      } finally {
+        if (!ctrl.signal.aborted) setBusy(key, false);
+      }
+    },
+    [startController, clearModuleError, setBusy, setModuleError]
+  );
+
+  /** The chart arrives first; indicators and news, asked for at the same time, come when they are ready. */
   const fetchTerminal = useCallback(
     async (
       symbol: string,
@@ -304,284 +349,216 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
       interval: '1d' | '1wk' = '1d',
       provider: OpenBBProvider = defaultProvider,
       overrideUrl?: string,
-      includePortfolio = false
-    ): Promise<TerminalSnapshot | null> => {
+      includePortfolio = false,
+      portfolioVersion = 0
+    ): Promise<void> => {
       const clean = symbol.trim().toUpperCase();
-      if (!clean) return null;
-      const ctrl = startController('terminal');
+      if (!clean) return;
+      const url = overrideUrl ?? apiUrl;
       const t0 = performance.now();
-      setBusy('terminal', true);
       setError(null);
-      clearModuleError('terminal');
-      try {
-        const res = await api.getTerminalSnapshot(
-          clean,
-          days,
-          interval,
-          provider,
-          overrideUrl ?? apiUrl,
-          includePortfolio,
-          ctrl.signal
-        );
-        if (!ctrl.signal.aborted) {
-          setTerminal(res);
-          setStatus(res.status);
-          setQuote(res.quote);
-          setFundamentals(res.fundamentals);
-          setHistory(res.history);
-          setNews(res.news);
-          setLastLatencyMs(Math.round(performance.now() - t0));
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        const msg = err instanceof Error ? err.message : 'Erro ao carregar dados no Terminal.';
-        setError(msg);
-        setModuleError('terminal', msg);
-        return null;
-      } finally {
-        if (!ctrl.signal.aborted) setBusy('terminal', false);
-      }
+      setRequestedSymbol(clean);
+      const owner = includePortfolio ? portfolioVersion : null; // an edited portfolio makes the old answer wrong
+      const [chartAnswer] = await Promise.all([
+        load(
+          'terminal',
+          cacheKey('chart', clean, days, interval, provider, url, owner),
+          (signal) => api.getTerminalSnapshot(clean, days, interval, provider, url, includePortfolio, signal),
+          (value) => {
+            if (!value) return;
+            setChart({ requested: clean, data: value });
+            setStatus(value.status);
+          },
+          'Erro ao carregar dados no Terminal.',
+          true
+        ),
+        load(
+          'details',
+          cacheKey('details', clean, provider, url, includePortfolio),
+          (signal) => api.getTerminalDetails(clean, provider, url, includePortfolio, signal),
+          (value) => setDetails(value && { requested: clean, data: value }),
+          'Erro ao carregar indicadores e notícias.'
+        ),
+      ]);
+      if (chartAnswer) setLastLatencyMs(Math.round(performance.now() - t0));
     },
-    [defaultProvider, apiUrl, startController, setBusy, clearModuleError, setModuleError]
+    [defaultProvider, apiUrl, load]
   );
 
+  const terminal = useMemo<TerminalSnapshot | null>(() => {
+    if (!chart) return null;
+    if (details?.requested !== chart.requested) return chart.data;
+    const { symbol: _symbol, ...rest } = details.data;
+    return { ...chart.data, ...rest };
+  }, [chart, details]);
+  /** The snapshot on screen belongs to the previous asset. */
+  const terminalStale = !!chart && !!requestedSymbol && chart.requested !== requestedSymbol;
+
   const fetchCompare = useCallback(
-    async (
-      symbols: string[],
-      days = 365,
-      provider: OpenBBProvider = defaultProvider,
-      overrideUrl?: string
-    ): Promise<CompareResponse | null> => {
-      const ctrl = startController('compare');
-      clearModuleError('compare');
+    async (symbols: string[], days = 365, provider: OpenBBProvider = defaultProvider, overrideUrl?: string) => {
       if (symbols.length === 0) {
+        startController('compare');
+        setBusy('compare', false);
+        clearModuleError('compare');
         setCompare(null);
         return null;
       }
-      try {
-        const res = await api.getTerminalCompare(symbols, days, provider, overrideUrl ?? apiUrl, ctrl.signal);
-        if (!ctrl.signal.aborted) {
-          setCompare(res);
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        const msg = err instanceof Error ? err.message : 'Erro ao comparar ativos.';
-        setError(msg);
-        setModuleError('compare', msg);
-        return null;
-      }
+      const url = overrideUrl ?? apiUrl;
+      return load(
+        'compare',
+        cacheKey('compare', symbols, days, provider, url),
+        (signal) => api.getTerminalCompare(symbols, days, provider, url, signal),
+        setCompare,
+        'Erro ao comparar ativos.',
+        true
+      );
     },
-    [defaultProvider, apiUrl, startController, clearModuleError, setModuleError]
+    [defaultProvider, apiUrl, load, startController, setBusy, clearModuleError]
   );
 
   const fetchMacroTape = useCallback(
     async (overrideUrl?: string): Promise<MacroTapeResponse | null> => {
+      const url = overrideUrl ?? apiUrl;
       const ctrl = startController('macroTape');
+      const id = cacheKey('macroTape', url);
+      const known = readCache<MacroTapeResponse>(id);
+      if (known) setMacroTape(known);
       try {
-        const res = await api.getMacroTape(overrideUrl ?? apiUrl, ctrl.signal);
-        if (!ctrl.signal.aborted) {
-          setMacroTape(res);
-        }
+        const res = await api.getMacroTape(url, ctrl.signal);
+        if (!ctrl.signal.aborted) setMacroTape(writeCache(id, res));
         return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        return null;
+      } catch {
+        return null; // the tape is only a complement
       }
     },
     [apiUrl, startController]
   );
 
   const fetchFinancials = useCallback(
-    async (
-      symbol: string,
-      provider: OpenBBProvider = defaultProvider,
-      overrideUrl?: string
-    ): Promise<FinancialStatements | null> => {
-      const ctrl = startController('financials');
-      clearModuleError('financials');
-      setFinancials(null);
-      try {
-        const res = await api.getOpenBBFinancials(symbol, provider, overrideUrl ?? apiUrl, ctrl.signal);
-        if (!ctrl.signal.aborted) {
-          setFinancials(res);
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        setModuleError('financials', err instanceof Error ? err.message : 'Erro ao carregar balanços (FA).');
-        return null;
-      }
+    (symbol: string, provider: OpenBBProvider = defaultProvider, overrideUrl?: string) => {
+      const url = overrideUrl ?? apiUrl;
+      return load<FinancialStatements>(
+        'financials',
+        cacheKey('financials', symbol, provider, url),
+        (signal) => api.getOpenBBFinancials(symbol, provider, url, signal),
+        setFinancials,
+        'Erro ao carregar balanços (FA).'
+      );
     },
-    [defaultProvider, apiUrl, startController, clearModuleError, setModuleError]
+    [defaultProvider, apiUrl, load]
   );
 
   const fetchDescription = useCallback(
-    async (
-      symbol: string,
-      provider: OpenBBProvider = defaultProvider,
-      overrideUrl?: string
-    ): Promise<SecurityDescription | null> => {
-      const ctrl = startController('description');
-      clearModuleError('description');
-      setDescription(null);
-      try {
-        const res = await api.getOpenBBDescription(symbol, provider, overrideUrl ?? apiUrl, ctrl.signal);
-        if (!ctrl.signal.aborted) {
-          setDescription(res);
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        setModuleError('description', err instanceof Error ? err.message : 'Erro ao carregar perfil (DES).');
-        return null;
-      }
+    (symbol: string, provider: OpenBBProvider = defaultProvider, overrideUrl?: string) => {
+      const url = overrideUrl ?? apiUrl;
+      return load<SecurityDescription>(
+        'description',
+        cacheKey('description', symbol, provider, url),
+        (signal) => api.getOpenBBDescription(symbol, provider, url, signal),
+        setDescription,
+        'Erro ao carregar perfil (DES).'
+      );
     },
-    [defaultProvider, apiUrl, startController, clearModuleError, setModuleError]
+    [defaultProvider, apiUrl, load]
   );
 
   const fetchPeers = useCallback(
-    async (
-      symbol: string,
-      provider: OpenBBProvider = defaultProvider,
-      overrideUrl?: string
-    ): Promise<PeerComparison | null> => {
-      const ctrl = startController('peers');
-      clearModuleError('peers');
-      setPeers(null);
-      try {
-        const res = await api.getOpenBBPeers(symbol, provider, overrideUrl ?? apiUrl, ctrl.signal);
-        if (!ctrl.signal.aborted) {
-          setPeers(res);
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        setModuleError('peers', err instanceof Error ? err.message : 'Erro ao carregar pares setoriais (RV).');
-        return null;
-      }
+    (symbol: string, provider: OpenBBProvider = defaultProvider, overrideUrl?: string) => {
+      const url = overrideUrl ?? apiUrl;
+      return load<PeerComparison>(
+        'peers',
+        cacheKey('peers', symbol, provider, url),
+        (signal) => api.getOpenBBPeers(symbol, provider, url, signal),
+        setPeers,
+        'Erro ao carregar pares setoriais (RV).'
+      );
     },
-    [defaultProvider, apiUrl, startController, clearModuleError, setModuleError]
-  );
-
-  const fetchYieldCurve = useCallback(
-    async (overrideUrl?: string): Promise<YieldCurveMacro | null> => {
-      const ctrl = startController('yieldCurve');
-      clearModuleError('yieldCurve');
-      try {
-        const res = await api.getOpenBBYieldCurve(overrideUrl ?? apiUrl, ctrl.signal);
-        if (!ctrl.signal.aborted) {
-          setYieldCurve(res);
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        setModuleError('yieldCurve', err instanceof Error ? err.message : 'Erro ao carregar curva de juros (YCRV).');
-        return null;
-      }
-    },
-    [apiUrl, startController, clearModuleError, setModuleError]
-  );
-
-  const fetchMovers = useCallback(
-    async (
-      provider: OpenBBProvider = defaultProvider,
-      overrideUrl?: string
-    ): Promise<MarketMovers | null> => {
-      const ctrl = startController('movers');
-      clearModuleError('movers');
-      try {
-        const res = await api.getOpenBBMovers(provider, overrideUrl ?? apiUrl, ctrl.signal);
-        if (!ctrl.signal.aborted) {
-          setMovers(res);
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        setModuleError('movers', err instanceof Error ? err.message : 'Erro ao carregar movers/heatmap (MOST).');
-        return null;
-      }
-    },
-    [defaultProvider, apiUrl, startController, clearModuleError, setModuleError]
+    [defaultProvider, apiUrl, load]
   );
 
   const fetchEarnings = useCallback(
-    async (
-      symbol: string,
-      provider: OpenBBProvider = defaultProvider,
-      overrideUrl?: string
-    ): Promise<EarningsAnalysis | null> => {
-      const ctrl = startController('earnings');
-      clearModuleError('earnings');
-      setEarnings(null);
-      try {
-        const res = await api.getOpenBBEarnings(symbol, provider, overrideUrl ?? apiUrl, ctrl.signal);
-        if (!ctrl.signal.aborted) {
-          setEarnings(res);
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        setModuleError('earnings', err instanceof Error ? err.message : 'Erro ao carregar resultados/LPA (ERN).');
-        return null;
-      }
+    (symbol: string, provider: OpenBBProvider = defaultProvider, overrideUrl?: string) => {
+      const url = overrideUrl ?? apiUrl;
+      return load<EarningsAnalysis>(
+        'earnings',
+        cacheKey('earnings', symbol, provider, url),
+        (signal) => api.getOpenBBEarnings(symbol, provider, url, signal),
+        setEarnings,
+        'Erro ao carregar resultados (ERN).'
+      );
     },
-    [defaultProvider, apiUrl, startController, clearModuleError, setModuleError]
+    [defaultProvider, apiUrl, load]
   );
 
   const fetchOwnership = useCallback(
-    async (
-      symbol: string,
-      provider: OpenBBProvider = defaultProvider,
-      overrideUrl?: string
-    ): Promise<OwnershipAnalysis | null> => {
-      const ctrl = startController('ownership');
-      clearModuleError('ownership');
-      setOwnership(null);
-      try {
-        const res = await api.getOpenBBOwnership(symbol, provider, overrideUrl ?? apiUrl, ctrl.signal);
-        if (!ctrl.signal.aborted) {
-          setOwnership(res);
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        setModuleError('ownership', err instanceof Error ? err.message : 'Erro ao carregar institucionais/insiders (OWN).');
-        return null;
+    (symbol: string, provider: OpenBBProvider = defaultProvider, overrideUrl?: string) => {
+      const url = overrideUrl ?? apiUrl;
+      return load<OwnershipAnalysis>(
+        'ownership',
+        cacheKey('ownership', symbol, provider, url),
+        (signal) => api.getOpenBBOwnership(symbol, provider, url, signal),
+        setOwnership,
+        'Erro ao carregar institucionais/insiders (OWN).'
+      );
+    },
+    [defaultProvider, apiUrl, load]
+  );
+
+  /** The server answers with what it has; asks again while a slow source is still being read. */
+  const fetchYieldCurve = useCallback(
+    async (overrideUrl?: string): Promise<void> => {
+      const url = overrideUrl ?? apiUrl;
+      const run = ++curveRunRef.current;
+      for (let attempt = 0; attempt < CURVE_ATTEMPTS && run === curveRunRef.current; attempt++) {
+        const res = await load(
+          'yieldCurve',
+          cacheKey('yieldCurve', url),
+          (signal) => api.getOpenBBYieldCurve(url, signal),
+          setYieldCurve,
+          'Erro ao carregar curva de juros (YCRV).',
+          true
+        );
+        if (!res || res.pending.length === 0) return;
+        await new Promise((resolve) => window.setTimeout(resolve, CURVE_RETRY_MS));
       }
     },
-    [defaultProvider, apiUrl, startController, clearModuleError, setModuleError]
+    [apiUrl, load]
+  );
+  useEffect(
+    () => () => {
+      curveRunRef.current += 1;
+    },
+    []
+  );
+
+  const fetchMovers = useCallback(
+    (provider: OpenBBProvider = defaultProvider, overrideUrl?: string) => {
+      const url = overrideUrl ?? apiUrl;
+      return load<MarketMovers>(
+        'movers',
+        cacheKey('movers', provider, url),
+        (signal) => api.getOpenBBMovers(provider, url, signal),
+        setMovers,
+        'Erro ao carregar movers/heatmap (MOST).',
+        true
+      );
+    },
+    [defaultProvider, apiUrl, load]
   );
 
   const fetchOptions = useCallback(
-    async (
-      symbol: string,
-      expiration?: string,
-      overrideUrl?: string
-    ): Promise<OptionsMonitor | null> => {
-      const ctrl = startController('options');
-      clearModuleError('options');
-      setOptionsData(null);
-      try {
-        const res = await api.getOpenBBOptions(
-          symbol,
-          expiration,
-          'cboe',
-          overrideUrl ?? apiUrl,
-          ctrl.signal
-        );
-        if (!ctrl.signal.aborted) {
-          setOptionsData(res);
-        }
-        return res;
-      } catch (err) {
-        if (isAbortError(err)) return null;
-        setModuleError('options', err instanceof Error ? err.message : 'Erro ao carregar cadeia de opções (OMON).');
-        return null;
-      }
+    (symbol: string, expiration?: string, overrideUrl?: string) => {
+      const url = overrideUrl ?? apiUrl;
+      return load<OptionsMonitor>(
+        'options',
+        cacheKey('options', symbol, expiration, url),
+        (signal) => api.getOpenBBOptions(symbol, expiration, 'cboe', url, signal),
+        setOptionsData,
+        'Erro ao carregar cadeia de opções (OMON).',
+        !!expiration // another expiration of the same asset
+      );
     },
-    [apiUrl, startController, clearModuleError, setModuleError]
+    [apiUrl, load]
   );
 
   const reset = useCallback(() => {
@@ -590,7 +567,8 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
     setFundamentals(null);
     setHistory(null);
     setNews(null);
-    setTerminal(null);
+    setChart(null);
+    setDetails(null);
     setCompare(null);
     setFinancials(null);
     setDescription(null);
@@ -610,6 +588,7 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
     history,
     news,
     terminal,
+    terminalStale,
     compare,
     macroTape,
     financials,
@@ -621,6 +600,7 @@ export function useOpenBB(options: UseOpenBBOptions = {}) {
     ownership,
     options: optionsData,
     loading,
+    pending,
     error,
     moduleErrors,
     lastLatencyMs,

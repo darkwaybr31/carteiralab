@@ -54,7 +54,7 @@ B3_CVM_COMPANY_MAP: dict[str, dict[str, str]] = {
     "RADL3": {"cnpj": "61585865000151", "name": "RAIA DROGASIL S.A."},
     "SUZB3": {"cnpj": "16404287000155", "name": "SUZANO S.A."},
     "SBSP3": {"cnpj": "43776517000180", "name": "CIA SANEAMENTO BÁSICO ESTADO SÃO PAULO - SABESP"},
-    "ELET3": {"cnpj": "00001180000126", "name": "CENTRAIS ELÉTRICAS BRASILEIRAS S.A. - ELETROBRAS"},
+    "AXIA3": {"cnpj": "00001180000126", "name": "AXIA ENERGIA (EX-ELETROBRAS)"},
     "EQTL3": {"cnpj": "03220438000173", "name": "EQUATORIAL ENERGIA S.A."},
     "BBSE3": {"cnpj": "17344597000194", "name": "BB SEGURIDADE PARTICIPAÇÕES S.A."},
     "CXSE3": {"cnpj": "22543331000100", "name": "CAIXA SEGURIDADE PARTICIPAÇÕES S.A."},

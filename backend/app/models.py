@@ -229,6 +229,27 @@ class CvmQuarterCache(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class CvmQuarterResult(Base):
+    """Revenue and profit of each quarter alone, in R$ billions, for the history of results."""
+
+    __tablename__ = "cvm_quarter_results"
+
+    ticker: Mapped[str] = mapped_column(String(24), primary_key=True)
+    reference_date: Mapped[date] = mapped_column(Date, primary_key=True)  # last day of the quarter
+    revenue: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_income: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class SourceSnapshot(Base):
+    """Last answer of a slow source, so that the next start of the app does not wait for it."""
+
+    __tablename__ = "source_snapshots"
+
+    key: Mapped[str] = mapped_column(String(48), primary_key=True)
+    reference_date: Mapped[date] = mapped_column(Date, nullable=False)
+    payload: Mapped[str] = mapped_column(Text, nullable=False)  # JSON
+
+
 class CvmAnnouncement(Base):
     """Material facts, notices and dividend reports filed by companies at CVM (IPE)."""
 

@@ -32,6 +32,7 @@ import type {
   YieldCurveMacro,
 } from '../types';
 import { formatBRL, formatDateBR, formatNative, formatPct, formatQty } from '../utils/format';
+import { TerminalOfficialResults } from './TerminalOfficialViews';
 import type { TransactionPrefill } from './TransactionModal';
 
 function themeTokens(dark: boolean) {
@@ -955,6 +956,8 @@ export function TerminalYcrvView({
     );
   }
 
+  const reading = (source: string) => data.pending.includes(source);
+
   const nominalLines = [
     { dataKey: 'br_rate_pct', name: 'Brasil Prefixado / DI (% a.a.)', stroke: '#f59e0b' },
     { dataKey: 'us_rate_pct', name: 'US Treasury (% a.a.)', stroke: '#38bdf8' },
@@ -982,16 +985,18 @@ export function TerminalYcrvView({
                   ? 'BR: TESOURO DIRETO'
                   : data.br_curve_origin === 'cached'
                     ? 'BR: ÚLTIMA LEITURA'
-                    : 'BR: SEM FONTE'
+                    : reading('tesouro')
+                      ? 'BR: LENDO...'
+                      : 'BR: SEM FONTE'
               }
             />
             <OriginBadge
               origin={data.us_curve_origin}
-              label={data.us_curve_origin === 'live' ? 'US: OPENBB v5 LIVE' : 'US: SEM FONTE'}
+              label={data.us_curve_origin === 'live' ? 'US: OPENBB v5 LIVE' : reading('us_curve') ? 'US: LENDO...' : 'US: SEM FONTE'}
             />
             <OriginBadge
               origin={data.eu_curve_origin}
-              label={data.eu_curve_origin === 'live' ? 'EU: ECB LIVE' : 'EU: SEM FONTE'}
+              label={data.eu_curve_origin === 'live' ? 'EU: ECB LIVE' : reading('eu_curve') ? 'EU: LENDO...' : 'EU: SEM FONTE'}
             />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
@@ -1025,6 +1030,11 @@ export function TerminalYcrvView({
             </span>
           </div>
         </div>
+        {data.pending.length > 0 && (
+          <div role="status" className="mb-2 font-mono text-[10px] font-bold text-amber-400">
+            ATUALIZANDO {data.pending.length === 1 ? '1 FONTE' : `${data.pending.length} FONTES`}. A TELA COMPLETA SOZINHA.
+          </div>
+        )}
         {data.br_curve_note && (
           <div className={`mb-2.5 rounded-lg px-3 py-1.5 font-mono text-[10px] text-slate-400 ${t.subtle}`}>
             {data.br_curve_note}
@@ -1081,7 +1091,7 @@ export function TerminalYcrvView({
                   <span className="font-mono text-[10px] font-bold text-slate-400">
                     {card.region} · {card.source}
                   </span>
-                  <OriginBadge origin={card.origin} label={card.origin === 'live' ? 'LIVE' : 'SEM FONTE'} />
+                  <OriginBadge origin={card.origin} label={card.origin === 'live' ? 'LIVE' : reading(card.key) ? 'LENDO...' : 'SEM FONTE'} />
                 </div>
                 <div className="mt-1 font-mono text-xs font-semibold">{card.label}</div>
                 <div className="mt-1.5 flex items-baseline gap-2 font-mono tabular-nums">
@@ -1256,7 +1266,7 @@ export function TerminalMostView({
   );
 
   const heatTileColor = (chg: number) => {
-    if (chg >= 2.0) return 'bg-emerald-600 text-white';
+    if (chg >= 2.0) return 'bg-emerald-700 text-white';
     if (chg > 0) return dark ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-500/40' : 'bg-emerald-100 text-emerald-900 border border-emerald-300';
     if (chg <= -2.0) return 'bg-rose-600 text-white';
     return dark ? 'bg-rose-500/30 text-rose-300 border border-rose-500/40' : 'bg-rose-100 text-rose-900 border border-rose-300';
@@ -1552,10 +1562,11 @@ export function TerminalErnView({
   if (!data) {
     return (
       <div className={`rounded-xl border p-8 text-center font-mono text-xs text-slate-500 ${t.panel}`}>
-        CARREGANDO ERN // SURPRESAS DE LUCRO (LPA) &amp; REVISÕES (OPENBB v5)...
+        CARREGANDO ERN // RESULTADOS TRIMESTRAIS...
       </div>
     );
   }
+  if (data.provider === 'cvm') return <TerminalOfficialResults data={data} dark={dark} />;
 
   return (
     <div className="space-y-3.5">

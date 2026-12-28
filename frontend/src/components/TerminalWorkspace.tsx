@@ -15,7 +15,6 @@ import {
   Moon,
   PlusCircle,
   RefreshCw,
-  Search,
   Sun,
   Target,
   Terminal as TerminalIcon,
@@ -31,12 +30,17 @@ import type {
   PortfolioSummary,
   TerminalWatchlistItem,
 } from '../types';
+import { parseHash, terminalHref } from '../utils/navigation';
+import { readTerminalPreferences, saveTerminalPreferences } from '../utils/terminalPreferences';
 import { formatBRL, formatNative, formatPct, formatQty, safeExternalHref } from '../utils/format';
 import {
   inferClassFromSymbol,
   parseTerminalCommand,
+  TERMINAL_FUNCTIONS,
   type BloombergFn,
   resolveTerminalSymbol,
+  shortSymbol,
+  unavailableReason,
 } from '../utils/terminalCommands';
 import {
   TerminalChart,
@@ -44,6 +48,8 @@ import {
   type ChartStyleType,
   type SubPaneType,
 } from './TerminalChart';
+import { TerminalCommandBar } from './TerminalCommandBar';
+import { TerminalOfficialDocuments, TerminalUnavailable } from './TerminalOfficialViews';
 import {
   TerminalDesView,
   TerminalErnView,
@@ -57,34 +63,30 @@ import {
 } from './TerminalModules';
 import type { TransactionPrefill } from './TransactionModal';
 
-const isTerminalFn = (fn: string | null): fn is BloombergFn => FUNCTION_KEYS.some((item) => item.fn === fn);
+const isTerminalFn = (fn: string | null): fn is BloombergFn => TERMINAL_FUNCTIONS.some((item) => item.fn === fn);
 
-const FUNCTION_KEYS: Array<{
-  fn: BloombergFn;
-  fkey: string;
-  label: string;
-  desc: string;
-}> = [
-  { fn: 'GP', fkey: '1', label: 'GP Gráfico', desc: 'Candles, VWAP, RSI, MACD & COMP' },
-  { fn: 'DES', fkey: '2', label: 'DES Perfil', desc: 'Perfil, Consenso ANR & Dividendos DVD' },
-  { fn: 'FA', fkey: '3', label: 'FA Balanços', desc: 'DRE, Balanço, Fluxo, DuPont, WACC & Piotroski' },
-  { fn: 'RV', fkey: '4', label: 'RV Pares', desc: 'Valuation Relativo & Múltiplos do Setor' },
-  { fn: 'YCRV', fkey: '5', label: 'YCRV Macro', desc: 'Curva Tesouro BR/EUA, Boletim Focus & Calendário' },
-  { fn: 'MOST', fkey: '6', label: 'MOST Movers', desc: 'Altas, Baixas & Mapa de Calor' },
-  { fn: 'PORT', fkey: '7', label: 'PORT Carteira', desc: 'Monitor Completo da Carteira' },
-  { fn: 'CN', fkey: '8', label: 'CN Notícias', desc: 'Notícias do Ativo & Tese' },
-  { fn: 'ERN', fkey: '9', label: 'ERN Resultados', desc: 'Surpresas de LPA Trimestral & Revisões' },
-  { fn: 'OWN', fkey: '0', label: 'OWN Instituc.', desc: '13F, Insiders, Short Interest & Segmentos SEC' },
-  { fn: 'OMON', fkey: 'O', label: 'OMON Opções', desc: 'Cadeia Cboe, IV30/HV30, Max Pain & Vol Smile' },
+const SPLIT_FNS = ['FA', 'RV', 'DES', 'ERN', 'OWN', 'OMON'] as const;
+type SplitFn = (typeof SPLIT_FNS)[number];
+
+const BENCHMARKS = [
+  { sym: '^BVSP', label: 'IBOV' },
+  { sym: '^GSPC', label: 'S&P 500' },
+  { sym: 'USDBRL=X', label: 'USD/BRL' },
+  { sym: 'BTC-USD', label: 'BTC' },
 ];
+
+/** Where the prices on screen came from. */
+function priceSource(provider: string): string {
+  if (provider.includes('yahoo')) return 'YAHOO';
+  return provider.replace(/\s*\(.*\)/, '').toUpperCase();
+}
 
 interface TerminalWorkspaceProps {
   summary: PortfolioSummary;
   portfolioVersion: number;
-  /** Asked for by the address of the page; null keeps what is on screen. */
-  symbol: string | null;
-  fn: string | null;
-  onLocationChange: (symbol: string, fn: string) => void;
+  /** Address of the page: asset, function, period, comparison and second panel. */
+  address: string;
+  onLocationChange: (address: string) => void;
   onExit: () => void;
   onOpenTransaction: (prefill: TransactionPrefill) => void;
   onQuickAddAsset: (payload: AssetCreatePayload) => Promise<void>;
@@ -149,11 +151,26 @@ const SIGNAL_BADGE: Record<string, { label: string; style: string }> = {
   venda_forte: { label: 'VENDA FORTE', style: 'bg-rose-500/25 text-rose-500 border-rose-500/40' },
 };
 
+const DEFAULT_TIMEFRAME = TIMEFRAMES.findIndex((tf) => tf.label === '1A');
+
+/** An address without an asset ("#/terminal") asks for nothing: null. */
+function readAddress(address: string) {
+  const route = parseHash(address);
+  if (route?.kind !== 'terminal' || !route.symbol) return null;
+  const period = TIMEFRAMES.findIndex((tf) => tf.label === route.period);
+  return {
+    symbol: resolveTerminalSymbol(route.symbol),
+    fn: isTerminalFn(route.fn) ? route.fn : ('GP' as BloombergFn),
+    tfIndex: period >= 0 ? period : DEFAULT_TIMEFRAME,
+    compare: route.compare.map((sym) => resolveTerminalSymbol(sym)),
+    split: SPLIT_FNS.find((f) => f === route.split) ?? null,
+  };
+}
+
 export function TerminalWorkspace({
   summary,
   portfolioVersion,
-  symbol,
-  fn,
+  address,
   onLocationChange,
   onExit,
   onOpenTransaction,
@@ -161,35 +178,26 @@ export function TerminalWorkspace({
   onPortfolioUpdated,
   onNotify,
 }: TerminalWorkspaceProps) {
-  const [activeFn, setActiveFn] = useState<BloombergFn>(isTerminalFn(fn) ? fn : 'GP');
+  const [initial] = useState(() => readAddress(address));
+  const [preferences] = useState(readTerminalPreferences);
+  const [activeFn, setActiveFn] = useState<BloombergFn>(initial?.fn ?? 'GP');
   // Start on an unbiased market blue-chip instead of coupling startup to user portfolio
-  const [activeSymbol, setActiveSymbol] = useState<string>(symbol ? resolveTerminalSymbol(symbol) : 'ITUB4.SA');
+  const [activeSymbol, setActiveSymbol] = useState<string>(initial?.symbol ?? 'ITUB4.SA');
   const [portfolioOverlayEnabled, setPortfolioOverlayEnabled] = useState<boolean>(false);
   const [sidebarTab, setSidebarTab] = useState<'market' | 'watchlist' | 'portfolio'>('market');
   const [customWatchlist, setCustomWatchlist] = useState<TerminalWatchlistItem[]>([]);
-  const [splitMode, setSplitMode] = useState<boolean>(false);
-  const [splitSecondaryFn, setSplitSecondaryFn] = useState<'FA' | 'RV' | 'DES' | 'ERN' | 'OWN' | 'OMON'>('FA');
+  const [splitMode, setSplitMode] = useState<boolean>(!!initial?.split);
+  const [splitSecondaryFn, setSplitSecondaryFn] = useState<SplitFn>(initial?.split ?? 'FA');
   const [marketGroup, setMarketGroup] = useState<'B3' | 'FIIs' | 'EUA' | 'MACRO'>('B3');
-  const [commandInput, setCommandInput] = useState<string>('');
-  const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
-  const [tfIndex, setTfIndex] = useState<number>(3);
-  const [provider, setProvider] = useState<OpenBBProvider>('nasdaq');
+  const [tfIndex, setTfIndex] = useState<number>(initial?.tfIndex ?? DEFAULT_TIMEFRAME);
+  const [provider, setProvider] = useState<OpenBBProvider>(preferences.provider);
   const [apiUrl, setApiUrl] = useState<string>('http://127.0.0.1:6900');
-  const [chartStyle, setChartStyle] = useState<ChartStyleType>('candles');
-  const [subPane, setSubPane] = useState<SubPaneType>('rsi');
-  const [overlays, setOverlays] = useState<ChartOverlaysConfig>({
-    volume: true,
-    sma20: true,
-    sma50: true,
-    ema200: false,
-    bollinger: false,
-    vwap: false,
-    grahamLine: false,
-    portfolioLines: false,
-    tradeMarkers: false,
-  });
+  const [chartStyle, setChartStyle] = useState<ChartStyleType>(preferences.chartStyle);
+  const [subPane, setSubPane] = useState<SubPaneType>(preferences.subPane);
+  const [overlays, setOverlays] = useState<ChartOverlaysConfig>(preferences.overlays);
+  const [refreshCount, setRefreshCount] = useState(0);
 
-  const [compareSymbols, setCompareSymbols] = useState<string[]>([]);
+  const [compareSymbols, setCompareSymbols] = useState<string[]>(initial?.compare ?? []);
   const [terminalDark, setTerminalDark] = useState<boolean>(true);
   const [showInspector, setShowInspector] = useState<boolean>(false);
   const [editingFairPrice, setEditingFairPrice] = useState<boolean>(false);
@@ -197,28 +205,35 @@ export function TerminalWorkspace({
   const [addingAsset, setAddingAsset] = useState<boolean>(false);
 
   // Address -> screen (Back button, search) and screen -> address (F5, bookmarks)
+  const writtenAddress = useRef('');
   useEffect(() => {
-    if (symbol) setActiveSymbol(resolveTerminalSymbol(symbol));
-    if (isTerminalFn(fn)) setActiveFn(fn);
-  }, [symbol, fn]);
+    const asked = address === writtenAddress.current ? null : readAddress(address);
+    if (!asked) return;
+    setActiveSymbol(asked.symbol);
+    setActiveFn(asked.fn);
+    setTfIndex(asked.tfIndex);
+    setCompareSymbols(asked.compare);
+    setSplitMode(!!asked.split);
+    if (asked.split) setSplitSecondaryFn(asked.split);
+  }, [address]);
   useEffect(() => {
-    onLocationChange(activeSymbol, activeFn);
-  }, [activeSymbol, activeFn, onLocationChange]);
+    writtenAddress.current = terminalHref(activeSymbol, activeFn, {
+      period: tfIndex === DEFAULT_TIMEFRAME ? null : TIMEFRAMES[tfIndex].label,
+      compare: compareSymbols,
+      split: splitMode ? splitSecondaryFn : null,
+    });
+    onLocationChange(writtenAddress.current);
+  }, [activeSymbol, activeFn, tfIndex, compareSymbols, splitMode, splitSecondaryFn, onLocationChange]);
+  useEffect(() => {
+    saveTerminalPreferences({ chartStyle, subPane, overlays, provider });
+  }, [chartStyle, subPane, overlays, provider]);
 
   const cmdInputRef = useRef<HTMLInputElement | null>(null);
-  const blurTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (blurTimerRef.current !== null) {
-        window.clearTimeout(blurTimerRef.current);
-      }
-    };
-  }, []);
 
   const {
     status,
-    terminal,
+    terminal: lastTerminal,
+    terminalStale,
     compare,
     macroTape,
     financials,
@@ -245,6 +260,9 @@ export function TerminalWorkspace({
     fetchOwnership,
     fetchOptions,
   } = useOpenBB({ defaultProvider: provider, apiUrl, autoCheckStatus: false });
+  // While another asset loads, only the chart of the previous one stays on screen, faded
+  const terminal = terminalStale ? null : lastTerminal;
+  const terminalFailure = moduleErrors.terminal ?? null;
 
   useEffect(() => {
     api.getTerminalWatchlist().then(setCustomWatchlist).catch(() => {});
@@ -273,11 +291,13 @@ export function TerminalWorkspace({
   };
 
   const currentTf = TIMEFRAMES[tfIndex];
+  const isMarketWideFn = activeFn === 'YCRV' || activeFn === 'MOST' || activeFn === 'PORT';
+  const isSplit = splitMode && !isMarketWideFn;
 
   // Macro tape on mount
   useEffect(() => {
     fetchMacroTape(apiUrl);
-  }, [fetchMacroTape, apiUrl]);
+  }, [fetchMacroTape, apiUrl, refreshCount]);
 
   // Core snapshot — strictly passes include_portfolio=portfolioOverlayEnabled to keep Impartial Mode 100% decoupled
   useEffect(() => {
@@ -287,7 +307,8 @@ export function TerminalWorkspace({
       currentTf.interval,
       provider,
       apiUrl,
-      portfolioOverlayEnabled
+      portfolioOverlayEnabled,
+      portfolioVersion
     );
   }, [
     activeSymbol,
@@ -297,12 +318,14 @@ export function TerminalWorkspace({
     apiUrl,
     portfolioOverlayEnabled,
     portfolioVersion,
+    refreshCount,
     fetchTerminal,
   ]);
 
   // Lazy-load Bloomberg function modules when selected (or paired in Split View)
   useEffect(() => {
     const loadModule = (fn: BloombergFn) => {
+      if (unavailableReason(fn, activeSymbol)) return;
       if (fn === 'FA') fetchFinancials(activeSymbol, provider, apiUrl);
       else if (fn === 'DES') fetchDescription(activeSymbol, provider, apiUrl);
       else if (fn === 'RV') fetchPeers(activeSymbol, provider, apiUrl);
@@ -313,16 +336,17 @@ export function TerminalWorkspace({
       else if (fn === 'OMON') fetchOptions(activeSymbol, undefined, apiUrl);
     };
     loadModule(activeFn);
-    if (splitMode && !isMarketWideFn) {
+    if (isSplit && splitSecondaryFn !== activeFn) {
       loadModule(splitSecondaryFn);
     }
   }, [
     activeFn,
-    splitMode,
+    isSplit,
     splitSecondaryFn,
     activeSymbol,
     provider,
     apiUrl,
+    refreshCount,
     fetchFinancials,
     fetchDescription,
     fetchPeers,
@@ -340,7 +364,7 @@ export function TerminalWorkspace({
     } else {
       fetchCompare([], currentTf.days, provider, apiUrl);
     }
-  }, [activeSymbol, compareSymbols, currentTf.days, provider, apiUrl, fetchCompare]);
+  }, [activeSymbol, compareSymbols, currentTf.days, provider, apiUrl, refreshCount, fetchCompare]);
 
   // Keyboard shortcuts: '/' focuses Command Bar, '1'-'8' switch Bloomberg functions
   useEffect(() => {
@@ -352,8 +376,8 @@ export function TerminalWorkspace({
         cmdInputRef.current?.focus();
       } else if (e.key >= '1' && e.key <= '9') {
         const idx = Number(e.key) - 1;
-        if (FUNCTION_KEYS[idx]) {
-          setActiveFn(FUNCTION_KEYS[idx].fn);
+        if (TERMINAL_FUNCTIONS[idx]) {
+          setActiveFn(TERMINAL_FUNCTIONS[idx].fn);
         }
       } else if (e.key === '0') {
         setActiveFn('OWN');
@@ -381,6 +405,16 @@ export function TerminalWorkspace({
     [summary.holdings]
   );
 
+  const suggestedAssets = useMemo(() => {
+    const known = new Set(MARKET_MONITOR_LIST.map((m) => m.symbol));
+    const own = customWatchlist.map((w) => ({ symbol: w.symbol, label: w.label ?? w.symbol, desc: 'Sua lista' }));
+    // The portfolio only takes part in the Terminal when the user turns it on
+    const held = portfolioOverlayEnabled
+      ? portfolioWatchlist.map((h) => ({ symbol: h.yahooSym, label: h.ticker, desc: h.name }))
+      : [];
+    return [...MARKET_MONITOR_LIST, ...[...own, ...held].filter((a) => !known.has(a.symbol))];
+  }, [customWatchlist, portfolioOverlayEnabled, portfolioWatchlist]);
+
   const executeCommand = (raw: string) => {
     const parsed = parseTerminalCommand(
       raw,
@@ -391,8 +425,7 @@ export function TerminalWorkspace({
     if (parsed.compareSymbols !== undefined) setCompareSymbols(parsed.compareSymbols);
     if (parsed.symbol !== undefined) setActiveSymbol(parsed.symbol);
     if (parsed.fn !== undefined) setActiveFn(parsed.fn);
-    setCommandInput('');
-    setShowSuggestions(false);
+    cmdInputRef.current?.blur(); // the number keys change the function again
   };
 
   const handleToggleCompare = (benchSym: string) => {
@@ -461,10 +494,11 @@ export function TerminalWorkspace({
 
   const overlay = terminal?.portfolio_overlay;
   const quote = terminal?.quote;
+  const fundamentals = terminal?.fundamentals;
   const techSum = terminal?.technical_summary;
   const currency = quote?.currency || 'BRL';
-  const isMarketWideFn = activeFn === 'YCRV' || activeFn === 'MOST' || activeFn === 'PORT';
-  const isSplit = splitMode && !isMarketWideFn;
+  const blocked = unavailableReason(activeFn, activeSymbol);
+  const splitBlocked = unavailableReason(splitSecondaryFn, activeSymbol);
 
   const shellBg = terminalDark
     ? 'terminal-dark bg-[#06090f] text-slate-100'
@@ -539,79 +573,13 @@ export function TerminalWorkspace({
             </div>
           </div>
 
-          {/* Bloomberg Command Bar */}
-          <div className="relative flex-1 max-w-xl">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                executeCommand(commandInput);
-              }}
-              className="flex items-center"
-            >
-              <div className="relative w-full">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-amber-500" />
-                <input
-                  ref={cmdInputRef}
-                  type="text"
-                  value={commandInput}
-                  onFocus={() => setShowSuggestions(true)}
-                  onBlur={() => {
-                    blurTimerRef.current = window.setTimeout(() => setShowSuggestions(false), 180);
-                  }}
-                  onChange={(e) => setCommandInput(e.target.value)}
-                  aria-label="Linha de comando do Terminal"
-                  placeholder="Comando: ITUB4 FA | WEGE3 RV | YCRV | MOST | WEGE3 COMP IBOV  [/]"
-                  className={`w-full rounded-l-lg border py-1.5 pr-3 pl-9 font-mono text-xs font-semibold uppercase tracking-wide focus:outline-none ${
-                    terminalDark
-                      ? 'border-[#253147] bg-[#06090f] text-amber-300 placeholder:text-slate-500 focus:border-amber-500'
-                      : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
-                  }`}
-                />
-              </div>
-              <button
-                type="submit"
-                className="rounded-r-lg bg-amber-500 px-3.5 py-1.5 font-mono text-xs font-extrabold text-slate-950 transition hover:bg-amber-400 cursor-pointer"
-              >
-                GO
-              </button>
-            </form>
-
-            {showSuggestions && (
-              <div
-                className={`absolute right-0 left-0 z-40 mt-1 rounded-xl border p-2.5 shadow-2xl ${
-                  terminalDark ? 'border-[#253147] bg-[#0b101b]' : 'border-slate-200 bg-white'
-                }`}
-              >
-                <div className="mb-1.5 px-1 font-mono text-[10px] font-bold uppercase text-amber-500">
-                  Comandos Bloomberg &amp; Sua Carteira
-                </div>
-                <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
-                  {[
-                    { cmd: `${activeSymbol} FA`, label: 'FA — Balanços & CVM' },
-                    { cmd: `${activeSymbol} OMON`, label: 'OMON — Opções & IV30' },
-                    { cmd: `${activeSymbol} ERN`, label: 'ERN — Surpresas LPA' },
-                    { cmd: `${activeSymbol} OWN`, label: 'OWN — 13F & Insiders' },
-                    { cmd: 'YCRV', label: 'YCRV/ECO — Curvas & Nowcast' },
-                    { cmd: 'MOST', label: 'MOST — Movers/Heat' },
-                  ].map((s) => (
-                    <button
-                      key={s.cmd}
-                      type="button"
-                      onMouseDown={() => executeCommand(s.cmd)}
-                      className={`rounded-lg px-2 py-1.5 text-left font-mono text-[10px] cursor-pointer ${
-                        terminalDark
-                          ? 'bg-[#121a2b] text-amber-300 hover:bg-amber-500/20'
-                          : 'bg-slate-100 text-slate-800 hover:bg-amber-100'
-                      }`}
-                    >
-                      <div className="font-bold">{s.cmd}</div>
-                      <div className="text-[9px] text-slate-400">{s.label}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+          <TerminalCommandBar
+            inputRef={cmdInputRef}
+            activeSymbol={activeSymbol}
+            assets={suggestedAssets}
+            dark={terminalDark}
+            onExecute={executeCommand}
+          />
 
           <div className="flex items-center gap-2">
             {/* Split View Toggle (GP + Secondary Module) */}
@@ -671,6 +639,7 @@ export function TerminalWorkspace({
                   : 'border-slate-300 bg-white text-slate-700'
               }`}
             >
+              <option value="auto">PRV: automático</option>
               <option value="nasdaq">PRV: nasdaq (v5)</option>
               <option value="cboe">PRV: cboe (v5)</option>
               <option value="sec">PRV: sec (EDGAR)</option>
@@ -678,16 +647,7 @@ export function TerminalWorkspace({
             </select>
 
             <button
-              onClick={() =>
-                fetchTerminal(
-                  activeSymbol,
-                  currentTf.days,
-                  currentTf.interval,
-                  provider,
-                  apiUrl,
-                  portfolioOverlayEnabled
-                )
-              }
+              onClick={() => setRefreshCount((n) => n + 1)}
               title="Recarregar dados"
               aria-label="Recarregar dados do Terminal"
               className={`rounded-lg border p-1.5 transition cursor-pointer ${
@@ -721,13 +681,15 @@ export function TerminalWorkspace({
           }`}
         >
           <div className="mx-auto flex max-w-[1680px] items-center justify-center gap-1.5 overflow-x-auto px-4 py-1.5 font-mono text-[11px]">
-            {FUNCTION_KEYS.map((item) => {
+            {TERMINAL_FUNCTIONS.map((item) => {
               const active = activeFn === item.fn;
+              const reason = unavailableReason(item.fn, activeSymbol);
               return (
                 <button
                   key={item.fn}
                   onClick={() => setActiveFn(item.fn)}
-                  title={item.desc}
+                  title={reason ? `Não se aplica a ${activeSymbol}: ${reason}` : item.desc}
+                  aria-pressed={active}
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 font-bold transition cursor-pointer ${
                     active
                       ? 'bg-amber-500 text-slate-950 shadow-xs'
@@ -743,7 +705,8 @@ export function TerminalWorkspace({
                   >
                     {item.fkey}
                   </span>
-                  {item.label}
+                  <span className={reason ? 'line-through' : ''}>{item.label}</span>
+                  {reason && <span className="sr-only"> (não se aplica a este ativo)</span>}
                 </button>
               );
             })}
@@ -809,9 +772,9 @@ export function TerminalWorkspace({
 
       {/* MAIN CONTENT */}
       <main className="mx-auto w-full max-w-[1680px] flex-1 p-3 sm:p-4">
-        {error && (
+        {(error || terminalFailure) && (
           <div className="mb-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 font-mono text-xs text-rose-400">
-            ERR: {error}
+            ERR: {error ?? terminalFailure}
           </div>
         )}
 
@@ -834,7 +797,7 @@ export function TerminalWorkspace({
                       <span className="font-mono text-xl font-black tracking-tight text-amber-500">
                         {terminal?.symbol ?? activeSymbol}
                       </span>
-                      <span className="text-sm font-semibold">{quote?.name ?? 'Carregando...'}</span>
+                      <span className="text-sm font-semibold">{quote?.name ?? (terminalFailure ? '' : 'Carregando...')}</span>
                       {portfolioOverlayEnabled && overlay?.in_portfolio && (
                         <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
                           <Briefcase className="h-3 w-3" />
@@ -852,7 +815,7 @@ export function TerminalWorkspace({
                           }`}
                         >
                           {terminal.data_origin === 'live'
-                            ? 'LIVE'
+                            ? `LIVE · ${priceSource(terminal.history.points.length ? terminal.history.provider : terminal.quote.provider)}`
                             : terminal.data_origin === 'unavailable'
                               ? 'NÃO ENCONTRADO'
                               : terminal.data_origin === 'synthetic'
@@ -1094,10 +1057,10 @@ export function TerminalWorkspace({
                       COMP:
                     </span>
                     {[
-                      { sym: '^BVSP', label: 'IBOV' },
-                      { sym: '^GSPC', label: 'S&P 500' },
-                      { sym: 'USDBRL=X', label: 'USD/BRL' },
-                      { sym: 'BTC-USD', label: 'BTC' },
+                      ...BENCHMARKS,
+                      ...compareSymbols
+                        .filter((sym) => !BENCHMARKS.some((b) => b.sym === sym))
+                        .map((sym) => ({ sym, label: shortSymbol(sym) })),
                     ].map((b) => {
                       const active = compareSymbols.includes(b.sym);
                       return (
@@ -1128,26 +1091,31 @@ export function TerminalWorkspace({
                   </div>
                 </div>
 
-                <div className={`overflow-hidden rounded-xl border ${panelBg}`}>
-                  {terminal ? (
-                    terminal.found === false && compareSymbols.length === 0 ? (
+                <div className={`relative overflow-hidden rounded-xl border ${panelBg}`} aria-busy={terminalStale}>
+                  {terminalStale && (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/70 font-mono text-xs font-bold text-amber-300">
+                      {terminalFailure ? `SEM RESPOSTA PARA ${activeSymbol}` : `CARREGANDO ${activeSymbol}...`}
+                    </div>
+                  )}
+                  {lastTerminal ? (
+                    lastTerminal.found === false && compareSymbols.length === 0 ? (
                       <div className="flex h-[340px] flex-col items-center justify-center gap-2 p-6 text-center font-mono">
                         <div className="text-sm font-bold text-rose-500">
-                          SÍMBOLO NÃO ENCONTRADO // {terminal.symbol}
+                          SÍMBOLO NÃO ENCONTRADO // {lastTerminal.symbol}
                         </div>
                         <p className="max-w-md text-xs text-slate-500">
-                          Sem cotação ou histórico disponível para {terminal.symbol} no modo atual.
+                          Sem cotação ou histórico disponível para {lastTerminal.symbol} no modo atual.
                           Verifique o ticker (ex.: ITUB4.SA, EMBJ3.SA, WEGE3.SA, AAPL, BTC-USD) ou conecte o OpenBB.
                         </p>
                       </div>
                     ) : (
                       <TerminalChart
-                        symbol={terminal.symbol}
-                        currency={currency}
-                        history={terminal.history.points}
-                        technicals={terminal.technicals}
-                        portfolioOverlay={terminal.portfolio_overlay}
-                        grahamFairPrice={terminal.graham_fair_price}
+                        symbol={lastTerminal.symbol}
+                        currency={lastTerminal.quote.currency || 'BRL'}
+                        history={lastTerminal.history.points}
+                        technicals={lastTerminal.technicals}
+                        portfolioOverlay={lastTerminal.portfolio_overlay}
+                        grahamFairPrice={overlays.grahamLine ? lastTerminal.graham_fair_price : null} // arrives after the chart
                         chartStyle={chartStyle}
                         subPane={subPane}
                         overlays={overlays}
@@ -1157,13 +1125,13 @@ export function TerminalWorkspace({
                     )
                   ) : (
                     <div className="flex h-[420px] items-center justify-center font-mono text-xs text-slate-500">
-                      CARREGANDO SÉRIE HISTÓRICA OPENBB...
+                      {terminalFailure ? `SEM RESPOSTA PARA ${activeSymbol}` : 'CARREGANDO SÉRIE HISTÓRICA...'}
                     </div>
                   )}
                 </div>
 
                 {/* Quick Technical & Valuation Summary Strip */}
-                {terminal && (
+                {lastTerminal && (
                   <div className={`grid grid-cols-2 gap-2 rounded-xl border p-3.5 font-mono text-xs sm:grid-cols-6 ${panelBg}`}>
                     <div className={`rounded-lg p-2 ${subtleBg}`}>
                       <div className="text-[10px] text-slate-500">TENDÊNCIA</div>
@@ -1178,23 +1146,23 @@ export function TerminalWorkspace({
                     <div className={`rounded-lg p-2 ${subtleBg}`}>
                       <div className="text-[10px] text-slate-500">P/L · P/VP</div>
                       <div className="mt-0.5 font-bold">
-                        {terminal.fundamentals.pe_ratio?.toFixed(1) ?? '—'}x ·{' '}
-                        {terminal.fundamentals.pb_ratio?.toFixed(2) ?? '—'}x
+                        {fundamentals?.pe_ratio?.toFixed(1) ?? '—'}x ·{' '}
+                        {fundamentals?.pb_ratio?.toFixed(2) ?? '—'}x
                       </div>
                     </div>
                     <div className={`rounded-lg p-2 ${subtleBg}`}>
                       <div className="text-[10px] text-slate-500">ROE · DY</div>
                       <div className="mt-0.5 font-bold text-emerald-400">
-                        {terminal.fundamentals.roe_pct != null ? formatPct(terminal.fundamentals.roe_pct) : '—'} ·{' '}
-                        {terminal.fundamentals.dividend_yield_pct != null
-                          ? formatPct(terminal.fundamentals.dividend_yield_pct)
+                        {fundamentals?.roe_pct != null ? formatPct(fundamentals.roe_pct) : '—'} ·{' '}
+                        {fundamentals?.dividend_yield_pct != null
+                          ? formatPct(fundamentals.dividend_yield_pct)
                           : '—'}
                       </div>
                     </div>
                     <div className={`rounded-lg p-2 ${subtleBg}`}>
                       <div className="text-[10px] text-slate-500">GRAHAM</div>
                       <div className="mt-0.5 font-bold text-sky-400">
-                        {terminal.graham_fair_price != null
+                        {terminal?.graham_fair_price != null
                           ? formatNative(terminal.graham_fair_price, currency)
                           : '—'}
                       </div>
@@ -1202,21 +1170,25 @@ export function TerminalWorkspace({
                     <div className={`rounded-lg p-2 ${subtleBg}`}>
                       <div className="text-[10px] text-slate-500">BAZIN</div>
                       <div className="mt-0.5 font-bold text-emerald-400">
-                        {terminal.bazin_fair_price != null
+                        {terminal?.bazin_fair_price != null
                           ? formatNative(terminal.bazin_fair_price, currency)
                           : '—'}
                       </div>
                     </div>
-                    {(terminal.fundamentals.pe_ratio != null || terminal.fundamentals.pb_ratio != null) && (
-                      <div className="col-span-full text-[10px] text-slate-500">
-                        Indicadores: {terminal.fundamentals.provider}, ao preço de{' '}
-                        {terminal.quote.price != null ? formatNative(terminal.quote.price, currency) : '—'}
-                      </div>
-                    )}
+                    <div className="col-span-full min-h-4 text-[10px] text-slate-500">
+                      {moduleErrors.details
+                        ? `Indicadores: ${moduleErrors.details}`
+                        : !fundamentals
+                          ? !terminalFailure && 'Carregando indicadores...'
+                          : (fundamentals.pe_ratio != null || fundamentals.pb_ratio != null) &&
+                            `Indicadores: ${fundamentals.provider}, ao preço de ${quote?.price != null ? formatNative(quote.price, currency) : '—'}`}
+                    </div>
                   </div>
                 )}
               </>
             )}
+
+            {blocked && <TerminalUnavailable fn={activeFn} symbol={activeSymbol} reason={blocked} dark={terminalDark} />}
 
             {/* F2: DES // Security Description + ANR + DVD */}
             {activeFn === 'DES' && (
@@ -1230,7 +1202,7 @@ export function TerminalWorkspace({
             )}
 
             {/* F3: FA // Financial Statements */}
-            {activeFn === 'FA' && (
+            {activeFn === 'FA' && !blocked && (
               <TerminalFaView
                 data={financials}
                 dark={terminalDark}
@@ -1240,7 +1212,7 @@ export function TerminalWorkspace({
             )}
 
             {/* F4: RV // Relative Valuation Peers */}
-            {activeFn === 'RV' && (
+            {activeFn === 'RV' && !blocked && (
               <TerminalRvView
                 data={peers}
                 dark={terminalDark}
@@ -1321,7 +1293,11 @@ export function TerminalWorkspace({
                     {overlay.thesis_notes}
                   </div>
                 )}
-                {terminal && terminal.news.items.length > 0 ? (
+                {activeSymbol.endsWith('.SA') && <TerminalOfficialDocuments symbol={activeSymbol} dark={terminalDark} />}
+                {activeSymbol.endsWith('.SA') && (
+                  <h3 className="mb-2 font-mono text-[11px] font-bold text-slate-400">NOTÍCIAS (YAHOO)</h3>
+                )}
+                {terminal?.news && terminal.news.items.length > 0 ? (
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                     {terminal.news.items.map((item, idx) => {
                       const safeUrl = safeExternalHref(item.url);
@@ -1346,14 +1322,16 @@ export function TerminalWorkspace({
                   </div>
                 ) : (
                   <div className="py-12 text-center font-mono text-xs text-slate-500">
-                    Nenhuma notícia encontrada para {activeSymbol} no modo atual.
+                    {terminal?.news
+                      ? `Nenhuma notícia encontrada para ${activeSymbol} no modo atual.`
+                      : (moduleErrors.details ?? terminalFailure ?? 'Carregando notícias...')}
                   </div>
                 )}
               </div>
             )}
 
             {/* F9: ERN // Earnings Surprises & Revisions */}
-            {activeFn === 'ERN' && (
+            {activeFn === 'ERN' && !blocked && (
               <TerminalErnView
                 data={earnings}
                 dark={terminalDark}
@@ -1363,7 +1341,7 @@ export function TerminalWorkspace({
             )}
 
             {/* F10: OWN // Institutional 13F, Insiders, Short Interest & Segments */}
-            {activeFn === 'OWN' && (
+            {activeFn === 'OWN' && !blocked && (
               <TerminalOwnView
                 data={ownership}
                 dark={terminalDark}
@@ -1373,7 +1351,7 @@ export function TerminalWorkspace({
             )}
 
             {/* F11: OMON // Options Monitor, IV30/HV30 & Volatility Smile */}
-            {activeFn === 'OMON' && (
+            {activeFn === 'OMON' && !blocked && (
               <TerminalOmonView
                 data={optionsData}
                 dark={terminalDark}
@@ -1393,7 +1371,7 @@ export function TerminalWorkspace({
                     SPLIT // PAINEL ANALÍTICO PARALELO ({activeSymbol})
                   </span>
                   <div className="flex flex-wrap gap-1 font-mono text-[10px]">
-                    {(['FA', 'RV', 'DES', 'ERN', 'OWN', 'OMON'] as const).map((m) => (
+                    {SPLIT_FNS.map((m) => (
                       <button
                         key={m}
                         onClick={() => setSplitSecondaryFn(m)}
@@ -1406,10 +1384,13 @@ export function TerminalWorkspace({
                     ))}
                   </div>
                 </div>
-                {splitSecondaryFn === 'FA' && (
+                {splitBlocked && (
+                  <TerminalUnavailable fn={splitSecondaryFn} symbol={activeSymbol} reason={splitBlocked} dark={terminalDark} />
+                )}
+                {splitSecondaryFn === 'FA' && !splitBlocked && (
                   <TerminalFaView data={financials} dark={terminalDark} error={moduleErrors.financials} onRetry={() => fetchFinancials(activeSymbol, provider, apiUrl)} />
                 )}
-                {splitSecondaryFn === 'RV' && (
+                {splitSecondaryFn === 'RV' && !splitBlocked && (
                   <TerminalRvView
                     data={peers}
                     dark={terminalDark}
@@ -1435,13 +1416,13 @@ export function TerminalWorkspace({
                     onRetry={() => fetchDescription(activeSymbol, provider, apiUrl)}
                   />
                 )}
-                {splitSecondaryFn === 'ERN' && (
+                {splitSecondaryFn === 'ERN' && !splitBlocked && (
                   <TerminalErnView data={earnings} dark={terminalDark} error={moduleErrors.earnings} onRetry={() => fetchEarnings(activeSymbol, provider, apiUrl)} />
                 )}
-                {splitSecondaryFn === 'OWN' && (
+                {splitSecondaryFn === 'OWN' && !splitBlocked && (
                   <TerminalOwnView data={ownership} dark={terminalDark} error={moduleErrors.ownership} onRetry={() => fetchOwnership(activeSymbol, provider, apiUrl)} />
                 )}
-                {splitSecondaryFn === 'OMON' && (
+                {splitSecondaryFn === 'OMON' && !splitBlocked && (
                   <TerminalOmonView
                     data={optionsData}
                     dark={terminalDark}
@@ -1732,6 +1713,7 @@ export function TerminalWorkspace({
                           mode: status?.mode,
                           providers_detected: status?.available_providers?.length ?? 0,
                           symbol: terminal?.symbol,
+                          price_source: terminal?.history.provider,
                           signal: techSum?.signal,
                           candles: terminal?.history.points.length ?? 0,
                         },
@@ -1760,7 +1742,7 @@ export function TerminalWorkspace({
             <strong className="text-amber-500">CARTEIRALAB TERMINAL</strong> · OPENBB{' '}
             <strong>{(status?.api_version ?? 'v5').toUpperCase()}</strong> MODE:{' '}
             <strong>{status?.mode?.toUpperCase() ?? '...'}</strong> · PROVIDER:{' '}
-            <strong>{provider.toUpperCase()}</strong>
+            <strong>{provider === 'auto' ? 'AUTOMÁTICO' : provider.toUpperCase()}</strong>
           </span>
           <span>ATALHOS: [ / ] COMANDO · [ 1–9, 0 ] FUNÇÕES (GP · DES · FA · RV · YCRV · MOST · PORT · CN · ERN · OWN)</span>
         </div>

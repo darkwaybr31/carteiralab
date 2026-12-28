@@ -163,3 +163,100 @@ export function parseTerminalCommand(
     fn: nextFn,
   };
 }
+
+export interface TerminalFunction {
+  fn: BloombergFn;
+  fkey: string;
+  label: string;
+  desc: string;
+  /** About the whole market, and not about one asset. */
+  marketWide?: boolean;
+}
+
+export const TERMINAL_FUNCTIONS: TerminalFunction[] = [
+  { fn: 'GP', fkey: '1', label: 'GP Gráfico', desc: 'Candles, VWAP, RSI, MACD & COMP' },
+  { fn: 'DES', fkey: '2', label: 'DES Perfil', desc: 'Perfil, Consenso ANR & Dividendos DVD' },
+  { fn: 'FA', fkey: '3', label: 'FA Balanços', desc: 'DRE, Balanço, Fluxo, DuPont, WACC & Piotroski' },
+  { fn: 'RV', fkey: '4', label: 'RV Pares', desc: 'Valuation Relativo & Múltiplos do Setor' },
+  { fn: 'YCRV', fkey: '5', label: 'YCRV Macro', desc: 'Curva Tesouro BR/EUA, Boletim Focus & Calendário', marketWide: true },
+  { fn: 'MOST', fkey: '6', label: 'MOST Movers', desc: 'Altas, Baixas & Mapa de Calor', marketWide: true },
+  { fn: 'PORT', fkey: '7', label: 'PORT Carteira', desc: 'Monitor Completo da Carteira', marketWide: true },
+  { fn: 'CN', fkey: '8', label: 'CN Notícias', desc: 'Comunicados da CVM, Notícias & Tese' },
+  { fn: 'ERN', fkey: '9', label: 'ERN Resultados', desc: 'Resultados Trimestrais (CVM) ou Surpresas de LPA (EUA)' },
+  { fn: 'OWN', fkey: '0', label: 'OWN Instituc.', desc: '13F, Insiders, Short Interest & Segmentos SEC (só EUA)' },
+  { fn: 'OMON', fkey: 'O', label: 'OMON Opções', desc: 'Cadeia Cboe, IV30/HV30, Max Pain & Vol Smile (só EUA)' },
+];
+
+/** Why a function has nothing to show for an asset; null when it can be opened. */
+export function unavailableReason(fn: BloombergFn, symbol: string): string | null {
+  const sym = symbol.toUpperCase();
+  const noCompany = sym.startsWith('^') ? 'Índices' : sym.endsWith('=X') ? 'Moedas' : sym.endsWith('-USD') ? 'Criptoativos' : null;
+  if (noCompany && ['FA', 'ERN', 'OWN', 'OMON'].includes(fn)) {
+    return `${noCompany} não têm balanço nem acionistas. Use GP para o gráfico e CN para as notícias.`;
+  }
+  const abroad = sym.includes('.');
+  if (fn === 'OWN' && abroad) {
+    return 'Posições de fundos, negócios de executivos e ações vendidas a descoberto vêm da SEC, da Nasdaq e da FINRA, que só cobrem os EUA. Para empresas da B3, veja os comunicados oficiais em CN.';
+  }
+  if (fn === 'OMON' && abroad) {
+    return 'A fonte gratuita de opções, a Cboe, só cobre ações e ETFs listados nos EUA. O app não tem fonte de opções da B3.';
+  }
+  return null;
+}
+
+export interface TerminalSuggestion {
+  command: string;
+  label: string;
+}
+
+export const shortSymbol = (symbol: string) => symbol.replace(/\.SA$/, '');
+
+const MAX_SUGGESTIONS = 8;
+
+/** What can be typed next, given what is already in the command line. */
+export function terminalSuggestions(
+  input: string,
+  activeSymbol: string,
+  assets: Array<{ symbol: string; label: string; desc: string }>
+): TerminalSuggestion[] {
+  const text = input.toUpperCase().trimStart();
+  const [first = '', second = '', third = ''] = text.split(/\s+/);
+  const forAsset = (symbol: string, prefix = ''): TerminalSuggestion[] =>
+    TERMINAL_FUNCTIONS.filter((f) => !f.marketWide && f.fn.startsWith(prefix) && !unavailableReason(f.fn, symbol)).map((f) => ({
+      command: `${shortSymbol(symbol)} ${f.fn}`,
+      label: f.desc,
+    }));
+  const marketWide = (prefix = ''): TerminalSuggestion[] =>
+    TERMINAL_FUNCTIONS.filter((f) => f.marketWide && f.fn.startsWith(prefix)).map((f) => ({ command: f.fn, label: f.desc }));
+  const matching = (typed: string) => {
+    const found = assets.filter((a) => shortSymbol(a.symbol).startsWith(typed) || a.label.toUpperCase().startsWith(typed));
+    const byName = assets.filter((a) => !found.includes(a) && typed.length > 2 && a.desc.toUpperCase().includes(typed));
+    return [...found, ...byName];
+  };
+
+  let out: TerminalSuggestion[];
+  if (!first) {
+    const wanted: BloombergFn[] = ['FA', 'ERN', 'RV', 'CN'];
+    out = [
+      ...forAsset(activeSymbol).filter((s) => wanted.some((fn) => s.command.endsWith(` ${fn}`))),
+      { command: `${shortSymbol(activeSymbol)} COMP IBOV`, label: 'Comparar no gráfico' },
+      ...marketWide(),
+    ];
+  } else if (!/\s/.test(text)) {
+    out = [
+      ...forAsset(activeSymbol, first),
+      ...marketWide(first),
+      ...matching(first).map((a) => ({ command: shortSymbol(a.symbol), label: a.desc })),
+    ];
+  } else if (second === 'COMP' && /\sCOMP\s/.test(text)) {
+    out = matching(third.split(',').pop() ?? '').map((a) => ({
+      command: `${first} COMP ${[...third.split(',').slice(0, -1), shortSymbol(a.symbol)].join(',')}`,
+      label: a.desc,
+    }));
+  } else {
+    out = forAsset(resolveTerminalSymbol(first), second);
+    if ('COMP'.startsWith(second)) out.push({ command: `${first} COMP IBOV`, label: 'Comparar no gráfico' });
+  }
+  const seen = new Set<string>();
+  return out.filter((s) => !seen.has(s.command) && seen.add(s.command)).slice(0, MAX_SUGGESTIONS);
+}

@@ -163,7 +163,7 @@ export default function App() {
 
   // The Terminal keeps its address up to date without filling the Back history
   const handleTerminalLocation = useCallback(
-    (symbol: string, fn: string) => navigate(terminalHref(symbol, fn), true),
+    (href: string) => navigate(href, true),
     [navigate]
   );
 
@@ -420,8 +420,7 @@ export default function App() {
             key={String(hideValues)}
             summary={summary}
             portfolioVersion={version}
-            symbol={route.symbol}
-            fn={route.fn}
+            address={terminalHref(route.symbol, route.fn, route)}
             onLocationChange={handleTerminalLocation}
             onExit={() => navigate(lastPageHref.current)}
             onOpenTransaction={(prefill) => {

@@ -1,6 +1,7 @@
 /** Areas, pages and addresses of the app. The address lives in the hash, so it works on any static server. */
 
 export type PageKey =
+  | 'home'
   | 'overview'
   | 'transactions'
   | 'rebalance'
@@ -43,7 +44,8 @@ export const NAV_AREAS: NavArea[] = [
     label: 'Carteira',
     shortLabel: 'Carteira',
     pages: [
-      { key: 'overview', path: '/carteira', label: 'Visão geral', keywords: 'posições patrimônio alocação metas início' },
+      { key: 'home', path: '/inicio', label: 'Início', keywords: 'pendências calendário agenda resumo tarefas' },
+      { key: 'overview', path: '/carteira', label: 'Visão geral', keywords: 'posições patrimônio alocação metas' },
       { key: 'transactions', path: '/carteira/extrato', label: 'Extrato', keywords: 'transações compras vendas importar b3 conferir conciliação' },
       { key: 'rebalance', path: '/carteira/aporte', label: 'Aporte', keywords: 'rebalanceamento comprar sugestão' },
     ],
@@ -101,6 +103,7 @@ export const NAV_AREAS: NavArea[] = [
 
 export type Route =
   | { kind: 'page'; area: NavArea; page: NavPage; ticker: string | null }
+  | { kind: 'asset'; ticker: string }
   | { kind: 'terminal'; symbol: string | null; fn: string | null };
 
 function decode(part: string): string {
@@ -119,9 +122,13 @@ export function parseHash(hash: string): Route | null {
     const [symbol = '', fn = ''] = path.split('/').slice(2).map(decode);
     return { kind: 'terminal', symbol: symbol.toUpperCase() || null, fn: fn.toUpperCase() || null };
   }
+  if (path.startsWith('/ativo/')) {
+    const ticker = decode(path.slice('/ativo/'.length)).trim().toUpperCase();
+    return ticker ? { kind: 'asset', ticker } : null;
+  }
   for (const area of NAV_AREAS) {
     const page = area.pages.find((p) => p.path === path);
-    if (page) return { kind: 'page', area, page, ticker: new URLSearchParams(query).get('ativo') };
+    if (page) return { kind: 'page', area, page, ticker: new URLSearchParams(query).get('ativo')?.toUpperCase() || null };
   }
   return null;
 }
@@ -129,6 +136,16 @@ export function parseHash(hash: string): Route | null {
 export function pageHref(key: PageKey, ticker?: string): string {
   const page = NAV_AREAS.flatMap((a) => a.pages).find((p) => p.key === key) ?? NAV_AREAS[0].pages[0];
   return `#${page.path}${ticker ? `?ativo=${encodeURIComponent(ticker)}` : ''}`;
+}
+
+export function assetHref(ticker: string): string {
+  return `#/ativo/${encodeURIComponent(ticker)}`;
+}
+
+/** Symbol used by the price sources. */
+export function marketSymbol(asset: { ticker: string; asset_class: string; currency: string }): string {
+  if (asset.asset_class === 'cripto') return asset.ticker.includes('-') ? asset.ticker : `${asset.ticker}-USD`;
+  return asset.currency === 'BRL' && !asset.ticker.endsWith('.SA') ? `${asset.ticker}.SA` : asset.ticker;
 }
 
 export function terminalHref(symbol?: string | null, fn?: string | null): string {

@@ -1,10 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Database, FileUp, Moon, Plus, RefreshCw, Search, Sun, TrendingUp } from 'lucide-react';
+import { Database, Eye, EyeOff, FileUp, Moon, Plus, RefreshCw, Search, Sun, TrendingUp } from 'lucide-react';
 import { api } from './api/client';
 import { AllocationCharts } from './components/AllocationCharts';
 import { AreaTabs, BottomBar, Sidebar, type NavBadges } from './components/AppNavigation';
 import { AssetModal } from './components/AssetModal';
 import { BackupModal } from './components/BackupModal';
+import { HomePage } from './components/HomePage';
 import { HoldingsTable } from './components/HoldingsTable';
 import { KpiCards } from './components/KpiCards';
 import { B3ReconcileModal } from './components/B3ReconcileModal';
@@ -13,6 +14,9 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { TransactionModal, type TransactionPrefill } from './components/TransactionModal';
 import { TransactionsPanel } from './components/TransactionsPanel';
 
+const AssetPage = lazy(() =>
+  import('./components/AssetPage').then((m) => ({ default: m.AssetPage }))
+);
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
@@ -50,6 +54,7 @@ const TerminalWorkspace = lazy(() =>
   import('./components/TerminalWorkspace').then((m) => ({ default: m.TerminalWorkspace }))
 );
 import type {
+  HomeData,
   AllocationTargetItem,
   AssetCreatePayload,
   AssetUpdatePayload,
@@ -61,8 +66,10 @@ import type {
   TransactionUpdatePayload,
 } from './types';
 
+import { assetFromScreener } from './utils/assets';
 import { useRoute } from './hooks/useRoute';
 import { pageHref, terminalHref } from './utils/navigation';
+import { setValuesHidden, valuesHidden } from './utils/privacy';
 
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() =>
@@ -70,17 +77,21 @@ export default function App() {
   );
   const { route, navigate } = useRoute();
   const activePage = route.kind === 'page' ? route.page.key : null;
-  const lastPageHref = useRef(pageHref('overview')); // where "leave the Terminal" goes
+  const pageTitle = route.kind === 'page' ? route.page.label : route.kind === 'asset' ? route.ticker : 'Terminal';
+  const lastPageHref = useRef(pageHref('home')); // where "leave the Terminal" goes
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [home, setHome] = useState<HomeData | null>(null);
+  const [homeFailed, setHomeFailed] = useState(false);
+  const [hideValues, setHideValues] = useState(valuesHidden);
   const [governanceCounts, setGovernanceCounts] = useState({ alerts: 0, reviews: 0 });
 
   useEffect(() => {
-    document.title = `${route.kind === 'page' ? route.page.label : 'Terminal'} · CarteiraLab`;
-    if (route.kind === 'page') {
-      lastPageHref.current = pageHref(route.page.key);
-      if (!route.ticker) window.scrollTo(0, 0);
+    document.title = `${pageTitle} · CarteiraLab`;
+    if (route.kind !== 'terminal') {
+      lastPageHref.current = window.location.hash;
+      window.scrollTo(0, 0);
     }
-  }, [route]);
+  }, [route, pageTitle]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -166,21 +177,36 @@ export default function App() {
     loadAll();
   }, [loadAll]);
 
-  useEffect(() => {
-    if (version === 0) return;
-    Promise.all([api.getAlerts(), api.getJournal()]).then(
-      ([alerts, journal]) =>
+  // Refreshed when the portfolio changes and whenever the home screen is opened
+  const onHome = activePage === 'home';
+  const loadHome = useCallback(() => {
+    setHomeFailed(false);
+    api.getHome().then(
+      (data) => {
+        setHome(data);
         setGovernanceCounts({
-          alerts: alerts.filter((a) => a.triggered).length,
-          reviews: journal.filter((j) => j.review_due).length,
-        }),
-      () => undefined // the menu works without the counters
+          alerts: data.tasks.filter((t) => t.kind === 'alerta').length,
+          reviews: data.tasks.filter((t) => t.kind === 'revisao').length,
+        });
+      },
+      () => setHomeFailed(true)
     );
-  }, [version]);
+  }, []);
+  useEffect(() => {
+    if (version > 0) loadHome();
+  }, [version, onHome, loadHome]);
 
+  // Alerts and reviews have counters of their own
+  const otherTasks = home?.tasks.filter((t) => t.severity !== 'info' && t.kind !== 'alerta' && t.kind !== 'revisao').length ?? 0;
   const badges: NavBadges = {
+    home: { count: otherTasks, label: 'pendências' },
     alerts: { count: governanceCounts.alerts, label: 'alertas disparados' },
     journal: { count: governanceCounts.reviews, label: 'decisões para revisar' },
+  };
+
+  const toggleValues = () => {
+    setValuesHidden(!hideValues);
+    setHideValues(!hideValues);
   };
 
   // Built-in value: no source has answered yet
@@ -351,6 +377,12 @@ export default function App() {
             },
           },
           {
+            label: hideValues ? 'Mostrar valores' : 'Ocultar valores',
+            keywords: 'privacidade esconder',
+            icon: hideValues ? <Eye className="h-4 w-4 shrink-0" /> : <EyeOff className="h-4 w-4 shrink-0" />,
+            run: toggleValues,
+          },
+          {
             label: darkMode ? 'Usar modo claro' : 'Usar modo escuro',
             keywords: 'tema aparência',
             icon: darkMode ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />,
@@ -373,6 +405,7 @@ export default function App() {
           }
         >
           <TerminalWorkspace
+            key={String(hideValues)}
             summary={summary}
             portfolioVersion={version}
             symbol={route.symbol}
@@ -424,21 +457,21 @@ export default function App() {
       >
         Pular para o conteúdo
       </a>
-      <Sidebar activePage={activePage ?? 'overview'} badges={badges} />
+      <Sidebar activePage={activePage} badges={badges} />
 
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
           <div className="flex h-14 items-center justify-between gap-2 px-4 lg:px-6">
             <div className="flex min-w-0 items-center gap-2.5">
               <a
-                href={pageHref('overview')}
-                aria-label="CarteiraLab, visão geral"
+                href={pageHref('home')}
+                aria-label="CarteiraLab, início"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white lg:hidden"
               >
                 <TrendingUp className="h-4 w-4" />
               </a>
               <h1 className="hidden truncate text-base font-bold tracking-tight text-slate-900 sm:block">
-                {route.kind === 'page' ? route.page.label : 'Terminal'}
+                {pageTitle}
               </h1>
             </div>
 
@@ -483,6 +516,15 @@ export default function App() {
                 <kbd className="hidden rounded border border-slate-200 bg-white px-1.5 font-sans text-[10px] md:inline">Ctrl K</kbd>
               </button>
               <button
+                onClick={toggleValues}
+                aria-label={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+                aria-pressed={hideValues}
+                title={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+                className="hidden rounded-xl border border-slate-200 bg-white p-2 text-slate-700 transition hover:bg-slate-50 sm:inline-flex cursor-pointer"
+              >
+                {hideValues ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+              </button>
+              <button
                 onClick={handleRefreshQuotes}
                 disabled={refreshing}
                 aria-label="Atualizar cotações"
@@ -519,7 +561,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 pt-5 pb-24 outline-none lg:px-6 lg:pb-6">
+      <main key={String(hideValues)} id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 pt-5 pb-24 outline-none lg:px-6 lg:pb-6">
         {loading ? (
           <div className="flex h-64 items-center justify-center text-sm text-slate-500">
             Carregando carteira...
@@ -544,8 +586,9 @@ export default function App() {
             }
           >
             <div className="space-y-5">
-            {(activePage === 'overview' || activePage === 'transactions' || activePage === 'performance') && (
+            {(route.kind === 'asset' || activePage === 'overview' || activePage === 'transactions' || activePage === 'performance') && (
               <CorporateEventsNotice
+                ticker={route.kind === 'asset' ? route.ticker : undefined}
                 portfolioVersion={version}
                 onNotify={showToast}
                 onRegister={(event) => {
@@ -565,6 +608,43 @@ export default function App() {
               />
             )}
 
+            {route.kind === 'asset' && (
+              <AssetPage
+                ticker={route.ticker}
+                holding={summary.holdings.find((h) => h.ticker.toUpperCase() === route.ticker) ?? null}
+                transactions={transactions.filter((tx) => tx.ticker.toUpperCase() === route.ticker)}
+                portfolioVersion={version}
+                onNewTransaction={(assetId) => {
+                  setTxPrefill({ asset_id: assetId });
+                  setTxModalOpen(true);
+                }}
+                onEditAsset={(h) => {
+                  setEditingHolding(h);
+                  setAssetModalOpen(true);
+                }}
+                onEditTransaction={(tx) => {
+                  setEditingTx(tx);
+                  setTxModalOpen(true);
+                }}
+                onDeleteTransaction={handleDeleteTransaction}
+                onAddToPortfolio={(item) => handleCreateAsset(assetFromScreener(item))}
+                onNotify={showToast}
+              />
+            )}
+
+            {activePage === 'home' && (
+              <HomePage
+                summary={summary}
+                data={home}
+                failed={homeFailed && !home}
+                refreshing={refreshing}
+                valuesHidden={hideValues}
+                onToggleValues={toggleValues}
+                onRefreshQuotes={handleRefreshQuotes}
+                onRetry={loadHome}
+              />
+            )}
+
             {activePage === 'overview' && (
               <>
                 <KpiCards summary={summary} />
@@ -574,7 +654,6 @@ export default function App() {
                 />
                 <HoldingsTable
                   holdings={summary.holdings}
-                  route={route}
                   onEditAsset={(h) => {
                     setEditingHolding(h);
                     setAssetModalOpen(true);
@@ -615,6 +694,7 @@ export default function App() {
             {(activePage === 'ips' || activePage === 'journal' || activePage === 'alerts') && (
               <GovernancePanel
                 tab={activePage}
+                ticker={route.kind === 'page' ? route.ticker : null}
                 onCountsChange={setGovernanceCounts}
                 portfolioVersion={version}
                 holdings={summary.holdings}
@@ -656,6 +736,7 @@ export default function App() {
             {(activePage === 'screener' || activePage === 'valuation' || activePage === 'checklists') && (
               <ScreenerPanel
                 activeSubTab={activePage}
+                ticker={route.kind === 'page' ? route.ticker : null}
                 onSubTabChange={(next) => navigate(pageHref(next))}
                 portfolioVersion={version}
                 onQuickAddAsset={handleCreateAsset}
@@ -667,6 +748,8 @@ export default function App() {
               <SettingsPanel
                 darkMode={darkMode}
                 onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+                valuesHidden={hideValues}
+                onToggleValues={toggleValues}
                 onOpenBackup={() => setBackupModalOpen(true)}
                 onResetSeed={handleResetSeed}
               />
@@ -687,7 +770,7 @@ export default function App() {
       </main>
       </div>
 
-      {route.kind === 'page' && <BottomBar activeArea={route.area.key} badges={badges} />}
+      <BottomBar activeArea={route.kind === 'page' ? route.area.key : 'carteira'} badges={badges} />
       {palette}
 
       {/* Modals */}

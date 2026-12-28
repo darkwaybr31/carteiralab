@@ -25,11 +25,15 @@ import type {
   ValuationResponse,
 } from '../types';
 import { CLASS_META, formatDecimal, formatNative, formatPct } from '../utils/format';
+import { assetFromScreener } from '../utils/assets';
+import { TickerLink } from './TickerLink';
 
 export type StudySubTab = 'screener' | 'valuation' | 'checklists';
 
 interface ScreenerPanelProps {
   activeSubTab: StudySubTab;
+  /** Asset whose thesis should be opened. */
+  ticker: string | null;
   onSubTabChange: (tab: StudySubTab) => void;
   portfolioVersion: number;
   onQuickAddAsset: (payload: AssetCreatePayload) => Promise<void>;
@@ -52,6 +56,7 @@ const VERDICT_META: Record<ValuationResponse['verdict'], { label: string; style:
 
 export function ScreenerPanel({
   activeSubTab,
+  ticker,
   onSubTabChange,
   portfolioVersion,
   onQuickAddAsset,
@@ -137,6 +142,13 @@ export function ScreenerPanel({
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [portfolioVersion]);
+
+  const asked = ticker ? checklists.find((c) => c.ticker.toUpperCase() === ticker)?.asset_id : undefined;
+  useEffect(() => {
+    const target = checklists.find((c) => c.asset_id === asked);
+    if (target) selectChecklist(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
 
   const handleSyncCvm = async () => {
     setCvmSyncing(true);
@@ -304,19 +316,7 @@ export function ScreenerPanel({
   const handleQuickAdd = async (item: ScreenerItem) => {
     setAddingTicker(item.ticker);
     try {
-      await onQuickAddAsset({
-        ticker: item.ticker,
-        name: item.name,
-        asset_class: item.asset_class,
-        currency: item.currency,
-        sector: item.sector,
-        target_score: 6,
-        thesis_notes: item.summary,
-        // The catalog price is old: storing it would suggest it as today's purchase price
-        last_price: item.asset_class === 'renda_fixa' ? 1 : item.price_from_catalog ? null : item.price,
-        rf_indexer: item.asset_class === 'renda_fixa' ? (item.ticker.includes('IPCA') ? 'IPCA' : 'CDI') : null,
-        rf_rate: item.asset_class === 'renda_fixa' ? (item.ticker.includes('IPCA') ? 6.35 : 100) : null,
-      });
+      await onQuickAddAsset(assetFromScreener(item));
     } finally {
       setAddingTicker(null);
     }
@@ -481,7 +481,7 @@ export function ScreenerPanel({
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 text-xs">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900">{lookupResult.ticker}</span>
+                    <TickerLink ticker={lookupResult.ticker} />
                     <span className="text-slate-600">{lookupResult.name}</span>
                     <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
                       {lookupResult.source}
@@ -904,7 +904,7 @@ export function ScreenerPanel({
                         >
                           <td className="py-3 pr-3 pl-3">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-bold text-slate-900">{item.ticker}</span>
+                              <TickerLink ticker={item.ticker} />
                               <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${meta.badge}`}>
                                 {meta.label.replace(' (B3)', '')}
                               </span>
@@ -1462,7 +1462,7 @@ export function ScreenerPanel({
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-lg font-bold text-slate-900">{activeChecklist.ticker}</h3>
+                      <h3 className="text-lg font-bold text-slate-900"><TickerLink ticker={activeChecklist.ticker} /></h3>
                       <span className="text-xs text-slate-500">{activeChecklist.name}</span>
                     </div>
                     <div className="mt-1 text-xs text-slate-500 tabular-nums">

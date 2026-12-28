@@ -14,6 +14,8 @@ import { api } from '../api/client';
 import type { MonthlyTaxRow, TaxReportResponse } from '../types';
 import { TaxClosing } from './TaxClosing';
 import { formatBRL, formatDateBR, formatDecimal, formatQty } from '../utils/format';
+import { TickerLink } from './TickerLink';
+import { maskText } from '../utils/privacy';
 
 interface TaxesPanelProps {
   portfolioVersion: number;
@@ -197,7 +199,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
           </div>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {data.warnings.map((w) => (
-              <li key={w}>{w}</li>
+              <li key={w}>{maskText(w)}</li>
             ))}
           </ul>
         </div>
@@ -358,7 +360,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data.monthly_apurations.map((row, idx) => (
-                  <tr key={idx} title={row.note} className="hover:bg-slate-50/70">
+                  <tr key={idx} title={maskText(row.note)} className="hover:bg-slate-50/70">
                     <td className="py-2.5 font-semibold text-slate-900">{row.month}</td>
                     <td className="py-2.5">
                       <div className="font-medium text-slate-800">{REGIME_LABELS[row.regime]}</div>
@@ -440,14 +442,14 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
                   <div key={c.asset_id} className="rounded-xl border border-amber-200/70 bg-amber-50/40 p-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-900">
-                        {c.ticker} <span className="font-normal text-slate-500">({c.regime_label})</span>
+                        <TickerLink ticker={c.ticker} className="" /> <span className="font-normal text-slate-500">({c.regime_label})</span>
                       </span>
                       <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 tabular-nums">
                         Economia est.: {formatBRL(c.potential_tax_saving_brl)}
                       </span>
                     </div>
                     <div className="mt-1 text-[11px] text-slate-600">
-                      Prejuízo latente de <strong>{formatBRL(c.unrealized_loss_brl)}</strong> · {c.note}
+                      Prejuízo latente de <strong>{formatBRL(c.unrealized_loss_brl)}</strong> · {maskText(c.note)}
                     </div>
                   </div>
                 ))}
@@ -492,7 +494,7 @@ export function TaxesPanel({ portfolioVersion, onNotify }: TaxesPanelProps) {
               {data.irpf_positions.map((p) => (
                 <tr key={p.ticker} className="hover:bg-slate-50/60">
                   <td className="py-3 pr-3 pl-5">
-                    <div className="font-bold text-slate-900">{p.ticker}</div>
+                    <div><TickerLink ticker={p.ticker} /></div>
                     <div className="text-[11px] text-slate-500">{p.name}</div>
                   </td>
                   <td className="px-3 py-3">

@@ -7,7 +7,7 @@ import type {
   TransactionUpdatePayload,
   TxType,
 } from '../types';
-import { formatDecimal } from '../utils/format';
+import { formatBRL } from '../utils/format';
 
 export interface TransactionPrefill {
   asset_id: number;
@@ -107,7 +107,7 @@ export function TransactionModal({
       if (qtyNum > maxAvailable + 1e-6) {
         setError(
           isRendaFixa
-            ? `Resgate excede o valor atual na curva (R$ ${formatDecimal(maxAvailable, 2)}).`
+            ? `Resgate excede o valor atual na curva (${formatBRL(maxAvailable)}).`
             : `Quantidade de venda excede o saldo disponível (${maxAvailable}).`
         );
         return;

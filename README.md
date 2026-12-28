@@ -45,7 +45,10 @@ py -3.12 -m venv .venv-openbb
 A configuração local do OpenBB v5 fica em `openbb.toml`. Provedores v5 suportados: `nasdaq` (padrão), `cboe`, `sec`, `tmx`, `federal_reserve`, `fred` e `ecb` (os provedores legados da v4 como `yfinance`, `fmp`, `polygon` e `intrinio` foram removidos no OpenBB v5).
 
 ## Navegação
+- **Início** reúne pendências (DARFs, eventos não lançados, alertas, vencimentos, cotações antigas) e os próximos 30 dias.
+- **Ocultar valores** esconde valores e quantidades da carteira; preços de mercado e percentuais continuam visíveis.
 - O menu lateral mostra todas as telas; no celular, as áreas ficam na barra inferior.
+- Clicar no código de um ativo abre a página dele: posição, preço, extrato, indicadores, tese, alertas, diário e notícias.
 - **Ctrl+K** busca ativos, telas e ações. No Terminal, a tecla `/` continua abrindo os comandos.
 - Cada tela tem endereço próprio (ex.: `#/impostos`, `#/terminal/WEGE3.SA/FA`), então F5, Voltar e favoritos funcionam.
 

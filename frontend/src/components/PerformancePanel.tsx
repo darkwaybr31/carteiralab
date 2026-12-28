@@ -17,7 +17,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { PerformancePeriod, PerformanceResponse } from '../types';
-import { formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
+import { formatAxisBRL, formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
 
 interface PerformancePanelProps {
   portfolioVersion: number;
@@ -440,7 +440,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                 tickLine={false}
               />
               <YAxis
-                tickFormatter={(v) => `R$ ${formatDecimal(Number(v) / 1000, 0)}k`}
+                tickFormatter={(v) => formatAxisBRL(Number(v))}
                 tick={{ fontSize: 11, fill: '#64748b' }}
                 axisLine={false}
                 tickLine={false}
@@ -521,7 +521,7 @@ export function PerformancePanel({ portfolioVersion, onRefreshQuotes }: Performa
                   />
                   <YAxis
                     width={64}
-                    tickFormatter={(v) => `R$ ${formatDecimal(Number(v) / 1000, 1)}k`}
+                    tickFormatter={(v) => formatAxisBRL(Number(v))}
                     tick={{ fontSize: 11, fill: '#64748b' }}
                     axisLine={false}
                     tickLine={false}

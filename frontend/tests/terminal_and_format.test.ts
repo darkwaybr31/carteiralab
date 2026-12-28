@@ -91,6 +91,34 @@ test('Every label of the app points to a control', async () => {
   }
 });
 
+test('Privacy mode hides amounts and quantities, not market prices', async () => {
+  const { setValuesHidden, maskText } = await import('../src/utils/privacy.ts');
+  const { formatBRL, formatQty, formatPct, formatAxisBRL } = await import('../src/utils/format.ts');
+  assert.match(formatBRL(1234.5), /1\.234,50/);
+  assert.deepEqual([850, 12_500, -1_500_000].map(formatAxisBRL), ['R$ 850', 'R$ 12,5k', 'R$ -1,5M']);
+  setValuesHidden(true);
+  try {
+    assert.equal(formatBRL(-1234.5), 'R$ ••••');
+    assert.equal(formatQty(120, 'acoes_br'), '••••');
+    assert.equal(formatAxisBRL(5000), '••••');
+    assert.match(formatNative(47.09, 'BRL'), /47,09/);
+    assert.equal(formatPct(1.5), '1,50%');
+    assert.equal(maskText('Vendas somam R$ 18.500,00 (limite R$ 20.000,00).'), 'Vendas somam R$ •••• (limite R$ ••••).');
+  } finally {
+    setValuesHidden(false);
+  }
+  assert.equal(maskText('R$ 10,00'), 'R$ 10,00');
+});
+
+test('Amounts are always written by the formatters', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../src/components/', import.meta.url);
+  for (const file of readdirSync(dir)) {
+    // A bare "R$ ${value}" would show up in privacy mode. Exchange rates are public
+    assert.doesNotMatch(readFileSync(new URL(file, dir), 'utf8'), /`[^`]*R\$ \$\{(?!.*(fx_rate|cambio))/, file);
+  }
+});
+
 test('Localized text never feeds a number or an input', async () => {
   const { readdirSync, readFileSync } = await import('node:fs');
   const dir = new URL('../src/components/', import.meta.url);

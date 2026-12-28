@@ -96,7 +96,8 @@ export function resolveTerminalSymbol(
     const owned = ownedLookup.find((p) => p.ticker.toUpperCase() === s || p.yahooSym.toUpperCase() === s);
     if (owned) return owned.yahooSym;
   }
-  if (/^[A-Z]{4}\d{1,2}$/.test(s)) return `${s}.SA`;
+  if (/^[A-Z][A-Z0-9]{3}\d{1,2}$/.test(s)) return `${s}.SA`; // B3SA3 has a digit among the letters
+  if (/^[A-Z]+\.[AB]$/.test(s)) return s.replace('.', '-'); // BRK.B
   if (s === 'BTC' || s === 'ETH' || s === 'SOL' || s === 'LINK') return `${s}-USD`;
   if (s === 'IBOV') return '^BVSP';
   if (s === 'SP500' || s === 'SPX') return '^GSPC';
@@ -213,11 +214,19 @@ export const shortSymbol = (symbol: string) => symbol.replace(/\.SA$/, '');
 
 const MAX_SUGGESTIONS = 8;
 
+/** The part of the command line that names an asset being looked for; empty when it is a function. */
+export function typedAsset(input: string): string {
+  const text = input.toUpperCase().trimStart();
+  if (!/\s/.test(text)) return text;
+  return /^\S+\s+COMP\s+(\S*)$/.exec(text)?.[1].split(',').pop() ?? '';
+}
+
 /** What can be typed next, given what is already in the command line. */
 export function terminalSuggestions(
   input: string,
   activeSymbol: string,
-  assets: Array<{ symbol: string; label: string; desc: string }>
+  /** ``found``: the search of the server has already chosen it. */
+  assets: Array<{ symbol: string; label: string; desc: string; found?: boolean }>
 ): TerminalSuggestion[] {
   const text = input.toUpperCase().trimStart();
   const [first = '', second = '', third = ''] = text.split(/\s+/);
@@ -230,7 +239,9 @@ export function terminalSuggestions(
     TERMINAL_FUNCTIONS.filter((f) => f.marketWide && f.fn.startsWith(prefix)).map((f) => ({ command: f.fn, label: f.desc }));
   const matching = (typed: string) => {
     const found = assets.filter((a) => shortSymbol(a.symbol).startsWith(typed) || a.label.toUpperCase().startsWith(typed));
-    const byName = assets.filter((a) => !found.includes(a) && typed.length > 2 && a.desc.toUpperCase().includes(typed));
+    const byName = assets.filter(
+      (a) => !found.includes(a) && (a.found || (typed.length > 2 && a.desc.toUpperCase().includes(typed)))
+    );
     return [...found, ...byName];
   };
 

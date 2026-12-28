@@ -78,7 +78,6 @@ import type {
   TransactionUpdatePayload,
 } from './types';
 
-import { assetFromScreener } from './utils/assets';
 import { useRoute } from './hooks/useRoute';
 import { pageHref, terminalHref } from './utils/navigation';
 import { setValuesHidden, valuesHidden } from './utils/privacy';
@@ -639,7 +638,7 @@ export default function App() {
                   setTxModalOpen(true);
                 }}
                 onDeleteTransaction={handleDeleteTransaction}
-                onAddToPortfolio={(item) => handleCreateAsset(assetFromScreener(item))}
+                onAddToPortfolio={handleCreateAsset}
                 onNotify={showToast}
               />
             )}

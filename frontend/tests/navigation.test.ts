@@ -37,6 +37,7 @@ test('Every asset has a page, whatever its name', () => {
 test('The price symbol follows the market where the asset trades', () => {
   assert.equal(marketSymbol({ ticker: 'WEGE3', asset_class: 'acoes_br', currency: 'BRL' }), 'WEGE3.SA');
   assert.equal(marketSymbol({ ticker: 'AAPL34', asset_class: 'internacional', currency: 'BRL' }), 'AAPL34.SA');
+  assert.equal(marketSymbol({ ticker: 'BRK.B', asset_class: 'internacional', currency: 'USD' }), 'BRK-B');
   assert.equal(marketSymbol({ ticker: 'VOO', asset_class: 'internacional', currency: 'USD' }), 'VOO');
   assert.equal(marketSymbol({ ticker: 'BTC', asset_class: 'cripto', currency: 'USD' }), 'BTC-USD');
 });

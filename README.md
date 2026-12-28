@@ -54,7 +54,8 @@ A configuração local do OpenBB v5 fica em `openbb.toml`. Provedores v5 suporta
 - **Ocultar valores** esconde valores e quantidades da carteira; preços de mercado e percentuais continuam visíveis.
 - O menu lateral mostra todas as telas; no celular, as áreas ficam na barra inferior.
 - Clicar no código de um ativo abre a página dele: posição, preço, extrato, indicadores, tese, alertas, diário e notícias.
-- **Ctrl+K** busca ativos, telas e ações. No Terminal, a tecla `/` continua abrindo os comandos.
+- **Catálogo de ativos:** ao iniciar, o app baixa por trás a lista de tudo o que é negociado na B3 e nas bolsas dos EUA (cerca de 13,7 mil ativos) e a renova a cada 7 dias. Fica em `backend/data/mercado.db`, separado da carteira e fora dos backups. A situação aparece em **Configurações**.
+- **Ctrl+K** busca ativos (da carteira e do catálogo), telas e ações. No Terminal, a tecla `/` continua abrindo os comandos.
 - Cada tela tem endereço próprio (ex.: `#/impostos`, `#/terminal/WEGE3.SA/FA`), então F5, Voltar e favoritos funcionam.
 - No Terminal, o endereço guarda também o período, a comparação e o segundo painel (ex.: `?periodo=5A&comparar=^BVSP&painel=FA`).
 - Na linha de comando do Terminal, as setas escolhem uma sugestão, Enter executa, Tab completa e Esc fecha.

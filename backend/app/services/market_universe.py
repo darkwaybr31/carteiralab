@@ -4,6 +4,8 @@ Independent, unbiased market universe organized by strict institutional peer gro
 and automatic aliasing for legacy codes.
 """
 
+from app.market_db import b3_asset_class
+
 TICKER_ALIASES: dict[str, str] = {
     "EMBR3": "EMBJ3.SA",
     "EMBR3.SA": "EMBJ3.SA",
@@ -66,6 +68,9 @@ def infer_market_asset_class(symbol: str) -> str:
         return "cripto"
     if up.endswith(".SA"):
         clean = up.replace(".SA", "")
+        registered = b3_asset_class(clean)
+        if registered:
+            return registered
         if clean.endswith("11") and clean not in B3_NON_FII_11:
             return "fiis"
         return "acoes_br"

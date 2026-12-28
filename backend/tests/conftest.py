@@ -29,6 +29,7 @@ def _no_network(monkeypatch):
 def _clean_caches():
     """In-memory caches of external data must not leak from one test to another."""
     from app.services import br_official_data, openbb_bridge
+    from app.market_db import CatalogInfo, ListedAsset, MarketSession, forget_kinds
     from app.services.slow_sources import SLOW_SOURCES
 
     br_official_data._BR_CACHE.clear()
@@ -36,3 +37,8 @@ def _clean_caches():
     openbb_bridge._REST_STATUS_CACHE.clear()
     openbb_bridge.PROVIDERS.reset()
     SLOW_SOURCES.reset()
+    with MarketSession() as db:
+        db.query(ListedAsset).delete()
+        db.query(CatalogInfo).delete()
+        db.commit()
+    forget_kinds()

@@ -11,6 +11,7 @@ import type {
   B3ImportPreviewResponse,
   B3Reconciliation,
   B3ImportRow,
+  CatalogStatus,
   CompareResponse,
   CvmSyncResponse,
   CvmSyncStatus,
@@ -28,6 +29,7 @@ import type {
   HomeData,
   EarningsAnalysis,
   FinancialStatements,
+  ListedAsset,
   MacroTapeResponse,
   MarketMovers,
   NewsHubResponse,
@@ -175,6 +177,15 @@ export const api = {
     for (const [key, value] of Object.entries(params)) if (value !== undefined) qs.set(key, String(value));
     return request<Announcements>(`/cvm/announcements?${qs.toString()}`);
   },
+
+  searchMarket: (q: string, limit = 8, signal?: AbortSignal) =>
+    request<ListedAsset[]>(`/market/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
+
+  getListedAsset: (ticker: string) => request<ListedAsset>(`/market/assets/${encodeURIComponent(ticker)}`),
+
+  getCatalogStatus: () => request<CatalogStatus>('/market/status'),
+
+  syncCatalog: () => request<CatalogStatus>('/market/sync', { method: 'POST' }),
 
   syncAnnouncements: () => request<{ new: number }>('/cvm/announcements/sync', { method: 'POST' }),
 

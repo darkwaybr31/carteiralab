@@ -26,6 +26,7 @@ import zlib
 
 from sqlalchemy.orm import Session, joinedload
 
+from app.market_db import b3_asset_class
 from app.models import Asset, Transaction
 from app.schemas import (
     B3ImportCommitRequest,
@@ -167,6 +168,9 @@ def _infer_b3_asset_class(ticker: str, product_text: str = "") -> str:
         return entry["asset_class"]
     if "tesouro" in prod_l or "cdb" in prod_l or "lci" in prod_l or "lca" in prod_l or "debenture" in prod_l or _fixed_income_ticker(product_text):
         return "renda_fixa"
+    registered = b3_asset_class(tk)
+    if registered:
+        return registered
     if tk in B3_UNITS | B3_EQUITY_ETFS | B3_BOND_ETFS:
         return "acoes_br"
     if re.match(r"^[A-Z]{4}11$", tk):

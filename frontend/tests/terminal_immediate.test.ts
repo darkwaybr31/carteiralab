@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { cacheKey, keepUnchanged, readCache, writeCache } from '../src/utils/terminalCache.ts';
-import { parseTerminalCommand, terminalSuggestions, unavailableReason } from '../src/utils/terminalCommands.ts';
+import { parseTerminalCommand, resolveTerminalSymbol, terminalSuggestions, typedAsset, unavailableReason } from '../src/utils/terminalCommands.ts';
 
 const ASSETS = [
   { symbol: 'WEGE3.SA', label: 'WEGE3', desc: 'WEG Elétricos' },
@@ -29,6 +29,22 @@ test('Every suggestion is a command the Terminal understands, and has something 
       assert.equal(unavailableReason(parsed.fn ?? 'GP', parsed.symbol ?? 'ITUB4.SA'), null, command);
     }
   }
+});
+
+test('Papers found by the server are suggested, even when only the name matches', () => {
+  const found = { symbol: 'BBAS3.SA', label: 'BBAS3', desc: 'BCO BRASIL S.A.', found: true };
+  assert.deepEqual(terminalSuggestions('banco br', 'ITUB4.SA', []).length, 0);
+  assert.deepEqual(terminalSuggestions('banco', 'ITUB4.SA', [found]).map((s) => s.command), ['BBAS3']);
+  assert.equal(typedAsset('bbas'), 'BBAS');
+  assert.equal(typedAsset('wege3 comp aapl,mic'), 'MIC');
+  assert.equal(typedAsset('wege3 fa'), '');
+});
+
+test('Codes with a digit among the letters, and US share classes, reach the right symbol', () => {
+  assert.equal(resolveTerminalSymbol('B3SA3'), 'B3SA3.SA');
+  assert.equal(resolveTerminalSymbol('Q1UA34'), 'Q1UA34.SA');
+  assert.equal(resolveTerminalSymbol('BRK.B'), 'BRK-B');
+  assert.equal(resolveTerminalSymbol('VOD.L'), 'VOD.L');
 });
 
 test('Functions without a source for the asset say why', () => {

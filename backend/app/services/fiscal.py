@@ -7,6 +7,7 @@ traded on B3, which never have the R$ 20,000 stock exemption.
 from datetime import date, timedelta
 import re
 
+from app.market_db import b3_kind
 from app.models import Asset, Transaction
 from app.services.fixed_income import _brazil_national_holidays
 
@@ -22,7 +23,7 @@ B3_EQUITY_ETFS = frozenset({
     "BOVA11", "BOVV11", "BOVB11", "BOVX11", "XBOV11", "IVVB11", "SPXI11", "SPXB11", "SMAL11", "SMAC11", "HASH11",
     "DIVO11", "NDIV11", "NASD11", "WRLD11", "PIBB11", "BRAX11", "FIND11", "MATB11", "GOVE11", "ISUS11", "ECOO11",
     "ACWI11", "EURP11", "XINA11", "GOLD11", "TECK11", "QBTC11", "QETH11", "BITH11", "ETHE11", "BITI11", "SOLH11",
-    "USTK11", "TECB11", "DNAI11", "ESGB11", "AGRI11", "UTLL11", "BDIV11",
+    "USTK11", "TECB11", "DNAI11", "ESGB11", "AGRI11", "UTLL11",
 })
 STABLECOINS = frozenset({"USDT", "USDC", "DAI", "BRZ", "BUSD", "TUSD", "FDUSD", "PYUSD", "USDP", "EURC"})
 
@@ -59,6 +60,8 @@ def fiscal_kind(asset: Asset) -> str:
         return "opcao"
     if is_ambiguous_unit(asset):
         return "etf"
+    if b3_kind(ticker) == "etf":
+        return "etf"
     return "acao"
 
 
@@ -69,6 +72,7 @@ def is_ambiguous_unit(asset: Asset) -> bool:
         asset.asset_class == "acoes_br"
         and bool(re.match(r"^[A-Z0-9]{4}11$", ticker))
         and ticker not in B3_UNITS | B3_EQUITY_ETFS | B3_BOND_ETFS
+        and b3_kind(ticker) not in ("unit", "etf")  # B3 itself tells them apart
     )
 
 

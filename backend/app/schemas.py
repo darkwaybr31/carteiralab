@@ -731,6 +731,24 @@ class AnnouncementsOut(BaseModel):
     latest_on: date | None  # last document of any company; None: never downloaded
 
 
+class ListedAssetOut(BaseModel):
+    symbol: str
+    ticker: str
+    name: str
+    kind: Literal["acao", "unit", "fii", "fiagro", "etf", "fundo", "bdr", "outro"]
+    exchange: str
+    currency: CurrencyLiteral
+    asset_class: AssetClassLiteral
+
+
+class CatalogStatusOut(BaseModel):
+    b3: int
+    us: int
+    updating: bool
+    updated_at: datetime | None = None
+    failed: str | None = None
+
+
 class CvmSyncStatusOut(BaseModel):
     dfp_companies_cached: int
     dfp_rows_cached: int

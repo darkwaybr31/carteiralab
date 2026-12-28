@@ -1,6 +1,8 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Search } from 'lucide-react';
-import { terminalSuggestions } from '../utils/terminalCommands';
+import { useMarketSearch } from '../hooks/useMarketSearch';
+import { describeListed } from '../utils/listed';
+import { typedAsset, terminalSuggestions } from '../utils/terminalCommands';
 
 interface TerminalCommandBarProps {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -17,10 +19,15 @@ export function TerminalCommandBar({ inputRef, activeSymbol, assets, dark, onExe
   const [chosen, setChosen] = useState(-1); // -1: what was typed
   const listId = useId();
   const formRef = useRef<HTMLFormElement>(null);
-  const suggestions = useMemo(
-    () => (open ? terminalSuggestions(text, activeSymbol, assets) : []),
-    [open, text, activeSymbol, assets]
-  );
+  const listed = useMarketSearch(open ? typedAsset(text) : '', 6);
+  const suggestions = useMemo(() => {
+    if (!open) return [];
+    const known = new Set(assets.map((a) => a.symbol));
+    const others = listed
+      .filter((a) => !known.has(a.symbol))
+      .map((a) => ({ symbol: a.symbol, label: a.ticker, desc: `${a.name} · ${describeListed(a)}`, found: true }));
+    return terminalSuggestions(text, activeSymbol, [...assets, ...others]);
+  }, [open, text, activeSymbol, assets, listed]);
   const shown = suggestions.length > 0;
 
   const run = (command: string) => {

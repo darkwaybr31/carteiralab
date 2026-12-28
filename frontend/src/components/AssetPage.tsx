@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowLeft, LineChart, Pencil, Plus } from 'lucide-react';
 import { api } from '../api/client';
 import type {
+  AssetCreatePayload,
+  ListedAsset,
   AlertRuleEvaluated,
   Announcement,
   AssetClass,
@@ -18,6 +20,8 @@ import type {
 } from '../types';
 import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatNative, formatPct, formatQty, safeExternalHref } from '../utils/format';
 import { rateLabel } from '../utils/fixedIncome';
+import { assetFromScreener } from '../utils/assets';
+import { LISTED_FUND_NOTE, assetFromListed, describeListed } from '../utils/listed';
 import { marketSymbol, pageHref, terminalHref } from '../utils/navigation';
 import { resolveTerminalSymbol } from '../utils/terminalCommands';
 import { AnnouncementLink, CATEGORY_LABELS } from './AnnouncementsPage';
@@ -34,7 +38,7 @@ interface AssetPageProps {
   onEditAsset: (holding: HoldingPosition) => void;
   onEditTransaction: (tx: TransactionItem) => void;
   onDeleteTransaction: (txId: number) => Promise<void>;
-  onAddToPortfolio: (item: ScreenerItem) => Promise<void>;
+  onAddToPortfolio: (asset: AssetCreatePayload) => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
@@ -121,8 +125,24 @@ export function AssetPage({
   const [details, setDetails] = useState<Details>({});
   const [fundamentals, setFundamentals] = useState<OpenBBFundamentals | null>(null);
   const [adding, setAdding] = useState(false);
+  const [listed, setListed] = useState<ListedAsset | null>(null);
 
   useEffect(() => setDetails({}), [ticker]);
+
+  // Outside the portfolio, the catalogue says what the code is
+  const isHeld = !!holding;
+  useEffect(() => {
+    setListed(null);
+    if (isHeld) return;
+    let cancelled = false;
+    api.getListedAsset(ticker).then(
+      (found) => !cancelled && setListed(found),
+      () => undefined // not in the catalogue
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [ticker, isHeld]);
 
   // Each block loads by itself: one failure does not empty the page
   useEffect(() => {
@@ -150,11 +170,11 @@ export function AssetPage({
   }, [ticker, portfolioVersion]);
 
   const item = details.screener;
-  const assetClass: AssetClass | undefined = holding?.asset_class ?? item?.asset_class;
+  const assetClass: AssetClass | undefined = holding?.asset_class ?? listed?.asset_class ?? item?.asset_class;
   const isFixedIncome = assetClass === 'renda_fixa';
   const known = holding ?? item;
-  const symbol = isFixedIncome ? null : known ? marketSymbol(known) : resolveTerminalSymbol(ticker);
-  const currency = known?.currency ?? (symbol?.endsWith('.SA') ? 'BRL' : 'USD');
+  const symbol = isFixedIncome ? null : (holding ? marketSymbol(holding) : (listed?.symbol ?? (item ? marketSymbol(item) : resolveTerminalSymbol(ticker))));
+  const currency = known?.currency ?? listed?.currency ?? (symbol?.endsWith('.SA') ? 'BRL' : 'USD');
   const screenerLoaded = 'screener' in details;
 
   // Companies outside the Screener may still have a CVM report or an external source
@@ -187,10 +207,16 @@ export function AssetPage({
   const checklist = details.checklist;
 
   const add = async () => {
-    if (!item) return;
+    const payload = item ? assetFromScreener(item) : listed && assetFromListed(listed);
+    if (!payload) return;
     setAdding(true);
     try {
-      await onAddToPortfolio(item);
+      if (!item && listed) {
+        // Without a price, the asset would be worth zero until the next update
+        const quote = await api.getOpenBBQuote(listed.symbol, 'auto').catch(() => null);
+        payload.last_price = quote?.price ?? null;
+      }
+      await onAddToPortfolio(payload);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao cadastrar o ativo.');
     } finally {
@@ -223,11 +249,14 @@ export function AssetPage({
               </span>
             )}
           </div>
-          {known && (
+          {(known || listed) && (
             <p className="mt-0.5 text-xs text-slate-500">
-              {known.name} · {known.sector}
+              {known?.name ?? listed?.name}
+              {known && ` · ${known.sector}`}
+              {listed && ` · ${describeListed(listed)}`}
             </p>
           )}
+          {listed?.kind === 'fundo' && <p className="mt-1 max-w-xl text-xs text-slate-600">{LISTED_FUND_NOTE}</p>}
           {price !== null && !isFixedIncome && (
             <p className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
               {formatNative(price, currency)}
@@ -263,7 +292,7 @@ export function AssetPage({
               </button>
             </>
           )}
-          {!holding && item && (
+          {!holding && (item || listed) && (
             <button type="button" onClick={add} disabled={adding} className={`${BUTTON} disabled:opacity-50`}>
               <Plus className="h-3.5 w-3.5" />
               Adicionar à carteira

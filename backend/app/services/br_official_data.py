@@ -17,6 +17,7 @@ from urllib.parse import quote, urlencode
 import httpx
 
 from app.schemas import FocusExpectationRow
+from app.services.http import http_session, single_flight
 from app.services.market_data import HEADERS
 
 TESOURO_URL = (
@@ -108,6 +109,7 @@ def _nominal_points(bonds: list[tuple[str, float, float]]) -> list[tuple[float, 
     return zero + coupon
 
 
+@single_flight
 def fetch_tesouro_direto_yield_curve(
     cdi_annual: float | None,
     tenors: list[tuple[str, float]],
@@ -123,7 +125,7 @@ def fetch_tesouro_direto_yield_curve(
     base: date | None = None
     bonds: list[tuple[str, float, float]] = []
     try:
-        with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=25.0) as client:  # often slow to answer
+        with http_session(HEADERS, timeout=25.0, follow_redirects=True) as client:  # often slow to answer
             with client.stream("GET", TESOURO_URL) as resp:
                 if resp.status_code == 200:
                     base, bonds = _parse_tesouro_rows(list(islice(resp.iter_lines(), TESOURO_HEAD_LINES)))
@@ -159,6 +161,7 @@ def last_known_nominal_rate(tenor: str) -> float | None:
     return cached[0].get(tenor, {}).get("nominal") if cached is not None else None  # type: ignore[index]
 
 
+@single_flight
 def fetch_bcb_focus_expectations() -> tuple[list[FocusExpectationRow], str]:
     """Fetch official Boletim Focus market expectations via BCB Olinda OData API (keyless)."""
     cached = _cache_get("bcb_focus", 21600.0)
@@ -191,7 +194,7 @@ def fetch_bcb_focus_expectations() -> tuple[list[FocusExpectationRow], str]:
             "$top": "200",
             "$format": "json",
         }
-        with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=6.0) as client:
+        with http_session(HEADERS, timeout=6.0, follow_redirects=True) as client:
             # httpx encodes spaces as "+", which this API rejects as a malformed URI
             resp = client.get(f"{BCB_FOCUS_URL}?{urlencode(params, quote_via=quote)}")
             if resp.status_code == 200:

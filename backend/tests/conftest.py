@@ -32,3 +32,5 @@ def _clean_caches():
 
     br_official_data._BR_CACHE.clear()
     openbb_bridge._TTL_CACHE.clear()
+    openbb_bridge._REST_STATUS_CACHE.clear()
+    openbb_bridge.PROVIDERS.reset()

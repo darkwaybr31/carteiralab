@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 import importlib
@@ -30,6 +31,7 @@ from app.schemas import (
     TerminalTradeMarker,
 )
 from app.services.fundamentals import CATALOG_SOURCE, Fundamentals
+from app.services.http import CircuitBreaker, http_session, single_flight
 from app.services.market_data import (
     CATALOG_DATE,
     HEADERS,
@@ -106,6 +108,9 @@ _ALLOWED_API_HOSTS = {
 }
 _REST_STATUS_CACHE: dict[str, tuple[float, dict]] = {}
 _TTL_CACHE: dict[tuple, tuple[float, object]] = {}
+PROVIDERS = CircuitBreaker()
+LOCAL_CONNECT_TIMEOUT = 0.25  # the OpenBB server runs on this computer: it answers at once or it is off
+STATUS_TTL_ON, STATUS_TTL_OFF = 300.0, 30.0
 _CACHE_LOCK = threading.Lock()
 
 
@@ -222,11 +227,14 @@ def _inspect_sdk_capabilities(obb, version: str | None) -> tuple[str, list[str],
     return api_version, providers, has_routers
 
 
+@single_flight
 def _probe_rest_api(api_url: str, force: bool = False) -> dict:
     """Probe an OpenBB Platform REST API (`openbb-api`) via `/openapi.json` and detect v5 namespaces."""
     now = time.monotonic()
     cached = _REST_STATUS_CACHE.get(api_url)
-    if not force and cached and (now - cached[0]) < 15.0:
+    if force:
+        PROVIDERS.reset()
+    elif cached and (now - cached[0]) < (STATUS_TTL_ON if cached[1]["reachable"] else STATUS_TTL_OFF):
         return cached[1]
 
     info = {
@@ -236,7 +244,7 @@ def _probe_rest_api(api_url: str, force: bool = False) -> dict:
         "openbb_routers_installed": False,
     }
     try:
-        with httpx.Client(timeout=0.8) as client:
+        with http_session(timeout=httpx.Timeout(2.0, connect=LOCAL_CONNECT_TIMEOUT)) as client:
             resp = client.get(f"{api_url}/openapi.json")
             if resp.status_code < 500:
                 info["reachable"] = True
@@ -304,6 +312,7 @@ def get_openbb_status(api_url: str | None = None, force: bool = False) -> OpenBB
             openbb_routers_installed=bool(probe["openbb_routers_installed"]),
             api_url=url,
             api_reachable=True,
+            paused_providers=PROVIDERS.paused(),
             message=(
                 f"Conectado ao OpenBB Platform {api_ver.upper()} REST API em {url}"
                 + (f" ({len(providers)} provedores ativos)." if providers else ".")
@@ -409,17 +418,65 @@ def _find_catalog_entry(symbol: str) -> dict | None:
 def _fetch_rest_results(
     api_url: str, path: str, params: dict | None = None, timeout: float = 10.0
 ) -> list[dict]:
+    """Rows of an OpenBB REST route. Raises when the provider fails, or while it is paused for failing too much."""
+    provider = path.removeprefix("/api/v1/").split("/")[0]
+    PROVIDERS.check(provider)
     clean_params = {k: v for k, v in (params or {}).items() if v is not None}
-    with httpx.Client(timeout=timeout) as client:
-        resp = client.get(f"{api_url}{path}", params=clean_params)
-        resp.raise_for_status()
-        payload = resp.json()
-        results = payload.get("results")
-        if isinstance(results, list):
-            return [dict(r) for r in results if isinstance(r, dict)]
-        if isinstance(results, dict):
-            return [results]
-    return []
+    try:
+        with http_session(timeout=httpx.Timeout(timeout, connect=LOCAL_CONNECT_TIMEOUT)) as client:
+            resp = client.get(f"{api_url}{path}", params=clean_params)
+    except httpx.ConnectError:
+        _REST_STATUS_CACHE.pop(api_url, None)  # the server stopped: look for it again
+        raise
+    except httpx.TimeoutException:
+        PROVIDERS.failed(provider)
+        raise
+    if resp.status_code == 204:
+        return []  # the provider has nothing about this symbol
+    if _provider_is_down(resp):
+        PROVIDERS.failed(provider)
+    resp.raise_for_status()
+    PROVIDERS.answered(provider)
+    results = resp.json().get("results")
+    if isinstance(results, list):
+        return [dict(r) for r in results if isinstance(r, dict)]
+    return [results] if isinstance(results, dict) else []
+
+
+def _provider_is_down(resp: httpx.Response) -> bool:
+    """OpenBB answers 500 when the source refuses it, and 422 with plain text when the source sends no data at all.
+
+    A 422 that lists fields, or a 400, is about the request: it says nothing of the source.
+    """
+    if resp.status_code >= 500:
+        return True
+    if resp.status_code != 422:
+        return False
+    try:
+        detail = resp.json().get("detail")
+    except ValueError:
+        return False
+    return isinstance(detail, list) and any(isinstance(d, str) for d in detail)
+
+
+def fetch_rest_batch(fetch: Callable[..., list[dict]], api_url: str, requests: list[tuple[str, dict]]) -> list[list[dict]]:
+    """Independent routes at the same time; the ones that fail come back empty."""
+
+    def one(request: tuple[str, dict]) -> list[dict]:
+        try:
+            return fetch(api_url, *request)
+        except Exception:  # providers raise anything from HTTP errors to validation errors
+            return []
+
+    with ThreadPoolExecutor(max_workers=max(1, len(requests))) as pool:
+        return list(pool.map(one, requests))
+
+
+def status_for_symbol(status: OpenBBStatusOut, sym: str) -> OpenBBStatusOut:
+    """The providers of OpenBB do not cover B3: asking them only delays the answer of the other sources."""
+    if status.mode != "fallback" and (sym.endswith(".SA") or sym == "^BVSP"):
+        return status.model_copy(update={"mode": "fallback"})
+    return status
 
 
 def yahoo_price_and_change(result: dict) -> tuple[float | None, float | None]:
@@ -457,7 +514,7 @@ def fetch_market_facts(symbols: list[str]) -> dict[str, YahooHistory]:
         else:
             facts[symbol] = cached  # type: ignore[assignment]
     if missing:
-        with httpx.Client(headers=HEADERS, follow_redirects=True) as client:
+        with http_session(HEADERS, follow_redirects=True) as client:
             with ThreadPoolExecutor(max_workers=6) as pool:
                 for symbol, history in zip(missing, pool.map(lambda s: _fetch_yahoo_history(client, s, CATALOG_DATE), missing)):
                     if history.closes:
@@ -514,7 +571,7 @@ def align_fundamentals(
 def fetch_yahoo_dividends(sym: str) -> list[tuple[str, float]]:
     """(ex-date, amount per share) of the last two years, newest first."""
     try:
-        with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=6.0) as client:
+        with http_session(HEADERS, timeout=6.0, follow_redirects=True) as client:
             resp = client.get(
                 f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}",
                 params={"interval": "1d", "range": "2y", "events": "div"},
@@ -601,6 +658,7 @@ def _call_v5_quote(mode: str, obb, url: str, sym: str, prv: str) -> tuple[dict, 
     return {}, prv
 
 
+@single_flight
 def fetch_openbb_quote(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -614,7 +672,7 @@ def fetch_openbb_quote(
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
 
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
 
     # 1 & 2. OpenBB v5 SDK or Platform REST API (provider-owned namespaces)
     # The equity route would read BTC as a stock or ETF ticker, so crypto goes straight to Yahoo
@@ -649,7 +707,7 @@ def fetch_openbb_quote(
 
     # 3. Fallback (Yahoo Finance Chart API -> Curated Catalog) — essential for B3 (.SA) & offline
     try:
-        with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=5.0) as client:
+        with http_session(HEADERS, timeout=5.0, follow_redirects=True) as client:
             resp = client.get(
                 f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}",
                 params={"interval": "1d", "range": "5d"},
@@ -694,6 +752,7 @@ def fetch_openbb_quote(
     return out
 
 
+@single_flight
 def fetch_openbb_fundamentals(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -715,7 +774,7 @@ def fetch_openbb_fundamentals(
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
 
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
 
     if status.mode in ("sdk", "rest_api") and not sym.endswith("-USD"):
         obb = _load_obb_sdk()[0] if status.mode == "sdk" else None
@@ -778,18 +837,12 @@ def fetch_openbb_fundamentals(
                 except Exception:
                     pass
             elif status.mode == "rest_api":
-                try:
-                    r_inc = _fetch_rest_results(url, "/api/v1/sec/income_statement", {"symbol": sym, "period": "annual", "limit": 1})
-                    if r_inc:
-                        inc_rec = r_inc[0]
-                except Exception:
-                    pass
-                try:
-                    r_bal = _fetch_rest_results(url, "/api/v1/sec/balance_sheet", {"symbol": sym, "period": "annual", "limit": 1})
-                    if r_bal:
-                        bal_rec = r_bal[0]
-                except Exception:
-                    pass
+                latest = {"symbol": sym, "period": "annual", "limit": 1}
+                r_inc, r_bal = fetch_rest_batch(
+                    _fetch_rest_results, url, [("/api/v1/sec/income_statement", latest), ("/api/v1/sec/balance_sheet", latest)]
+                )
+                inc_rec = r_inc[0] if r_inc else {}
+                bal_rec = r_bal[0] if r_bal else {}
 
             if inc_rec or bal_rec:
                 eps_val = _to_float(inc_rec.get("diluted_eps") or inc_rec.get("basic_eps") or inc_rec.get("basic_diluted_eps"))
@@ -852,16 +905,11 @@ def fetch_openbb_fundamentals(
             except Exception:
                 pass
         elif status.mode == "rest_api":
-            try:
-                r_rat = _fetch_rest_results(url, "/api/v1/nasdaq/equity/fundamental/ratios", {"symbol": sym, "period": "annual", "limit": 1})
-                if r_rat:
-                    ratios_rec = r_rat[0]
-            except Exception:
-                pass
-            try:
-                eps_rows = _fetch_rest_results(url, "/api/v1/nasdaq/equity/fundamental/historical_eps", {"symbol": sym})
-            except Exception:
-                pass
+            r_rat, eps_rows = fetch_rest_batch(_fetch_rest_results, url, [
+                ("/api/v1/nasdaq/equity/fundamental/ratios", {"symbol": sym, "period": "annual", "limit": 1}),
+                ("/api/v1/nasdaq/equity/fundamental/historical_eps", {"symbol": sym}),
+            ])
+            ratios_rec = r_rat[0] if r_rat else {}
 
         if q_rec or ratios_rec or eps_rows:
             eps_vals = [_to_float(r.get("eps_actual")) for r in eps_rows[:4]]
@@ -922,6 +970,7 @@ def fetch_openbb_fundamentals(
     return out
 
 
+@single_flight
 def fetch_openbb_history(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -937,7 +986,7 @@ def fetch_openbb_history(
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
 
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
     start_str = (date.today() - timedelta(days=days)).isoformat()
 
     def _rows_to_points(rows: list[dict], *, needs_weekly_resample: bool = False) -> list[OpenBBHistoryPoint]:
@@ -1026,7 +1075,7 @@ def fetch_openbb_history(
             range_str = "2y"
         else:
             range_str = "5y"
-        with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=6.0) as client:
+        with http_session(HEADERS, timeout=6.0, follow_redirects=True) as client:
             resp = client.get(
                 f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}",
                 params={"interval": interval, "range": range_str},
@@ -1101,6 +1150,7 @@ def fetch_openbb_history(
     return out
 
 
+@single_flight
 def fetch_openbb_news(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -1118,7 +1168,7 @@ def fetch_openbb_news(
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
 
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
 
     def _rows_to_news(rows: list[dict]) -> list[OpenBBNewsItem]:
         items: list[OpenBBNewsItem] = []
@@ -1167,7 +1217,7 @@ def fetch_openbb_news(
 
     # Fallback: Yahoo search news
     try:
-        with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=5.0) as client:
+        with http_session(HEADERS, timeout=5.0, follow_redirects=True) as client:
             resp = client.get(
                 "https://query1.finance.yahoo.com/v1/finance/search",
                 params={"q": sym, "quotesCount": 0, "newsCount": limit},

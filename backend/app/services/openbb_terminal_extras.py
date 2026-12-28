@@ -41,6 +41,7 @@ from app.services.br_official_data import (
 from app.services.cvm_data import get_cached_cvm_financials
 from app.services.fundamental_pro import build_fundamental_pro_diagnostics
 from app.services.fundamentals import CATALOG_SOURCE, Fundamentals
+from app.services.http import http_session, single_flight
 from app.services.market_data import HEADERS, get_indicators_dict
 from app.services.market_universe import (
     MARKET_UNIVERSE,
@@ -67,6 +68,8 @@ from app.services.openbb_bridge import (
     fetch_market_facts,
     fetch_openbb_fundamentals,
     fetch_openbb_quote,
+    fetch_rest_batch,
+    status_for_symbol,
     fetch_yahoo_dividends,
     get_openbb_status,
     resolve_openbb_provider,
@@ -174,8 +177,11 @@ def _fetch_v5_statement_triple(
         )
 
     params = {"symbol": p_sym, "period": "annual", "limit": 5}
+    if mode == "rest_api":
+        income, balance, cash = fetch_rest_batch(_fetch_rest_results, url, [(rest_path, params) for _, rest_path in specs])
+        return income, balance, cash
     out_lists: list[list[dict]] = [[], [], []]
-    for idx, (sdk_path, rest_path) in enumerate(specs):
+    for idx, (sdk_path, _) in enumerate(specs):
         if mode == "sdk" and obb is not None:
             fn = _resolve_attr_path(obb, sdk_path)
             if callable(fn):
@@ -183,11 +189,6 @@ def _fetch_v5_statement_triple(
                     out_lists[idx] = _extract_records_list(fn(**params))
                 except Exception:
                     out_lists[idx] = []
-        elif mode == "rest_api":
-            try:
-                out_lists[idx] = _fetch_rest_results(url, rest_path, params)
-            except Exception:
-                out_lists[idx] = []
     return out_lists[0], out_lists[1], out_lists[2]
 
 
@@ -209,6 +210,7 @@ def _stored_price_and_eps(db: Session | None, sym: str) -> tuple[float | None, f
     return (price, book.effective(row, price).get("lpa")) if row and price else (None, None)
 
 
+@single_flight
 def fetch_financial_statements(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -250,7 +252,7 @@ def fetch_financial_statements(
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
 
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
     cat = _find_catalog_entry(sym)
     currency = cat["currency"] if cat else infer_currency_from_symbol(sym)
     unit_label = _currency_unit_label(currency)
@@ -437,6 +439,7 @@ def fetch_financial_statements(
 #   - obb.nasdaq.equity.estimates.consensus / obb.tmx.equity.estimates.consensus
 #   - obb.nasdaq.equity.fundamental.dividends / obb.tmx.equity.fundamental.dividends
 # ============================================================
+@single_flight
 def fetch_security_description(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -450,7 +453,7 @@ def fetch_security_description(
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
 
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
     cat = _find_catalog_entry(sym)
     quote = fetch_openbb_quote(sym, provider=prv, api_url=url)
     px = quote.price if quote.price is not None else (float(cat["price"]) if cat else None)
@@ -502,31 +505,22 @@ def fetch_security_description(
                 except Exception:
                     pass
     elif status.mode == "rest_api":
-        try:
-            p_list = _fetch_rest_results(url, f"/api/v1/{used_prv}/equity/profile", {"symbol": p_sym})
-            if p_list:
-                profile_rec = p_list[0]
-                mode_used = "rest_api"
-        except Exception:
-            pass
+        requests: list[tuple[str, dict]] = [
+            (f"/api/v1/{used_prv}/equity/profile", {"symbol": p_sym}),
+            (f"/api/v1/{used_prv}/equity/fundamental/dividends", {"symbol": p_sym}),
+            (f"/api/v1/{used_prv}/equity/estimates/consensus", {"symbol": p_sym}),
+        ]
         if prv == "sec":
-            try:
-                ov_list = _fetch_rest_results(url, "/api/v1/sec/company_overview", {"symbol": sym})
-                if ov_list and ov_list[0].get("content"):
-                    profile_rec = {**profile_rec, "long_description": str(ov_list[0]["content"])[:2200]}
-                    mode_used = "rest_api"
-            except Exception:
-                pass
-        try:
-            div_rows_raw = _fetch_rest_results(url, f"/api/v1/{used_prv}/equity/fundamental/dividends", {"symbol": p_sym})
-        except Exception:
-            pass
-        try:
-            c_list = _fetch_rest_results(url, f"/api/v1/{used_prv}/equity/estimates/consensus", {"symbol": p_sym})
-            if c_list:
-                consensus_rec = c_list[0]
-        except Exception:
-            pass
+            requests.append(("/api/v1/sec/company_overview", {"symbol": sym}))
+        p_list, div_rows_raw, c_list, *ov_list = fetch_rest_batch(_fetch_rest_results, url, requests)
+        if p_list:
+            profile_rec = p_list[0]
+            mode_used = "rest_api"
+        if ov_list and ov_list[0] and ov_list[0][0].get("content"):
+            profile_rec = {**profile_rec, "long_description": str(ov_list[0][0]["content"])[:2200]}
+            mode_used = "rest_api"
+        if c_list:
+            consensus_rec = c_list[0]
 
     found = bool(profile_rec or cat or px is not None)
     if not found:
@@ -730,6 +724,7 @@ def _discover_v5_sector_peers(mode: str, obb, url: str, sym: str) -> tuple[str |
     return sector, [s for s in syms if s and s != sym][:5]
 
 
+@single_flight
 def fetch_peer_comparison(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -746,7 +741,7 @@ def fetch_peer_comparison(
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
 
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
     target_entry = find_market_entry(sym)
     peers: list[PeerComparisonRow] = []
     peers_available = True
@@ -991,6 +986,7 @@ def _country_code(raw: object) -> str:
     return COUNTRY_CODES.get(name) or (name if len(name) == 2 else name.title()[:14]) or "—"
 
 
+@single_flight
 def fetch_yield_curve_and_macro(
     db: Session,
     provider: str = "federal_reserve",
@@ -1259,7 +1255,7 @@ def _fetch_yahoo_radar() -> list[MarketMoverItem]:
 
     def _batch(batch: list[str]) -> list[dict]:
         try:
-            with httpx.Client(headers=HEADERS, follow_redirects=True, timeout=8.0) as client:
+            with http_session(HEADERS, timeout=8.0, follow_redirects=True) as client:
                 resp = client.get(
                     "https://query1.finance.yahoo.com/v7/finance/spark",
                     params={"symbols": ",".join(batch), "range": "5d", "interval": "1d"},
@@ -1294,6 +1290,7 @@ def _fetch_yahoo_radar() -> list[MarketMoverItem]:
     return items
 
 
+@single_flight
 def fetch_market_movers(
     provider: str = DEFAULT_OPENBB_PROVIDER,
     api_url: str | None = None,
@@ -1401,6 +1398,7 @@ def fetch_market_movers(
 #   - obb.nasdaq.equity.fundamental.historical_eps
 #   - obb.nasdaq.equity.estimates.price_target
 # ============================================================
+@single_flight
 def fetch_earnings_analysis(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -1414,7 +1412,7 @@ def fetch_earnings_analysis(
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
 
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
     cat = _find_catalog_entry(sym)
     currency = cat["currency"] if cat else infer_currency_from_symbol(sym)
 
@@ -1437,14 +1435,10 @@ def fetch_earnings_analysis(
                 except Exception:
                     pass
     elif status.mode == "rest_api":
-        try:
-            eps_rows = _fetch_rest_results(url, "/api/v1/nasdaq/equity/fundamental/historical_eps", {"symbol": sym})
-        except Exception:
-            pass
-        try:
-            pt_rows = _fetch_rest_results(url, "/api/v1/nasdaq/equity/estimates/price_target", {"symbol": sym, "limit": 8})
-        except Exception:
-            pass
+        eps_rows, pt_rows = fetch_rest_batch(_fetch_rest_results, url, [
+            ("/api/v1/nasdaq/equity/fundamental/historical_eps", {"symbol": sym}),
+            ("/api/v1/nasdaq/equity/estimates/price_target", {"symbol": sym, "limit": 8}),
+        ])
 
     quarters: list[EarningsQuarterRow] = []
     revisions: list[AnalystRevisionRow] = []
@@ -1535,6 +1529,7 @@ def fetch_earnings_analysis(
 #   - obb.nasdaq.equity.ownership.short_interest / obb.finra.equity.shorts.short_interest
 #   - obb.sec.segment_revenue
 # ============================================================
+@single_flight
 def fetch_ownership_analysis(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
@@ -1548,7 +1543,7 @@ def fetch_ownership_analysis(
     if cached is not None:
         return cached.model_copy(deep=True)  # type: ignore[union-attr]
 
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
     cat = _find_catalog_entry(sym)
     currency = cat["currency"] if cat else infer_currency_from_symbol(sym)
 
@@ -1595,32 +1590,20 @@ def fetch_ownership_analysis(
                     except Exception:
                         pass
     elif status.mode == "rest_api":
-        try:
-            inst_raw = _fetch_rest_results(url, "/api/v1/nasdaq/equity/ownership/institutional", {"symbol": sym, "limit": 10})
-        except Exception:
-            pass
-        try:
-            ins_raw = _fetch_rest_results(url, "/api/v1/nasdaq/equity/ownership/insider_trading", {"symbol": sym, "limit": 10})
-        except Exception:
-            pass
-        if not ins_raw:
-            try:
-                ins_raw = _fetch_rest_results(url, "/api/v1/sec/insider_trading", {"symbol": sym, "limit": 10})
-            except Exception:
-                pass
-        try:
-            short_raw = _fetch_rest_results(url, "/api/v1/nasdaq/equity/ownership/short_interest", {"symbol": sym})
-        except Exception:
-            pass
-        if not short_raw:
-            try:
-                short_raw = _fetch_rest_results(url, "/api/v1/finra/equity/shorts/short_interest", {"symbol": sym})
-            except Exception:
-                pass
-        try:
-            seg_raw = _fetch_rest_results(url, "/api/v1/sec/segment_revenue", {"symbol": sym})
-        except Exception:
-            pass
+        inst_raw, ins_raw, short_raw, seg_raw = fetch_rest_batch(_fetch_rest_results, url, [
+            ("/api/v1/nasdaq/equity/ownership/institutional", {"symbol": sym, "limit": 10}),
+            ("/api/v1/nasdaq/equity/ownership/insider_trading", {"symbol": sym, "limit": 10}),
+            ("/api/v1/nasdaq/equity/ownership/short_interest", {"symbol": sym}),
+            ("/api/v1/sec/segment_revenue", {"symbol": sym}),
+        ])
+        sec_insiders = ("/api/v1/sec/insider_trading", {"symbol": sym, "limit": 10})
+        finra_short = ("/api/v1/finra/equity/shorts/short_interest", {"symbol": sym})
+        missing = [r for r, rows in ((sec_insiders, ins_raw), (finra_short, short_raw)) if not rows]
+        for route, rows in zip(missing, fetch_rest_batch(_fetch_rest_results, url, missing) if missing else []):
+            if route is sec_insiders:
+                ins_raw = rows
+            else:
+                short_raw = rows
 
     holders: list[InstitutionalHolderRow] = []
     for r in inst_raw[:10]:
@@ -1763,6 +1746,7 @@ def _compute_max_pain(contracts: list[dict]) -> float | None:
     return round(best_strike, 2) if best_strike is not None else None
 
 
+@single_flight
 def fetch_options_monitor(
     symbol: str,
     expiration: str | None = None,
@@ -1778,7 +1762,7 @@ def fetch_options_monitor(
 
     cat = _find_catalog_entry(sym)
     currency = cat["currency"] if cat else infer_currency_from_symbol(sym)
-    status = get_openbb_status(url)
+    status = status_for_symbol(get_openbb_status(url), sym)
     q = fetch_openbb_quote(sym, provider=provider, api_url=url)
     spot = q.price
 
@@ -1805,15 +1789,11 @@ def fetch_options_monitor(
                     except Exception:
                         chain_raw = []
         else:
-            try:
-                rows_q = _fetch_rest_results(url, "/api/v1/cboe/equity/quote", {"symbol": c_sym})
-                cboe_quote = rows_q[0] if rows_q else {}
-            except Exception:
-                cboe_quote = {}
-            try:
-                chain_raw = _fetch_rest_results(url, "/api/v1/cboe/options/chains", {"symbol": c_sym})
-            except Exception:
-                chain_raw = []
+            rows_q, chain_raw = fetch_rest_batch(_fetch_rest_results, url, [
+                ("/api/v1/cboe/equity/quote", {"symbol": c_sym}),
+                ("/api/v1/cboe/options/chains", {"symbol": c_sym}),
+            ])
+            cboe_quote = rows_q[0] if rows_q else {}
 
     iv30 = _normalize_pct(cboe_quote.get("iv30"), from_decimal=True)
     hv30 = _normalize_pct(cboe_quote.get("hv30"), from_decimal=True)

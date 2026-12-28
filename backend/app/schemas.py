@@ -1092,6 +1092,7 @@ class OpenBBStatusOut(BaseModel):
     openbb_routers_installed: bool = False
     api_url: str
     api_reachable: bool
+    paused_providers: list[str] = []  # failed several times in a row
     message: str
 
 

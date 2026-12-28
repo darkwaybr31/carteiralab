@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import threading
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -7,6 +9,7 @@ from app.migrations import prepare_database
 from app.routers import assets, backup, brokers, cvm, fixed_income, goals, governance, news, openbb, portfolio, study, taxes, transactions
 from app.security import LocalRequestGuard
 from app.services.backup import create_backup
+from app.services.http import shared_client
 from app.services.seed import seed_sample_portfolio
 
 
@@ -18,6 +21,8 @@ async def lifespan(_app: FastAPI):
         seed_sample_portfolio(db, force=False)
     finally:
         db.close()
+    # Loading the certificates takes a while: do it before the first quote is asked for
+    threading.Thread(target=shared_client, daemon=True).start()
     yield
 
 

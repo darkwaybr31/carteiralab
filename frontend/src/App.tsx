@@ -32,6 +32,9 @@ const DividendsPanel = lazy(() =>
 const FixedIncomePage = lazy(() =>
   import('./components/FixedIncomePage').then((m) => ({ default: m.FixedIncomePage }))
 );
+const GoalsPage = lazy(() =>
+  import('./components/GoalsPage').then((m) => ({ default: m.GoalsPage }))
+);
 const GovernancePanel = lazy(() =>
   import('./components/GovernancePanel').then((m) => ({ default: m.GovernancePanel }))
 );
@@ -672,6 +675,10 @@ export default function App() {
                   onDeleteAsset={handleDeleteAsset}
                 />
               </>
+            )}
+
+            {activePage === 'goals' && (
+              <GoalsPage holdings={summary.holdings} portfolioVersion={version} onNotify={showToast} />
             )}
 
             {activePage === 'brokers' && <BrokersPage portfolioVersion={version} onChanged={loadAll} onNotify={showToast} />}

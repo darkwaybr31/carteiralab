@@ -342,5 +342,26 @@ class AlertRule(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Goal(Base):
+    """A savings goal, in today's money."""
+
+    __tablename__ = "goals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_brl: Mapped[float] = mapped_column(Float, nullable=False)
+    target_date: Mapped[date] = mapped_column(Date, nullable=False)
+    real_return_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)  # a year, above inflation
+    outside_brl: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)  # saved outside the app
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    links: Mapped[list["GoalAsset"]] = relationship(cascade="all, delete-orphan")
 
 
+class GoalAsset(Base):
+    """An asset belongs to one goal at most, so that the same money is never counted twice."""
+
+    __tablename__ = "goal_assets"
+
+    asset_id: Mapped[int] = mapped_column(Integer, ForeignKey("assets.id", ondelete="CASCADE"), primary_key=True)
+    goal_id: Mapped[int] = mapped_column(Integer, ForeignKey("goals.id", ondelete="CASCADE"), index=True, nullable=False)

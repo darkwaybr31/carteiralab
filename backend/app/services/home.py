@@ -8,10 +8,11 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.models import Asset, Transaction
-from app.schemas import DarfMonthOut, HomeEventOut, HomeOut, HomeTaskOut, PortfolioSummaryOut
+from app.schemas import DarfMonthOut, GoalOut, HomeEventOut, HomeOut, HomeTaskOut, PortfolioSummaryOut
 from app.services.corporate_events import list_missing_events
 from app.services.dividends import build_dividends_summary
 from app.services.fixed_income_tax import build_fixed_income_report
+from app.services.goals import list_goals
 from app.services.governance import evaluate_alert_rules, list_decision_logs
 from app.services.portfolio import build_portfolio_summary
 from app.services.taxes_br import build_tax_report
@@ -45,11 +46,27 @@ def build_home(db: Session) -> HomeOut:
     _add_reviews(db, today, tasks, events)
     _add_dividends(db, events)
     _add_portfolio_checks(db, summary, tasks)
+    goals = list_goals(db, summary, today).goals
+    _add_goals(goals, tasks)
 
     tasks.sort(key=lambda t: (SEVERITY_ORDER[t.severity], t.date or date.max, t.title))
     last_day = today + timedelta(days=CALENDAR_DAYS)
     events = sorted((e for e in events if today <= e.date <= last_day), key=lambda e: (e.date, e.title))
-    return HomeOut(tasks=tasks, events=events, calendar_days=CALENDAR_DAYS)
+    return HomeOut(tasks=tasks, events=events, calendar_days=CALENDAR_DAYS, goals=goals)
+
+
+def _add_goals(goals: list[GoalOut], tasks: list[HomeTaskOut]) -> None:
+    for goal in goals:
+        if goal.status == "vencida":
+            tasks.append(HomeTaskOut(
+                kind="meta", severity="atencao", title=f"O prazo da meta {goal.name} passou", date=goal.target_date,
+                detail=f"O prazo era {_br(goal.target_date)}. Escolha uma nova data ou ajuste o valor.",
+            ))
+        elif goal.status == "abaixo":
+            tasks.append(HomeTaskOut(
+                kind="meta", severity="info", title=f"Meta {goal.name} abaixo do ritmo", amount_brl=goal.monthly_needed_brl,
+                detail="O valor ao lado é o aporte mensal necessário para chegar no prazo.",
+            ))
 
 
 def _add_darfs(db: Session, today: date, tasks: list[HomeTaskOut], events: list[HomeEventOut]) -> None:

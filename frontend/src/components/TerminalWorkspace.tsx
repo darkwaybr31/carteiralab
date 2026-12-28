@@ -523,6 +523,14 @@ export function TerminalWorkspace({
                         ? `OPENBB ${(status.api_version ?? 'v5').toUpperCase()} API`
                         : 'OPENBB V5 BRIDGE'}
                   </span>
+                  {!!status?.paused_providers?.length && (
+                    <span
+                      title="Falharam várias vezes seguidas. O Terminal usa as outras fontes e tenta de novo em 5 minutos."
+                      className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-400"
+                    >
+                      EM PAUSA: {status.paused_providers.join(', ').toUpperCase()}
+                    </span>
+                  )}
                 </div>
                 <div className="font-mono text-[10px] text-slate-500">
                   GP · DES · FA · RV · YCRV/ECO · MOST · PORT · CN · ERN · OWN · OMON

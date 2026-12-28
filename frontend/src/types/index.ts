@@ -921,6 +921,7 @@ export interface OpenBBStatus {
   openbb_routers_installed?: boolean;
   api_url: string;
   api_reachable: boolean;
+  paused_providers: string[];
   message: string;
 }
 

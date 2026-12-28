@@ -1,6 +1,5 @@
 from datetime import datetime, timezone
 import math
-import httpx
 from sqlalchemy.orm import Session
 
 from app.models import ASSET_CLASSES, Asset, StudyChecklist
@@ -20,6 +19,7 @@ from app.services.fundamental_pro import (
     compute_reverse_dcf,
 )
 from app.services.fundamentals import Fundamentals
+from app.services.http import http_session
 from app.services.market_data import HEADERS, infer_yahoo_symbol
 from app.services.portfolio import build_portfolio_summary
 
@@ -1047,7 +1047,7 @@ def lookup_ticker_live(req: TickerLookupRequest) -> TickerLookupResponse:
 
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_sym}"
     try:
-        with httpx.Client(headers=HEADERS, follow_redirects=True) as client:
+        with http_session(HEADERS, follow_redirects=True) as client:
             resp = client.get(url, params={"interval": "1d", "range": "1mo"}, timeout=8.0)
             if resp.status_code == 200:
                 results = resp.json().get("chart", {}).get("result")

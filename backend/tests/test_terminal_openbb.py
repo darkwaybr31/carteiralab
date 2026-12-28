@@ -175,7 +175,7 @@ def test_fa_v5_sec_and_nasdaq_sdk_mapping_and_zero_preservation():
          patch("app.services.openbb_terminal_extras._cache_get", return_value=None):
         m_st.return_value.mode = "sdk"
 
-        fa_sec = fetch_financial_statements("BBSE3.SA", provider="sec")
+        fa_sec = fetch_financial_statements("AAPL", provider="sec")
         assert fa_sec.mode == "sdk"
         assert fa_sec.provider == "sec"
         assert fa_sec.data_origin == "live"

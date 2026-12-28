@@ -170,6 +170,10 @@ class HoldingPosition(BaseModel):
     pnl_brl: float
     pnl_pct: float
     dividends_brl: float
+    realized_brl: float = 0.0  # result of what was already sold
+    invested_brl: float = 0.0  # everything ever put in
+    result_brl: float = 0.0  # pnl + realized + income
+    result_pct: float = 0.0  # over invested_brl
     current_weight_pct: float
     target_weight_pct: float
     weight_diff_pct: float
@@ -183,6 +187,10 @@ class ClassBreakdownItem(BaseModel):
     cost_basis_brl: float
     pnl_brl: float
     pnl_pct: float
+    dividends_brl: float = 0.0
+    realized_brl: float = 0.0
+    result_brl: float = 0.0
+    result_pct: float = 0.0
     current_weight_pct: float
     target_pct: float
     diff_pct: float
@@ -195,6 +203,10 @@ class PortfolioSummaryOut(BaseModel):
     total_pnl_brl: float
     total_pnl_pct: float
     total_dividends_brl: float
+    total_realized_brl: float = 0.0
+    total_invested_brl: float = 0.0
+    total_result_brl: float = 0.0  # pnl + realized + income
+    total_result_pct: float = 0.0  # over total_invested_brl
     usd_exposure_pct: float
     brl_exposure_pct: float
     asset_count: int

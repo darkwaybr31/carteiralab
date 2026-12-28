@@ -465,7 +465,7 @@ def build_tearsheet_html(db: Session) -> str:
           <td class="num">{fmt_number(h.current_weight_pct, 1)}% <span class="muted">(meta {fmt_number(h.target_weight_pct, 1)}%)</span></td>
           <td class="num">{_fmt_brl(h.cost_basis_brl)}</td>
           <td class="num"><strong>{_fmt_brl(h.current_value_brl)}</strong></td>
-          <td class="num {'pos' if h.pnl_brl >= 0 else 'neg'}">{fmt_signed(h.pnl_pct, 2)}%</td>
+          <td class="num {'pos' if h.result_brl >= 0 else 'neg'}">{fmt_signed(h.result_pct, 2)}%</td>
         </tr>
         """
         for h in summary.holdings
@@ -568,8 +568,8 @@ def build_tearsheet_html(db: Session) -> str:
       </div>
       <div class="card">
         <div class="card-k">Resultado Acumulado</div>
-        <div class="card-v {'pos' if summary.total_pnl_brl >= 0 else 'neg'}">{fmt_signed(summary.total_pnl_pct, 2)}%</div>
-        <div class="muted">{_fmt_brl(summary.total_pnl_brl)} · Proventos {_fmt_brl(summary.total_dividends_brl)}</div>
+        <div class="card-v {'pos' if summary.total_result_brl >= 0 else 'neg'}">{fmt_signed(summary.total_result_pct, 2)}%</div>
+        <div class="muted">{_fmt_brl(summary.total_result_brl)}, com vendas ({_fmt_brl(summary.total_realized_brl)}) e proventos ({_fmt_brl(summary.total_dividends_brl)})</div>
       </div>
       <div class="card">
         <div class="card-k">TWR vs. XIRR (Anualizado)</div>

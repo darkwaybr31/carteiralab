@@ -907,6 +907,27 @@ export interface NewsRefreshResponse {
 }
 
 export type OpenBBMode = 'sdk' | 'rest_api' | 'fallback';
+export type ListedKind = 'acao' | 'unit' | 'fii' | 'fiagro' | 'etf' | 'fundo' | 'bdr' | 'outro';
+
+/** Any paper of B3 or of the US exchanges, in the portfolio or not. */
+export interface ListedAsset {
+  symbol: string;
+  ticker: string;
+  name: string;
+  kind: ListedKind;
+  exchange: string;
+  currency: Currency;
+  asset_class: AssetClass;
+}
+
+export interface CatalogStatus {
+  b3: number;
+  us: number;
+  updating: boolean;
+  updated_at: string | null;
+  failed: string | null;
+}
+
 export type OpenBBProvider = 'auto' | 'nasdaq' | 'cboe' | 'sec' | 'tmx';
 export type OpenBBMacroProvider = 'federal_reserve' | 'fred' | 'ecb';
 export type DataOrigin = 'live' | 'cached' | 'reference' | 'synthetic' | 'unavailable';

@@ -1,8 +1,10 @@
 import { Command } from 'cmdk';
 import { LineChart, Search } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { useMarketSearch } from '../hooks/useMarketSearch';
 import type { HoldingPosition } from '../types';
 import { CLASS_META } from '../utils/format';
+import { describeListed } from '../utils/listed';
 import { NAV_AREAS, assetHref, marketSymbol, matchScore, pageHref, terminalHref } from '../utils/navigation';
 import { PAGE_ICONS } from './AppNavigation';
 
@@ -28,6 +30,8 @@ const heading = (text: string) => (
 
 export function CommandPalette({ holdings, actions, onNavigate, onClose }: CommandPaletteProps) {
   const [search, setSearch] = useState('');
+  const held = new Set(holdings.map((h) => h.ticker));
+  const market = useMarketSearch(search).filter((item) => !held.has(item.ticker));
   const choose = (run: () => void) => () => {
     onClose();
     run();
@@ -84,6 +88,24 @@ export function CommandPalette({ holdings, actions, onNavigate, onClose }: Comma
             </Command.Item>
           ))}
         </Command.Group>
+
+        {market.length > 0 && (
+          <Command.Group heading={heading('B3 e bolsas dos EUA')}>
+            {market.map((item) => (
+              <Command.Item
+                key={item.symbol}
+                value={`${item.ticker} ${item.symbol} ${item.name}`}
+                keywords={[search]} // the server has already chosen them
+                onSelect={choose(() => onNavigate(assetHref(item.ticker)))}
+                className={ITEM}
+              >
+                <span className="w-16 shrink-0 font-bold">{item.ticker}</span>
+                <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                <span className="shrink-0 text-[10px] opacity-80">{describeListed(item)}</span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
 
         <Command.Group heading={heading('Telas')}>
           {NAV_AREAS.flatMap((area) =>

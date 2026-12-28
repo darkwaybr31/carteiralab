@@ -472,9 +472,9 @@ export function TerminalWorkspace({
       const ticker = sym.replace('.SA', '').replace('-USD', '');
       const assetClass = inferClassFromSymbol(sym, terminal.asset_class);
       const currency =
-        terminal.quote.currency === 'USD' || assetClass === 'internacional' || assetClass === 'cripto'
+        !sym.endsWith('.SA') && (terminal.quote.currency === 'USD' || assetClass === 'internacional' || assetClass === 'cripto')
           ? 'USD'
-          : 'BRL';
+          : 'BRL'; // a BDR is a foreign company quoted in reais
       await onQuickAddAsset({
         ticker,
         yahoo_symbol: sym,

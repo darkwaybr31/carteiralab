@@ -174,7 +174,8 @@ export function assetHref(ticker: string): string {
 /** Symbol used by the price sources. */
 export function marketSymbol(asset: { ticker: string; asset_class: string; currency: string }): string {
   if (asset.asset_class === 'cripto') return asset.ticker.includes('-') ? asset.ticker : `${asset.ticker}-USD`;
-  return asset.currency === 'BRL' && !asset.ticker.endsWith('.SA') ? `${asset.ticker}.SA` : asset.ticker;
+  if (asset.currency === 'BRL') return asset.ticker.endsWith('.SA') ? asset.ticker : `${asset.ticker}.SA`;
+  return asset.ticker.replace(/\.([AB])$/, '-$1'); // BRK.B
 }
 
 export function terminalHref(symbol?: string | null, fn?: string | null, view: Partial<TerminalView> = {}): string {

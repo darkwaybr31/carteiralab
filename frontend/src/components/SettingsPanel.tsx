@@ -1,6 +1,7 @@
 import { Database, Eye, EyeOff, FlaskConical, Moon, RotateCcw, Sun, Terminal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { pageHref, terminalHref } from '../utils/navigation';
+import { CatalogStatusRow } from './CatalogStatusRow';
 
 interface SettingsPanelProps {
   darkMode: boolean;
@@ -58,6 +59,7 @@ export function SettingsPanel({
             Abrir backup
           </button>
         </Row>
+        <CatalogStatusRow buttonClass={BUTTON} />
         <Row title="Terminal" text="Gráficos, balanços, pares, juros e opções, em uma tela separada.">
           <a href={terminalHref()} className={BUTTON}>
             <Terminal className="h-3.5 w-3.5" />

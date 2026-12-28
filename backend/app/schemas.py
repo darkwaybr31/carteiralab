@@ -692,6 +692,38 @@ class CvmFiiOfficialOut(BaseModel):
     updated_at: datetime | None = None
 
 
+class QuarterResultOut(BaseModel):
+    """Last quarterly report, in R$ billions."""
+
+    ticker: str
+    reference_date: date
+    quarter_revenue: float | None
+    quarter_revenue_before: float | None
+    quarter_net_income: float | None
+    quarter_net_income_before: float | None
+    revenue_12m: float
+    net_income_12m: float
+
+
+AnnouncementCategoryLiteral = Literal["fato_relevante", "comunicado", "aviso", "proventos", "calendario"]
+
+
+class AnnouncementOut(BaseModel):
+    id: int
+    tickers: list[str]
+    company: str
+    category: AnnouncementCategoryLiteral
+    subject: str
+    delivered_on: date
+    url: str
+
+
+class AnnouncementsOut(BaseModel):
+    items: list[AnnouncementOut]
+    total: int
+    latest_on: date | None  # last document of any company; None: never downloaded
+
+
 class CvmSyncStatusOut(BaseModel):
     dfp_companies_cached: int
     dfp_rows_cached: int
@@ -711,6 +743,7 @@ class CvmSyncRequest(BaseModel):
 class CvmSyncResponse(BaseModel):
     dfp_rows_saved: int
     fii_rows_saved: int
+    quarterly_saved: int = 0
     synced_tickers: list[str] = []
     synced_fiis: list[str] = []
     warnings: list[str] = []

@@ -25,6 +25,7 @@ from app.schemas import (
     TaxReportResponse,
 )
 from app.services.backup import BackupError, create_session_backup
+from app.services.cvm_announcements import sync_announcements
 from app.services.corporate_events import dismiss_event, list_missing_events
 from app.services.dividends import build_dividends_summary
 from app.services.home import build_home
@@ -141,11 +142,17 @@ def post_refresh_quotes(
 ):
     started_at = datetime.now(timezone.utc)
     updated, failed, history_saved = refresh_market_data(db, include_history=include_history)
+    unanswered = list_stale_indicators(db, started_at)
+    try:
+        sync_announcements(db)
+    except Exception:
+        db.rollback()
+        unanswered.append("comunicados da CVM")
     values, sources, latest = get_indicators_dict(db)
     return QuoteRefreshResponse(
         updated_assets=updated,
         failed_assets=failed,
-        failed_sources=list_stale_indicators(db, started_at),
+        failed_sources=unanswered,
         history_points_saved=history_saved,
         indicators=MarketIndicatorsOut(
             usd_brl=round(values["USD_BRL"], 4),

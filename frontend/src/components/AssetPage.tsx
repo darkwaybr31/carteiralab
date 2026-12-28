@@ -3,6 +3,7 @@ import { ArrowLeft, LineChart, Pencil, Plus } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   AlertRuleEvaluated,
+  Announcement,
   AssetClass,
   AssetDividendItem,
   DecisionLog,
@@ -10,6 +11,7 @@ import type {
   HoldingPosition,
   NewsArticleItem,
   OpenBBFundamentals,
+  QuarterResult,
   ScreenerItem,
   StudyChecklistItem,
   TransactionItem,
@@ -18,6 +20,7 @@ import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatNative, forma
 import { rateLabel } from '../utils/fixedIncome';
 import { marketSymbol, pageHref, terminalHref } from '../utils/navigation';
 import { resolveTerminalSymbol } from '../utils/terminalCommands';
+import { AnnouncementLink, CATEGORY_LABELS } from './AnnouncementsPage';
 import { AssetPriceChart } from './AssetPriceChart';
 import { TransactionsTable } from './TransactionsTable';
 
@@ -44,6 +47,8 @@ interface Details {
   journal?: DecisionLog[] | null;
   news?: NewsArticleItem[] | null;
   fixedIncome?: FixedIncomeItem | null;
+  quarter?: QuarterResult | null;
+  announcements?: Announcement[] | null;
 }
 
 const BUTTON =
@@ -72,6 +77,28 @@ function Kpi({ label, text, detail, tone = 'text-slate-900' }: { label: string; 
       <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</div>
       <div className={`mt-1 text-lg font-bold tabular-nums ${tone}`}>{text}</div>
       <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">{detail}</div>
+    </div>
+  );
+}
+
+/** R$ billions, or millions when small. */
+const billions = (v: number) => (Math.abs(v) >= 1 ? `${formatDecimal(v, 2)} bi` : `${formatDecimal(v * 1000, 0)} mi`);
+
+function QuarterRow({ label, now, before }: { label: string; now: number | null; before: number | null }) {
+  if (now === null) return null;
+  // A change measured from a loss, or from zero, has no meaning as a percentage
+  const change = before !== null && before > 0 ? (now / before - 1) * 100 : null;
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-slate-500">{label}</dt>
+      <dd className="text-right tabular-nums">
+        <span className="font-semibold text-slate-900">R$ {billions(now)}</span>
+        {change !== null ? (
+          <span className={`ml-2 ${change >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{formatPct(change, true)}</span>
+        ) : (
+          before !== null && before < 0 && <span className="ml-2 text-slate-500">antes: R$ {billions(before)}</span>
+        )}
+      </dd>
     </div>
   );
 }
@@ -111,6 +138,8 @@ export function AssetPage({
     void load('checklist', api.getChecklists().then((rows) => rows.find(mine)));
     void load('income', api.getDividends().then((res) => res.by_asset.find(mine)));
     void load('fixedIncome', api.getFixedIncome().then((res) => res.items.find(mine)));
+    void load('quarter', api.getQuarter(ticker));
+    void load('announcements', api.getAnnouncements({ ticker, limit: 5 }).then((res) => res.items));
     void load('alerts', api.getAlerts().then((rows) => rows.filter(mine)));
     void load('journal', api.getJournal().then((rows) => rows.filter(mine)));
     // The app ships sample articles for offline use: they are not news about the asset
@@ -353,6 +382,44 @@ export function AssetPage({
                 <Muted>Sem indicadores para este ativo.</Muted>
               ) : (
                 <Status value={undefined} />
+              )}
+            </Card>
+          )}
+
+          {details.quarter && (
+            <Card title={`Resultado do ${Math.ceil(Number(details.quarter.reference_date.slice(5, 7)) / 3)}º tri de ${details.quarter.reference_date.slice(0, 4)}`}>
+              <dl className="space-y-2">
+                {/* Banks and insurers may report no sales */}
+                {!!details.quarter.quarter_revenue && (
+                  <QuarterRow label="Receita" now={details.quarter.quarter_revenue} before={details.quarter.quarter_revenue_before} />
+                )}
+                <QuarterRow label="Lucro líquido" now={details.quarter.quarter_net_income} before={details.quarter.quarter_net_income_before} />
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-500">Lucro em 12 meses</dt>
+                  <dd className="font-semibold text-slate-900 tabular-nums">R$ {billions(details.quarter.net_income_12m)}</dd>
+                </div>
+              </dl>
+              <p className="mt-3 text-[11px] text-slate-500">Variação sobre o mesmo trimestre do ano anterior. Fonte: CVM (ITR).</p>
+            </Card>
+          )}
+
+          {(assetClass === 'acoes_br' || !!details.announcements?.length) && (
+            <Card title="Comunicados oficiais" link={{ href: pageHref('announcements', ticker), label: 'Ver todos' }}>
+              {!details.announcements ? (
+                <Status value={details.announcements} />
+              ) : details.announcements.length === 0 ? (
+                <Muted>Nenhum comunicado baixado para {ticker}.</Muted>
+              ) : (
+                <ul className="space-y-2.5">
+                  {details.announcements.map((a) => (
+                    <li key={a.id}>
+                      <AnnouncementLink item={a} />
+                      <div className="text-[11px] text-slate-500">
+                        {CATEGORY_LABELS[a.category]} · {formatDateBR(a.delivered_on)}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               )}
             </Card>
           )}

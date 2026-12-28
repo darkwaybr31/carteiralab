@@ -1,6 +1,6 @@
 """Per-share figures and multiples, the same for the Screener and the Terminal.
 
-Order of preference: annual report from CVM, then the catalog. Both are brought to the current price and adjusted for the
+Order of preference: last 12 months from the quarterly reports of CVM, annual report from CVM, then the catalog. Both are brought to the current price and adjusted for the
 splits and bonuses that came after them.
 """
 
@@ -11,7 +11,7 @@ import math
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models import Asset, CvmStatementCache, HistoricalPrice, SplitEvent
+from app.models import Asset, CvmQuarterCache, CvmStatementCache, HistoricalPrice, SplitEvent
 from app.schemas import CvmFiiOfficialOut
 from app.services.cvm_data import get_cached_cvm_fiis_map
 from app.services.market_data import CATALOG_DATE, infer_yahoo_symbol
@@ -33,6 +33,7 @@ class Fundamentals:
         self.statements: dict[str, CvmStatementCache] = {}
         for stmt in db.query(CvmStatementCache).order_by(CvmStatementCache.fiscal_year).all():
             self.statements[stmt.ticker] = stmt  # the last one is the most recent
+        self.quarters: dict[str, CvmQuarterCache] = {q.ticker: q for q in db.query(CvmQuarterCache).all()}
         self.fiis: dict[str, CvmFiiOfficialOut] = get_cached_cvm_fiis_map(db)
         self._splits: dict[str, dict[date, float]] = {}
         for event in db.query(SplitEvent).all():
@@ -57,7 +58,7 @@ class Fundamentals:
     @property
     def version(self) -> tuple:
         """Changes when CVM data is synchronized, so that cached screens are rebuilt."""
-        stamps = [str(s.updated_at) for s in self.statements.values()] + [str(f.updated_at) for f in self.fiis.values()]
+        stamps = [str(s.updated_at) for s in (*self.statements.values(), *self.quarters.values())] + [str(f.updated_at) for f in self.fiis.values()]
         return len(stamps), max(stamps, default="")
 
     def stored_price(self, row: dict) -> float | None:
@@ -72,12 +73,22 @@ class Fundamentals:
         clean = _clean(ticker)
         return {"ticker": clean, "asset_class": "acoes_br"} if clean in self.statements else None
 
+    def _from_cvm(self, row: dict, price: float, ticker: str, splits: dict[date, float]) -> dict | None:
+        annual, quarter = self.statements.get(ticker), self.quarters.get(ticker)
+        out = None
+        if quarter is not None and (annual is None or quarter.reference_date.year > annual.fiscal_year):
+            source = f"CVM 12 meses até {quarter.reference_date:%m/%Y}"
+            out = _from_statement(row, price, quarter, quarter.reference_date, source, splits)
+        if out is None and annual is not None:
+            out = _from_statement(row, price, annual, date(annual.fiscal_year, 12, 31), f"CVM {annual.fiscal_year}", splits)
+        return out
+
     def effective(self, row: dict, price: float, extra_splits: Splits = ()) -> dict:
         ticker = _clean(row["ticker"])
         splits = {**self._splits.get(infer_yahoo_symbol(ticker, row["asset_class"]) or "", {}), **dict(extra_splits)}
         out = None
         if row["asset_class"] == "acoes_br":
-            out = _from_statement(row, price, self.statements.get(ticker), splits)
+            out = self._from_cvm(row, price, ticker, splits)
         if out is None:
             out = _reprice(row, price, _new_shares(splits, CATALOG_DATE))
         fii = self.fiis.get(ticker) if row["asset_class"] == "fiis" else None
@@ -113,13 +124,20 @@ def _reprice(row: dict, price: float, new_shares: float) -> dict:
     return out
 
 
-def _from_statement(row: dict, price: float, stmt: CvmStatementCache | None, splits: dict[date, float]) -> dict | None:
-    """Replace the catalog figures with the ones of the last annual report; None when it has no share count."""
-    if stmt is None or not stmt.shares or stmt.equity_parent is None:
+def _from_statement(
+    row: dict,
+    price: float,
+    stmt: CvmStatementCache | CvmQuarterCache,
+    closed_on: date,
+    source: str,
+    splits: dict[date, float],
+) -> dict | None:
+    """Replace the catalog figures with the reported ones; None when the report has no share count."""
+    if not stmt.shares or stmt.equity_parent is None:
         return None
-    later = _new_shares(splits, date(stmt.fiscal_year, 12, 31))
+    later = _new_shares(splits, closed_on)
     shares_bn = stmt.shares * later / SHARES_PER_UNIT.get(_clean(row["ticker"]), 1) / 1e9
-    income = stmt.net_income_parent if stmt.net_income_parent is not None else stmt.net_income
+    income = stmt.net_income_parent or stmt.net_income  # zero: the split was not filled in
     market_cap = price * shares_bn
     has_ebitda = stmt.ebitda is not None and stmt.ebitda > 0
 
@@ -141,7 +159,7 @@ def _from_statement(row: dict, price: float, stmt: CvmStatementCache | None, spl
         "ebitda_margin_pct": ratio(stmt.ebitda, stmt.revenue, 100.0),
         "debt_ebitda": ratio(stmt.net_debt, stmt.ebitda) if has_ebitda else None,
         "ev_ebitda": ratio(market_cap + stmt.net_debt, stmt.ebitda) if has_ebitda and stmt.net_debt is not None else None,
-        "fundamentals_source": f"CVM {stmt.fiscal_year}",
+        "fundamentals_source": source,
     }
 
 

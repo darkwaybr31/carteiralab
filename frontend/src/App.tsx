@@ -14,6 +14,9 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { TransactionModal, type TransactionPrefill } from './components/TransactionModal';
 import { TransactionsPanel } from './components/TransactionsPanel';
 
+const AnnouncementsPage = lazy(() =>
+  import('./components/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage }))
+);
 const AssetPage = lazy(() =>
   import('./components/AssetPage').then((m) => ({ default: m.AssetPage }))
 );
@@ -761,6 +764,15 @@ export default function App() {
             )}
 
             {activePage === 'openbb' && <OpenBBTestPanel />}
+
+            {activePage === 'announcements' && (
+              <AnnouncementsPage
+                portfolioVersion={version}
+                ticker={route.kind === 'page' ? route.ticker : null}
+                onClearTicker={() => navigate(pageHref('announcements'))}
+                onNotify={showToast}
+              />
+            )}
 
             {activePage === 'news' && (
               <NewsPanel portfolioVersion={version} onNotify={showToast} />

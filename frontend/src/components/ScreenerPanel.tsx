@@ -160,7 +160,7 @@ export function ScreenerPanel({
       setItems(scr);
       if (res.dfp_rows_saved > 0 || res.fii_rows_saved > 0) {
         setCvmBanner(
-          `CVM sincronizada: ${res.dfp_rows_saved} balanços DFP (${res.synced_tickers.length} empresas) e ${res.fii_rows_saved} informes mensais de FIIs.`
+          `CVM sincronizada: ${res.dfp_rows_saved} balanços anuais, ${res.quarterly_saved} trimestrais e ${res.fii_rows_saved} informes mensais de FIIs.`
         );
       } else if (res.warnings.length > 0) {
         setCvmBanner(`CVM sem novos downloads: ${res.warnings[0]}`);

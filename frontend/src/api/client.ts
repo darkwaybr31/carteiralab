@@ -17,6 +17,8 @@ import type {
   DecisionLog,
   DecisionLogCreate,
   DividendsSummaryResponse,
+  Announcements,
+  QuarterResult,
   FixedIncomeComparison,
   FixedIncomeOffer,
   FixedIncomeReport,
@@ -163,6 +165,16 @@ export const api = {
     request<PerformanceResponse>(`/portfolio/performance?period=${period}`),
 
   getHome: () => request<HomeData>('/portfolio/home'),
+
+  getAnnouncements: (params: { ticker?: string; category?: string; only_portfolio?: boolean; limit?: number }) => {
+    const qs = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) if (value !== undefined) qs.set(key, String(value));
+    return request<Announcements>(`/cvm/announcements?${qs.toString()}`);
+  },
+
+  syncAnnouncements: () => request<{ new: number }>('/cvm/announcements/sync', { method: 'POST' }),
+
+  getQuarter: (ticker: string) => request<QuarterResult | null>(`/cvm/quarter/${encodeURIComponent(ticker)}`),
 
   getFixedIncome: () => request<FixedIncomeReport>('/fixed-income'),
 

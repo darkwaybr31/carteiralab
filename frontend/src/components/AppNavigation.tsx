@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bell,
   BookMarked,
+  Building2,
   Calculator,
   ClipboardCheck,
   Coins,
@@ -31,6 +32,7 @@ export const PAGE_ICONS: Record<PageKey, typeof Wallet> = {
   transactions: ArrowLeftRight,
   rebalance: Calculator,
   fixed_income: Percent,
+  brokers: Building2,
   performance: Activity,
   dividends: Coins,
   risk: ShieldCheck,
@@ -83,7 +85,7 @@ function PageLink({ pageKey, label, activePage, badges }: NavProps & { pageKey: 
     <a
       href={pageHref(pageKey)}
       aria-current={active ? 'page' : undefined}
-      className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+      className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition lg:[@media(max-height:820px)]:py-1 ${
         active ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
       }`}
     >

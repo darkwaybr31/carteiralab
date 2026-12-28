@@ -18,6 +18,7 @@ import type {
   DecisionLogCreate,
   DividendsSummaryResponse,
   Announcements,
+  BrokerReport,
   QuarterResult,
   FixedIncomeComparison,
   FixedIncomeOffer,
@@ -175,6 +176,14 @@ export const api = {
   syncAnnouncements: () => request<{ new: number }>('/cvm/announcements/sync', { method: 'POST' }),
 
   getQuarter: (ticker: string) => request<QuarterResult | null>(`/cvm/quarter/${encodeURIComponent(ticker)}`),
+
+  getBrokers: () => request<BrokerReport>('/brokers'),
+
+  fillBrokers: (broker: string, assetIds: number[]) =>
+    request<{ updated: number }>('/brokers/fill', { method: 'POST', body: JSON.stringify({ broker, asset_ids: assetIds }) }),
+
+  renameBroker: (old: string, next: string) =>
+    request<{ updated: number }>('/brokers/rename', { method: 'POST', body: JSON.stringify({ old, new: next }) }),
 
   getFixedIncome: () => request<FixedIncomeReport>('/fixed-income'),
 

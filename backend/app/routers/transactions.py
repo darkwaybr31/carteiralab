@@ -21,6 +21,7 @@ from app.services.b3_importer import (
     decode_b3_preview_payload,
     preview_b3_import,
 )
+from app.services.brokers import broker_names, known_broker
 from app.services.b3_reconciliation import reconcile_b3_position
 from app.services.price_check import price_warnings
 
@@ -58,6 +59,7 @@ def _serialize_tx(tx: Transaction, price_warning: str | None = None) -> Transact
         total_native=round(total_native, 2),
         total_brl=round(total_brl, 2),
         notes=tx.notes,
+        broker=tx.broker,
         price_warning=price_warning,
     )
 
@@ -111,6 +113,7 @@ def create_transaction(payload: TransactionCreate, db: Session = Depends(get_db)
         fees=payload.fees,
         fx_rate=fx_rate,
         notes=payload.notes,
+        broker=known_broker(payload.broker, broker_names(db)),
     )
     # A reverse split dated before an existing sale can also leave that sale uncovered.
     if payload.tx_type in ("sell", "split"):
@@ -145,9 +148,10 @@ def update_transaction(tx_id: int, payload: TransactionUpdate, db: Session = Dep
     _validate_rules(asset, payload)
 
     values = payload.model_dump()
+    values["broker"] = known_broker(payload.broker, broker_names(db))
     if asset.currency == "BRL":
         values["fx_rate"] = 1.0
-    changes_position = any(getattr(tx, key) != value for key, value in values.items() if key not in ("notes", "fees"))
+    changes_position = any(getattr(tx, key) != value for key, value in values.items() if key not in ("notes", "fees", "broker"))
     for key, value in values.items():
         setattr(tx, key, value)
     if changes_position:

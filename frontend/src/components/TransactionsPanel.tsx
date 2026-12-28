@@ -20,13 +20,20 @@ export function TransactionsPanel({
   onImportedB3,
 }: TransactionsPanelProps) {
   const [typeFilter, setTypeFilter] = useState<'all' | TxType>('all');
+  const [brokerFilter, setBrokerFilter] = useState(''); // '': all, '-': not informed
   const [importOpen, setImportOpen] = useState(false);
 
   const filtered = useMemo(
     () =>
-      transactions.filter((tx) => (typeFilter === 'all' ? true : tx.tx_type === typeFilter)),
-    [transactions, typeFilter]
+      transactions.filter(
+        (tx) =>
+          (typeFilter === 'all' || tx.tx_type === typeFilter) &&
+          (brokerFilter === '' || (brokerFilter === '-' ? tx.broker === null && tx.tx_type !== 'split' : tx.broker === brokerFilter))
+      ),
+    [transactions, typeFilter, brokerFilter]
   );
+
+  const brokers = useMemo(() => [...new Set(transactions.map((t) => t.broker).filter((b): b is string => !!b))].sort(), [transactions]);
 
   return (
     <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
@@ -55,6 +62,21 @@ export function TransactionsPanel({
             <ListChecks className="h-3.5 w-3.5" />
             Conferir com a B3
           </button>
+
+          {brokers.length > 0 && (
+            <select
+              aria-label="Corretora"
+              value={brokerFilter}
+              onChange={(e) => setBrokerFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="">Todas as corretoras</option>
+              {brokers.map((b) => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+              <option value="-">Não informada</option>
+            </select>
+          )}
 
           <div className="flex flex-wrap gap-1.5">
             {(

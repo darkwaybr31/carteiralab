@@ -33,6 +33,7 @@ from app.schemas import (
     B3ImportPreviewResponse,
     B3ImportRowOut,
 )
+from app.services.brokers import broker_names, known_broker
 from app.services.balance import apply_to_quantity, exceeds_balance, replay_key, validate_balance_sequence
 from app.services.fiscal import (
     B3_BOND_ETFS,
@@ -576,6 +577,7 @@ def preview_b3_import(
     col_qty = _find_col("quantidade", "qtd", "quantity")
     col_price = _find_col("preco unitario", "preco", "unit_price")
     col_val = _find_col("valor da operacao", "valor", "total")
+    col_broker = _find_col("instituicao", "corretora")
     col_fees = _find_col("taxas", "corretagem", "fees")
 
     if col_date is None or col_qty is None:
@@ -596,6 +598,7 @@ def preview_b3_import(
     parsed_rows: list[B3ImportRowOut] = []
     warnings: list[str] = []
     today = date.today()
+    brokers = broker_names(db)
 
     for idx, row in enumerate(data_rows, start=header_idx + 2):
         def _cell(c_idx: int | None) -> Cell:
@@ -696,6 +699,7 @@ def preview_b3_import(
                 total_brl=total_brl,
                 notes=note_hint,
                 raw_movement=raw_mov or None,
+                broker=known_broker(" ".join(str(_cell(col_broker)).split()) or None, brokers, loose=True),
                 warning=row_warning,
                 asset_exists=ticker in existing_assets,
             )
@@ -813,6 +817,7 @@ def commit_b3_import(db: Session, payload: B3ImportCommitRequest) -> B3ImportCom
             fees=row.fees,
             fx_rate=1.0,
             notes=(row.notes or f"Importado B3 ({row.raw_movement or row.tx_type})")[:255],
+            broker=row.broker,
         )
         db.add(tx)
         txs_created += 1

@@ -3,6 +3,7 @@ import { CheckCircle2, FileSpreadsheet, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { B3Reconciliation, B3ReconciliationRow, B3ReconciliationStatus } from '../types';
 import { formatBRL, formatDateBR } from '../utils/format';
+import { maskAmount } from '../utils/privacy';
 
 interface B3ReconcileModalProps {
   /** Changes whenever the portfolio does, so the comparison runs again after each correction. */
@@ -18,9 +19,10 @@ const STATUS: Record<B3ReconciliationStatus, { label: string; style: string }> =
   valor: { label: 'Valor diferente', style: 'bg-amber-50 text-amber-700' },
   em_liquidacao: { label: 'Em liquidação', style: 'bg-blue-50 text-blue-700' },
   ok: { label: 'Confere', style: 'bg-emerald-50 text-emerald-700' },
+  corretora: { label: 'Outra corretora', style: 'bg-amber-50 text-amber-800' },
 };
 
-const quantity = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 6 });
+const quantity = (value: number) => maskAmount(value.toLocaleString('pt-BR', { maximumFractionDigits: 6 }));
 
 const readBase64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -218,6 +220,15 @@ export function B3ReconcileModal({ portfolioVersion, onRegister, onClose }: B3Re
                               {STATUS[r.status].label}
                             </span>
                             {r.note && <div className="mt-1 max-w-sm text-[11px] text-slate-500">{r.note}</div>}
+                            {r.by_broker.length > 0 && (
+                              <ul className="mt-1 text-[11px] text-slate-700">
+                                {r.by_broker.map((b) => (
+                                  <li key={b.broker ?? ''}>
+                                    <strong>{b.broker}</strong>: {quantity(b.b3_quantity)} na B3, {quantity(b.app_quantity)} no app
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                           </td>
                           <td className="py-2.5 pl-3 text-right align-top">
                             {r.suggested_type && (

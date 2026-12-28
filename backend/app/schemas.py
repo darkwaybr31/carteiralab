@@ -26,6 +26,11 @@ def _iso_date_or_none(value: str | None) -> str | None:
         raise ValueError("Data de vencimento inválida. Use o formato AAAA-MM-DD.") from None
 
 
+def _broker_name(value: object) -> object:
+    return (" ".join(value.split()) or None) if isinstance(value, str) else value
+
+
+BrokerName = Annotated[Annotated[str, Field(max_length=60)] | None, BeforeValidator(_broker_name)]
 RequiredText = Annotated[str, BeforeValidator(_clean_text), Field(min_length=1)]
 MaturityDate = Annotated[str | None, AfterValidator(_iso_date_or_none)]
 
@@ -92,6 +97,7 @@ class TransactionUpdate(BaseModel):
     fees: float = Field(default=0.0, ge=0.0)
     fx_rate: float = Field(default=1.0, gt=0.0)
     notes: str | None = Field(default=None, max_length=255)
+    broker: BrokerName = None
 
 
 class TransactionCreate(TransactionUpdate):
@@ -116,6 +122,7 @@ class TransactionOut(BaseModel):
     total_native: float
     total_brl: float
     notes: str | None
+    broker: str | None = None
     price_warning: str | None = None
 
 
@@ -763,18 +770,25 @@ class B3ReconciliationRequest(BaseModel):
     reference_date: date | None = None  # default: the date in the file name
 
 
+class B3BrokerQuantityOut(BaseModel):
+    broker: str | None  # None: transactions of the app without a broker
+    b3_quantity: float
+    app_quantity: float
+
+
 class B3ReconciliationRowOut(BaseModel):
     ticker: str
     name: str
     asset_id: int | None
     is_bond: bool
     institutions: list[str] = []
+    by_broker: list[B3BrokerQuantityOut] = []  # only when it differs
     b3_quantity: float
     app_quantity: float
     difference: float  # B3 minus app
     b3_value_brl: float | None = None
     app_value_brl: float | None = None  # bonds only
-    status: Literal["ok", "em_liquidacao", "quantidade", "so_b3", "so_app", "valor"]
+    status: Literal["ok", "em_liquidacao", "quantidade", "so_b3", "so_app", "valor", "corretora"]
     note: str = ""
     suggested_type: Literal["buy", "sell", "split", "bonus"] | None = None
     suggested_quantity: float | None = None
@@ -804,6 +818,7 @@ class B3ImportRowOut(BaseModel):
     total_brl: float
     notes: str | None = None
     raw_movement: str | None = None
+    broker: BrokerName = None
     is_duplicate: bool = False
     asset_exists: bool = False
     warning: str | None = None
@@ -835,6 +850,44 @@ class B3ImportCommitResponse(BaseModel):
     transactions_created: int
     duplicates_skipped: int
     warnings: list[str] = []
+
+
+class BrokerPositionOut(BaseModel):
+    asset_id: int
+    ticker: str
+    asset_class: AssetClassLiteral
+    quantity: float
+    value_brl: float
+
+
+class BrokerOut(BaseModel):
+    broker: str | None  # None: not informed
+    value_brl: float
+    weight_pct: float
+    positions: list[BrokerPositionOut]
+
+
+class MissingBrokerOut(BaseModel):
+    asset_id: int
+    ticker: str
+    name: str
+    transactions: int
+
+
+class BrokerReportOut(BaseModel):
+    brokers: list[BrokerOut]
+    names: list[str]
+    missing: list[MissingBrokerOut]
+
+
+class BrokerFillRequest(BaseModel):
+    broker: RequiredText = Field(..., max_length=60)
+    asset_ids: list[int] = Field(..., min_length=1, max_length=5000)
+
+
+class BrokerRenameRequest(BaseModel):
+    old: str = Field(..., min_length=1, max_length=60)
+    new: RequiredText = Field(..., max_length=60)
 
 
 class ValuationRequest(BaseModel):

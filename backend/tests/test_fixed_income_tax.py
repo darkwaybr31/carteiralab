@@ -184,6 +184,7 @@ def test_migration_adds_the_column_and_keeps_the_rows(tmp_path):
     prepare_database(path)
     with closing(sqlite3.connect(path)) as conn:  # back to the previous version
         conn.execute("ALTER TABLE assets DROP COLUMN rf_tax")
+        conn.execute("ALTER TABLE transactions DROP COLUMN broker")  # version 4
         conn.execute(
             "INSERT INTO assets (ticker, name, asset_class, currency, sector, target_score, price_source, created_at) "
             "VALUES ('CDB', 'CDB', 'renda_fixa', 'BRL', 'x', 5, 'seed', '2026-01-01')"

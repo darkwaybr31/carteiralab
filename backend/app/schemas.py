@@ -1218,11 +1218,11 @@ class TerminalSnapshotOut(BaseModel):
     provider: str
     status: OpenBBStatusOut
     quote: OpenBBQuoteOut
-    fundamentals: OpenBBFundamentalsOut
+    fundamentals: OpenBBFundamentalsOut | None  # None: asked for only the chart
     history: OpenBBHistoryOut
     technicals: list[TerminalTechnicalPoint]
     technical_summary: TechnicalSummaryOut | None = None
-    news: OpenBBNewsOut
+    news: OpenBBNewsOut | None
     portfolio_overlay: TerminalPortfolioOverlay
     graham_fair_price: float | None = None
     bazin_fair_price: float | None = None
@@ -1231,6 +1231,16 @@ class TerminalSnapshotOut(BaseModel):
     found: bool = True
     data_origin: DataOriginLiteral = "reference"
     asset_class: str | None = None
+
+
+class TerminalDetailsOut(BaseModel):
+    """What the chart does not need to be drawn."""
+
+    symbol: str
+    fundamentals: OpenBBFundamentalsOut
+    graham_fair_price: float | None = None
+    bazin_fair_price: float | None = None
+    news: OpenBBNewsOut
 
 
 class ComparePoint(BaseModel):
@@ -1486,6 +1496,7 @@ class YieldCurveMacroOut(BaseModel):
     calendar: list[EconomicEventItem]
     focus_expectations: list[FocusExpectationRow] = []
     nowcast_indicators: list[MacroNowcastCardOut] = []
+    pending: list[str] = []  # sources still being read: ask again in a moment
 
 
 class MarketMoverItem(BaseModel):
@@ -1528,6 +1539,17 @@ class AnalystRevisionRow(BaseModel):
     price_target_previous: float | None = None
 
 
+class OfficialQuarterRow(BaseModel):
+    """One quarter alone, in R$ billions, as filed at CVM."""
+
+    reference_date: date
+    revenue: float | None = None
+    net_income: float | None = None
+    net_margin_pct: float | None = None
+    revenue_growth_pct: float | None = None
+    net_income_growth_pct: float | None = None
+
+
 class EarningsAnalysisOut(BaseModel):
     symbol: str
     currency: str
@@ -1539,6 +1561,8 @@ class EarningsAnalysisOut(BaseModel):
     next_earnings_date: str | None = None
     quarters: list[EarningsQuarterRow] = []
     revisions: list[AnalystRevisionRow] = []
+    official_quarters: list[OfficialQuarterRow] = []
+    needs_cvm_sync: bool = False
     note: str | None = None
 
 

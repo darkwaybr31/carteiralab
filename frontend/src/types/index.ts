@@ -907,7 +907,7 @@ export interface NewsRefreshResponse {
 }
 
 export type OpenBBMode = 'sdk' | 'rest_api' | 'fallback';
-export type OpenBBProvider = 'nasdaq' | 'cboe' | 'sec' | 'tmx';
+export type OpenBBProvider = 'auto' | 'nasdaq' | 'cboe' | 'sec' | 'tmx';
 export type OpenBBMacroProvider = 'federal_reserve' | 'fred' | 'ecb';
 export type DataOrigin = 'live' | 'cached' | 'reference' | 'synthetic' | 'unavailable';
 
@@ -1047,11 +1047,12 @@ export interface TerminalSnapshot {
   provider: string;
   status: OpenBBStatus;
   quote: OpenBBQuote;
-  fundamentals: OpenBBFundamentals;
+  /** Null while only the chart has arrived. */
+  fundamentals: OpenBBFundamentals | null;
   history: OpenBBHistory;
   technicals: TerminalTechnicalPoint[];
   technical_summary: TechnicalSummary | null;
-  news: OpenBBNews;
+  news: OpenBBNews | null;
   portfolio_overlay: TerminalPortfolioOverlay;
   graham_fair_price: number | null;
   bazin_fair_price: number | null;
@@ -1061,6 +1062,12 @@ export interface TerminalSnapshot {
   data_origin?: DataOrigin;
   asset_class?: AssetClass | null;
 }
+
+/** Indicators and news, which arrive after the chart. */
+export type TerminalDetails = Pick<TerminalSnapshot, 'symbol' | 'graham_fair_price' | 'bazin_fair_price'> & {
+  fundamentals: OpenBBFundamentals;
+  news: OpenBBNews;
+};
 
 export interface ComparePoint {
   date: string;
@@ -1315,6 +1322,8 @@ export interface YieldCurveMacro {
   calendar: EconomicEventItem[];
   focus_expectations?: FocusExpectationRow[];
   nowcast_indicators?: MacroNowcastCard[];
+  /** Sources still being read: ask again in a moment. */
+  pending: string[];
 }
 
 export interface MarketMoverItem {
@@ -1357,6 +1366,16 @@ export interface AnalystRevisionRow {
   price_target_previous: number | null;
 }
 
+/** One quarter alone, in R$ billions, as filed at CVM. */
+export interface OfficialQuarterRow {
+  reference_date: string;
+  revenue: number | null;
+  net_income: number | null;
+  net_margin_pct: number | null;
+  revenue_growth_pct: number | null;
+  net_income_growth_pct: number | null;
+}
+
 export interface EarningsAnalysis {
   symbol: string;
   currency: string;
@@ -1368,6 +1387,8 @@ export interface EarningsAnalysis {
   next_earnings_date: string | null;
   quarters: EarningsQuarterRow[];
   revisions: AnalystRevisionRow[];
+  official_quarters: OfficialQuarterRow[];
+  needs_cvm_sync: boolean;
   note?: string | null;
 }
 

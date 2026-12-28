@@ -34,11 +34,15 @@ from app.schemas import (
     YieldCurvePoint,
 )
 from app.services.br_official_data import (
+    cached_tesouro_curve,
     fetch_bcb_focus_expectations,
     fetch_tesouro_direto_yield_curve,
     last_known_nominal_rate,
+    restore_tesouro_curve,
+    save_tesouro_curve,
 )
-from app.services.cvm_data import get_cached_cvm_financials
+from app.services.cvm_data import B3_CVM_COMPANY_MAP, _clean_b3_ticker, get_cached_cvm_financials
+from app.services.cvm_quarterly import list_quarters
 from app.services.fundamental_pro import build_fundamental_pro_diagnostics
 from app.services.fundamentals import CATALOG_SOURCE, Fundamentals
 from app.services.http import http_session, single_flight
@@ -77,6 +81,7 @@ from app.services.openbb_bridge import (
     yahoo_price_and_change,
 )
 from app.services.screener import _compute_pillars_and_valuation
+from app.services.slow_sources import SLOW_SOURCES
 
 
 YAHOO_BATCH = 20  # symbols per spark request
@@ -413,11 +418,12 @@ def fetch_financial_statements(
                     return res
 
     # Never model statements from catalog ratios: they would look like the company's real history
-    source = (
-        "Clique em Sincronizar CVM, na aba Screener, para baixar os balanços oficiais."
-        if sym.endswith(".SA")
-        else "Conecte o OpenBB v5 (SEC EDGAR, Nasdaq ou TMX) para obter os dados reais."
-    )
+    if not sym.endswith(".SA"):
+        source = "Conecte o OpenBB v5 (SEC EDGAR, Nasdaq ou TMX) para obter os dados reais."
+    elif _clean_b3_ticker(sym) in B3_CVM_COMPANY_MAP:
+        source = "Clique em Sincronizar CVM, na aba Screener, para baixar os balanços oficiais."
+    else:
+        source = _not_covered(sym, "Fundos imobiliários não publicam balanço como as empresas. Veja P/VP e rendimentos em GP e DES.")
     out = FinancialStatementsOut(
         symbol=sym,
         currency=currency,
@@ -991,7 +997,9 @@ def fetch_yield_curve_and_macro(
     db: Session,
     provider: str = "federal_reserve",
     api_url: str | None = None,
+    wait: bool = True,
 ) -> YieldCurveMacroOut:
+    """With ``wait=False`` answers at once with the last values, and ``pending`` tells what is still being read."""
     url = validate_openbb_api_url(api_url)
     prv = resolve_openbb_provider(provider, default="federal_reserve", allowed=OPENBB_V5_MACRO_PROVIDERS)
     status = get_openbb_status(url)
@@ -1103,16 +1111,46 @@ def fetch_yield_curve_and_macro(
     cdi_live = ind_sources.get("CDI_ANNUAL") == "bcb"
     connected = status.mode in ("sdk", "rest_api")
     obb = _load_obb_sdk()[0] if status.mode == "sdk" else None
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        br_future = pool.submit(fetch_tesouro_direto_yield_curve, cdi_annual=cdi if cdi_live else None, tenors=tenors)
-        focus_future = pool.submit(fetch_bcb_focus_expectations)
-        futures = {
-            key: pool.submit(_macro_feed, status.mode, obb, url, path, params)
-            for key, (path, params) in (feeds.items() if connected else ())
-        }
-        raw = {key: futures[key].result() if key in futures else [] for key in feeds}
-        br_curve_map, br_curve_origin, br_curve_note = br_future.result()
-        focus_expectations, focus_origin = focus_future.result()
+    restore_tesouro_curve(db)
+
+    def read_curve():
+        return fetch_tesouro_direto_yield_curve(cdi_annual=cdi if cdi_live else None, tenors=tenors)
+
+    def read_feed(key: str) -> list[dict]:
+        path, params = feeds[key]
+        return _macro_feed(status.mode, obb, url, path, params)
+
+    raw: dict[str, list[dict]] = {key: [] for key in feeds}
+    pending: list[str] = []
+    if wait:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            br_future = pool.submit(read_curve)
+            focus_future = pool.submit(fetch_bcb_focus_expectations)
+            futures = {key: pool.submit(read_feed, key) for key in (feeds if connected else ())}
+            raw.update({key: future.result() for key, future in futures.items()})
+            curve_read = br_future.result()
+            focus_read = focus_future.result()
+    else:
+        def only(origin: str, read):
+            result = read()
+            return result if result[1] == origin else None  # anything else is a failure or an old value
+
+        sources = {("tesouro",): (lambda: only("live", read_curve), 1800.0), ("focus",): (lambda: only("live", fetch_bcb_focus_expectations), 21600.0)}
+        for key in feeds if connected else ():
+            sources[(status.mode, url, *map(str, feeds[key]), key)] = (lambda key=key: read_feed(key) or None, 900.0)
+        values, unread = SLOW_SOURCES.collect(sources, grace=0.0 if cached_tesouro_curve() else 0.8)
+        pending = [key[-1] for key in unread]
+        raw.update({key[-1]: rows for key, rows in values.items() if key[-1] in feeds})
+        curve_read = cached_tesouro_curve() or (
+            {label: {"nominal": None, "real": None, "breakeven": None} for label, _ in tenors},
+            "unavailable",
+            "Lendo a curva no site do Tesouro, que pode demorar até 1 minuto." if "tesouro" in pending
+            else "Curva do Tesouro Direto indisponível no momento.",
+        )
+        focus_read = values.get(("focus",)) or ([], "unavailable")
+    br_curve_map, br_curve_origin, br_curve_note = curve_read
+    focus_expectations, focus_origin = focus_read
+    save_tesouro_curve(db)
 
     _parse_yc_rows(raw["us_curve"])
     _parse_yc_rows(raw["eu_curve"], eu_curve_map)
@@ -1220,6 +1258,7 @@ def fetch_yield_curve_and_macro(
     ]
 
     return YieldCurveMacroOut(
+        pending=pending,
         provider=prv if mode_used != "fallback" else "Tesouro Direto + BCB",
         mode=mode_used,  # type: ignore[arg-type]
         br_curve_origin=br_curve_origin,  # type: ignore[arg-type]
@@ -1398,13 +1437,39 @@ def fetch_market_movers(
 #   - obb.nasdaq.equity.fundamental.historical_eps
 #   - obb.nasdaq.equity.estimates.price_target
 # ============================================================
+def _not_covered(sym: str, about_funds: str) -> str:
+    if infer_market_asset_class(sym) == "fiis":
+        return about_funds
+    return f"O app lê os balanços de {len(B3_CVM_COMPANY_MAP)} ações na CVM, e {_clean_b3_ticker(sym)} não está entre elas."
+
+
+def _official_earnings(db: Session, sym: str) -> EarningsAnalysisOut:
+    """B3: no free source publishes estimates, but the companies file every quarter at CVM."""
+    ticker = _clean_b3_ticker(sym)
+    quarters = list_quarters(db, sym)
+    covered = ticker in B3_CVM_COMPANY_MAP
+    if quarters:
+        note = None
+    elif covered:
+        note = "Os balanços trimestrais ainda não foram baixados da CVM."
+    else:
+        note = _not_covered(sym, "Fundos imobiliários não publicam lucro trimestral como as empresas. Veja os rendimentos em DES.")
+    return EarningsAnalysisOut(
+        symbol=sym, currency="BRL", provider="cvm", mode="fallback", data_origin="live" if quarters else "unavailable",
+        official_quarters=quarters, needs_cvm_sync=covered and not quarters, note=note,
+    )
+
+
 @single_flight
 def fetch_earnings_analysis(
     symbol: str,
     provider: str = DEFAULT_OPENBB_PROVIDER,
     api_url: str | None = None,
+    db: Session | None = None,
 ) -> EarningsAnalysisOut:
     sym = resolve_ticker_alias(symbol)
+    if db is not None and sym.endswith(".SA"):
+        return _official_earnings(db, sym)
     prv = resolve_openbb_provider(provider, allowed=OPENBB_V5_EQUITY_PROVIDERS)
     url = validate_openbb_api_url(api_url)
     cache_key = ("earnings", sym, prv, url)

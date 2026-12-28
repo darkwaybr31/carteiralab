@@ -9,8 +9,8 @@ from datetime import date, datetime, timezone
 import httpx
 from sqlalchemy.orm import Session
 
-from app.models import CvmQuarterCache, CvmStatementCache
-from app.schemas import QuarterResultOut
+from app.models import CvmQuarterCache, CvmQuarterResult, CvmStatementCache
+from app.schemas import OfficialQuarterRow, QuarterResultOut
 from app.services.cvm_data import (
     _clean_b3_ticker,
     _new_bucket,
@@ -62,7 +62,24 @@ def parse_itr_zip_bytes(zip_bytes: bytes, cnpjs: set[str]) -> dict[str, dict]:
             "year_before": figures(False, min),
             "quarter": figures(True, max),
             "quarter_before": figures(False, max),
+            "quarters": _quarters(periods, cnpj),
         }
+    return out
+
+
+def _quarters(periods: dict, cnpj: str) -> dict[date, dict]:
+    """Each quarter alone, from all the reports in the file. The report of a year also brings the year before."""
+    out: dict[date, dict] = {}
+    for ref in sorted({r for c, r, *_ in periods if c == cnpj}):
+        end = date.fromisoformat(ref)
+        for current in (False, True):
+            starts = [s for c, r, cur, s in periods if (c, r, cur) == (cnpj, ref, current) and s]
+            if not starts or not max(starts).endswith("-01"):
+                continue
+            first = date.fromisoformat(max(starts))
+            last = end if current else end.replace(year=end.year - 1)
+            if (last.year - first.year) * 12 + last.month - first.month == 2:  # three months, not the year so far
+                out[last] = bucket_figures(periods[(cnpj, ref, current, max(starts))])
     return out
 
 
@@ -82,10 +99,30 @@ def last_12_months(annual: CvmStatementCache, itr: dict) -> dict | None:
     return out if out["revenue"] is not None and out["net_income"] is not None else None
 
 
+def _save_history(db: Session, ticker: str, itr: dict) -> None:
+    rows = {day: (q["revenue"], q["net_income"]) for day, q in itr["quarters"].items()}
+    ref = itr["reference_date"]
+    if ref.month == 9 and itr["from_january"]:
+        # Nobody reports the last quarter alone: it is the full year minus the first nine months
+        for year, nine_months in ((ref.year, itr["year"]), (ref.year - 1, itr["year_before"])):
+            annual = (
+                db.query(CvmStatementCache)
+                .filter(CvmStatementCache.ticker == ticker, CvmStatementCache.fiscal_year == year)
+                .first()
+            )
+            if annual and nine_months and None not in (nine_months["revenue"], nine_months["net_income"]):
+                rows[date(year, 12, 31)] = (
+                    round(annual.revenue - nine_months["revenue"], 3), round(annual.net_income - nine_months["net_income"], 3)
+                )
+    for day, (revenue, net_income) in rows.items():
+        db.merge(CvmQuarterResult(ticker=ticker, reference_date=day, revenue=revenue, net_income=net_income))
+
+
 def save_quarters(db: Session, parsed: dict[str, dict], cnpj_to_tickers: dict[str, list[str]]) -> set[str]:
     saved: set[str] = set()
     for cnpj, itr in parsed.items():
         for ticker in cnpj_to_tickers[cnpj]:
+            _save_history(db, ticker, itr)
             annual = (
                 db.query(CvmStatementCache)
                 .filter(CvmStatementCache.ticker == ticker, CvmStatementCache.fiscal_year == itr["reference_date"].year - 1)
@@ -137,3 +174,29 @@ def get_quarter(db: Session, symbol: str) -> QuarterResultOut | None:
         quarter_net_income=row.quarter_net_income, quarter_net_income_before=row.quarter_net_income_before,
         revenue_12m=row.revenue, net_income_12m=row.net_income,
     )
+
+
+def list_quarters(db: Session, symbol: str, limit: int = 8) -> list[OfficialQuarterRow]:
+    """Oldest first, each compared to the same quarter of the year before."""
+    rows = (
+        db.query(CvmQuarterResult)
+        .filter(CvmQuarterResult.ticker == _clean_b3_ticker(symbol))
+        .order_by(CvmQuarterResult.reference_date)
+        .all()
+    )
+    by_day = {(r.reference_date.year, r.reference_date.month): r for r in rows}
+
+    def growth(now: float | None, before: float | None) -> float | None:
+        # From a loss, or to one, a percentage would mislead
+        return round((now / before - 1.0) * 100.0, 1) if now is not None and now > 0 and before is not None and before > 0 else None
+
+    out = []
+    for r in rows:
+        before = by_day.get((r.reference_date.year - 1, r.reference_date.month))
+        out.append(OfficialQuarterRow(
+            reference_date=r.reference_date, revenue=r.revenue, net_income=r.net_income,
+            net_margin_pct=round(r.net_income / r.revenue * 100.0, 1) if r.net_income is not None and r.revenue else None,
+            revenue_growth_pct=growth(r.revenue, before.revenue if before else None),
+            net_income_growth_pct=growth(r.net_income, before.net_income if before else None),
+        ))
+    return out[-limit:]

@@ -319,6 +319,44 @@ html:not(.dark) .bg-slate-900 :is(.text-slate-300, .text-slate-400) {
   color: #cbd5e1 !important;
 }
 
+/* Light theme of the Terminal: the bright inks were chosen for a black background */
+.terminal-light :is(.text-amber-300, .text-amber-400, .text-amber-500):not(pre):not([aria-selected='true']) {
+  color: #92400e !important;
+}
+.terminal-light :is(.text-emerald-300, .text-emerald-400, .text-emerald-500):not(pre) {
+  color: #065f46 !important;
+}
+.terminal-light :is(.text-rose-300, .text-rose-400, .text-rose-500) {
+  color: #9f1239 !important;
+}
+.terminal-light :is(.text-sky-300, .text-sky-400, .text-sky-500) {
+  color: #075985 !important;
+}
+.terminal-light :is(.text-violet-300, .text-violet-400) {
+  color: #5b21b6 !important;
+}
+.terminal-light :is(.text-slate-400, .text-slate-500, .text-slate-600) {
+  color: #475569 !important;
+}
+.dark .terminal-light .recharts-cartesian-grid line {
+  stroke: #e2e8f0 !important;
+}
+.dark .terminal-light .bg-emerald-100 {
+  background-color: #d1fae5;
+}
+.dark .terminal-light .bg-rose-100 {
+  background-color: #ffe4e6;
+}
+.dark .terminal-light .text-emerald-900 {
+  color: #064e3b;
+}
+.dark .terminal-light .text-rose-900 {
+  color: #881337;
+}
+.terminal-light .bg-slate-950\/70 {
+  color: #fcd34d !important;
+}
+
 /* Recharts Dark Theme Support */
 .dark .recharts-default-tooltip {
   background-color: #0f172a !important;

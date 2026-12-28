@@ -41,12 +41,16 @@ test('The price symbol follows the market where the asset trades', () => {
   assert.equal(marketSymbol({ ticker: 'BTC', asset_class: 'cripto', currency: 'USD' }), 'BTC-USD');
 });
 
-test('Terminal addresses keep the symbol and the function', () => {
+test('Terminal addresses keep the whole analysis', () => {
+  const plain = { period: null, compare: [], split: null };
   assert.equal(terminalHref(), '#/terminal');
-  assert.equal(terminalHref(null, 'FA'), '#/terminal');
-  assert.deepEqual(parseHash(terminalHref('^BVSP', 'GP')), { kind: 'terminal', symbol: '^BVSP', fn: 'GP' });
-  assert.deepEqual(parseHash('#/terminal/wege3.sa'), { kind: 'terminal', symbol: 'WEGE3.SA', fn: null });
-  assert.deepEqual(parseHash('#/terminal/%E0%A4%A'), { kind: 'terminal', symbol: null, fn: null });
+  assert.equal(terminalHref(null, 'FA', { period: '5A' }), '#/terminal');
+  assert.equal(terminalHref('WEGE3.SA', 'GP', plain), '#/terminal/WEGE3.SA/GP');
+  assert.deepEqual(parseHash(terminalHref('^BVSP', 'GP')), { kind: 'terminal', symbol: '^BVSP', fn: 'GP', ...plain });
+  assert.deepEqual(parseHash('#/terminal/wege3.sa'), { kind: 'terminal', symbol: 'WEGE3.SA', fn: null, ...plain });
+  assert.deepEqual(parseHash('#/terminal/%E0%A4%A'), { kind: 'terminal', symbol: null, fn: null, ...plain });
+  const view = { period: '5A', compare: ['^BVSP', 'USDBRL=X', 'BRK&B'], split: 'FA' };
+  assert.deepEqual(parseHash(terminalHref('AAPL', 'GP', view)), { kind: 'terminal', symbol: 'AAPL', fn: 'GP', ...view });
 });
 
 test('Search ignores accents, needs every word and prefers the label', () => {

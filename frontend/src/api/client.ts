@@ -60,6 +60,7 @@ import type {
   TaxPayment,
   TaxPaymentPayload,
   TaxReportResponse,
+  TerminalDetails,
   TerminalSnapshot,
   TerminalWatchlistItem,
   TickerLookupResponse,
@@ -344,12 +345,19 @@ export const api = {
       days: String(days),
       interval,
       include_portfolio: String(includePortfolio),
+      only_chart: 'true',
     });
     if (apiUrl?.trim()) qs.set('api_url', apiUrl.trim());
     return request<TerminalSnapshot>(
       `/openbb/terminal/${encodeURIComponent(symbol)}?${qs.toString()}`,
       { signal }
     );
+  },
+
+  getTerminalDetails: (symbol: string, provider: string, apiUrl?: string, includePortfolio = false, signal?: AbortSignal) => {
+    const qs = new URLSearchParams({ provider, include_portfolio: String(includePortfolio) });
+    if (apiUrl?.trim()) qs.set('api_url', apiUrl.trim());
+    return request<TerminalDetails>(`/openbb/terminal/${encodeURIComponent(symbol)}/details?${qs.toString()}`, { signal });
   },
 
   getTerminalCompare: (
@@ -403,11 +411,10 @@ export const api = {
   },
 
   getOpenBBYieldCurve: (apiUrl?: string, signal?: AbortSignal, provider = 'federal_reserve') => {
-    const qs = new URLSearchParams({ provider });
+    const qs = new URLSearchParams({ provider, wait: 'false' });
     if (apiUrl?.trim()) qs.set('api_url', apiUrl.trim());
     return request<YieldCurveMacro>(`/openbb/yield-curve?${qs.toString()}`, {
       signal,
-      timeoutMs: 45_000, // official feeds can take over 20 s to answer
     });
   },
 

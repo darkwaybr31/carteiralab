@@ -114,10 +114,18 @@ export const NAV_AREAS: NavArea[] = [
   },
 ];
 
+/** What else is on the screen of the Terminal. An empty value means the default of the screen. */
+export interface TerminalView {
+  period: string | null;
+  compare: string[];
+  /** Function of the second panel. */
+  split: string | null;
+}
+
 export type Route =
   | { kind: 'page'; area: NavArea; page: NavPage; ticker: string | null }
   | { kind: 'asset'; ticker: string }
-  | { kind: 'terminal'; symbol: string | null; fn: string | null };
+  | ({ kind: 'terminal'; symbol: string | null; fn: string | null } & TerminalView);
 
 function decode(part: string): string {
   try {
@@ -133,7 +141,15 @@ export function parseHash(hash: string): Route | null {
   const path = rawPath.replace(/\/+$/, '');
   if (path === '/terminal' || path.startsWith('/terminal/')) {
     const [symbol = '', fn = ''] = path.split('/').slice(2).map(decode);
-    return { kind: 'terminal', symbol: symbol.toUpperCase() || null, fn: fn.toUpperCase() || null };
+    const view = new URLSearchParams(query);
+    return {
+      kind: 'terminal',
+      symbol: symbol.toUpperCase() || null,
+      fn: fn.toUpperCase() || null,
+      period: view.get('periodo')?.toUpperCase() || null,
+      compare: (view.get('comparar') ?? '').toUpperCase().split(',').filter(Boolean).slice(0, 4),
+      split: view.get('painel')?.toUpperCase() || null,
+    };
   }
   if (path.startsWith('/ativo/')) {
     const ticker = decode(path.slice('/ativo/'.length)).trim().toUpperCase();
@@ -161,11 +177,16 @@ export function marketSymbol(asset: { ticker: string; asset_class: string; curre
   return asset.currency === 'BRL' && !asset.ticker.endsWith('.SA') ? `${asset.ticker}.SA` : asset.ticker;
 }
 
-export function terminalHref(symbol?: string | null, fn?: string | null): string {
-  return ['#/terminal', symbol, symbol ? fn : null]
+export function terminalHref(symbol?: string | null, fn?: string | null, view: Partial<TerminalView> = {}): string {
+  const path = ['#/terminal', symbol, symbol ? fn : null]
     .filter((part): part is string => !!part)
     .map((part, i) => (i === 0 ? part : encodeURIComponent(part)))
     .join('/');
+  const query = new URLSearchParams();
+  if (symbol && view.period) query.set('periodo', view.period);
+  if (symbol && view.compare?.length) query.set('comparar', view.compare.join(','));
+  if (symbol && view.split) query.set('painel', view.split);
+  return query.size > 0 ? `${path}?${query}` : path;
 }
 
 const plain = (text: string) =>

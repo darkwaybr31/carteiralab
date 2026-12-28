@@ -19,6 +19,7 @@ from app.schemas import (
     OwnershipAnalysisOut,
     PeerComparisonOut,
     SecurityDescriptionOut,
+    TerminalDetailsOut,
     TerminalSnapshotOut,
     TerminalWatchlistItemCreate,
     TerminalWatchlistItemOut,
@@ -33,6 +34,7 @@ from app.services.openbb_bridge import (
     fetch_openbb_history,
     fetch_openbb_news,
     fetch_openbb_quote,
+    fetch_terminal_details,
     fetch_terminal_snapshot,
     get_openbb_status,
     with_stored_price,
@@ -110,6 +112,7 @@ def openbb_terminal_snapshot(
     days: int = Query(default=365, ge=30, le=1825),
     interval: Literal["1d", "1wk"] = Query(default="1d"),
     include_portfolio: bool = Query(default=True),
+    only_chart: bool = Query(default=False, description="Leave indicators and news to /terminal/{symbol}/details"),
     api_url: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
@@ -121,7 +124,19 @@ def openbb_terminal_snapshot(
         interval=interval,
         include_portfolio=include_portfolio,
         api_url=api_url,
+        only_chart=only_chart,
     )
+
+
+@router.get("/terminal/{symbol}/details", response_model=TerminalDetailsOut)
+def openbb_terminal_details(
+    symbol: str,
+    provider: str = Query(default=DEFAULT_OPENBB_PROVIDER),
+    include_portfolio: bool = Query(default=True),
+    api_url: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    return fetch_terminal_details(db, symbol, provider, include_portfolio, api_url)
 
 
 @router.get("/compare", response_model=CompareResponse)
@@ -175,10 +190,11 @@ def openbb_peers(
 @router.get("/yield-curve", response_model=YieldCurveMacroOut)
 def openbb_yield_curve(
     provider: str = Query(default="federal_reserve"),
+    wait: bool = Query(default=True, description="false: answer at once with the last values"),
     api_url: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    return fetch_yield_curve_and_macro(db=db, provider=provider, api_url=api_url)
+    return fetch_yield_curve_and_macro(db=db, provider=provider, api_url=api_url, wait=wait)
 
 
 @router.get("/movers", response_model=MarketMoversOut)
@@ -194,8 +210,9 @@ def openbb_earnings(
     symbol: str,
     provider: str = Query(default=DEFAULT_OPENBB_PROVIDER),
     api_url: str | None = Query(default=None),
+    db: Session = Depends(get_db),
 ):
-    return fetch_earnings_analysis(symbol=symbol, provider=provider, api_url=api_url)
+    return fetch_earnings_analysis(symbol=symbol, provider=provider, api_url=api_url, db=db)
 
 
 @router.get("/ownership/{symbol}", response_model=OwnershipAnalysisOut)

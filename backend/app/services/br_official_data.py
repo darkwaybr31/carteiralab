@@ -10,12 +10,15 @@ Without a source, the result is empty and marked "unavailable"; nothing is estim
 
 from datetime import date, datetime
 from itertools import islice
+import json
 import threading
 import time
 from urllib.parse import quote, urlencode
 
 import httpx
+from sqlalchemy.orm import Session
 
+from app.models import SourceSnapshot
 from app.schemas import FocusExpectationRow
 from app.services.http import http_session, single_flight
 from app.services.market_data import HEADERS
@@ -125,7 +128,7 @@ def fetch_tesouro_direto_yield_curve(
     base: date | None = None
     bonds: list[tuple[str, float, float]] = []
     try:
-        with http_session(HEADERS, timeout=25.0, follow_redirects=True) as client:  # often slow to answer
+        with http_session(HEADERS, timeout=60.0, follow_redirects=True) as client:  # often slow to answer
             with client.stream("GET", TESOURO_URL) as resp:
                 if resp.status_code == 200:
                     base, bonds = _parse_tesouro_rows(list(islice(resp.iter_lines(), TESOURO_HEAD_LINES)))
@@ -152,7 +155,39 @@ def fetch_tesouro_direto_yield_curve(
         curve[label] = {"nominal": nom, "real": rea, "breakeven": compute_fisher_breakeven(nom, rea)}
     result = (curve, "live", f"Taxas de compra do Tesouro Direto em {base:%d/%m/%Y} (Tesouro Transparente).")
     _cache_set("tesouro_curve", result)
+    _cache_set("tesouro_curve_date", base)
     return result
+
+
+def save_tesouro_curve(db: Session) -> None:
+    """Keep the curve just read for the next start of the app."""
+    curve, base = _cache_get("tesouro_curve", float("inf")), _cache_get("tesouro_curve_date", float("inf"))
+    if curve is None or base is None:
+        return
+    payload = json.dumps([curve[0], curve[2]])  # type: ignore[index]
+    saved = db.get(SourceSnapshot, "tesouro_curve")
+    if saved is None or (saved.reference_date, saved.payload) != (base, payload):
+        db.merge(SourceSnapshot(key="tesouro_curve", reference_date=base, payload=payload))
+        db.commit()
+
+
+def restore_tesouro_curve(db: Session) -> None:
+    """After a start, use the saved curve until the site answers. An old one is dropped by the same rule of a new read."""
+    if _cache_get("tesouro_curve", float("inf")) is not None:
+        return
+    saved = db.get(SourceSnapshot, "tesouro_curve")
+    if saved is None or (date.today() - saved.reference_date).days > TESOURO_MAX_AGE_DAYS:
+        return
+    curve, note = json.loads(saved.payload)
+    with _CACHE_LOCK:  # as if read a day ago: good to show, due to be read again
+        _BR_CACHE["tesouro_curve"] = (time.monotonic() - 86400.0, (curve, "cached", note))
+
+
+def cached_tesouro_curve() -> tuple[dict[str, dict[str, float | None]], str, str | None] | None:
+    """Last curve read, without going to the network."""
+    recent = _cache_get("tesouro_curve", 1800.0)
+    last = recent or _cache_get("tesouro_curve", float("inf"))
+    return (last[0], "live" if recent else "cached", last[2]) if last is not None else None  # type: ignore[index,return-value]
 
 
 def last_known_nominal_rate(tenor: str) -> float | None:

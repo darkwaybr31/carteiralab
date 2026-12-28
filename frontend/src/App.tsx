@@ -1,13 +1,13 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Database, Eye, EyeOff, FileUp, Moon, Plus, RefreshCw, Search, Sun, TrendingUp } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Database, Eye, EyeOff, FileUp, Moon, Palette, Plus, RefreshCw, Search, Sun } from 'lucide-react';
 import { api } from './api/client';
-import { AllocationCharts } from './components/AllocationCharts';
 import { AreaTabs, BottomBar, Sidebar, type NavBadges } from './components/AppNavigation';
 import { AssetModal } from './components/AssetModal';
 import { BackupModal } from './components/BackupModal';
 import { HomePage } from './components/HomePage';
-import { HoldingsTable } from './components/HoldingsTable';
-import { KpiCards } from './components/KpiCards';
+import { PositionsPage } from './components/PositionsPage';
+import { PageHead } from './components/Ui';
+import { AppearancePage } from './components/AppearancePage';
 import { B3ReconcileModal } from './components/B3ReconcileModal';
 import { CorporateEventsNotice } from './components/CorporateEventsNotice';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -78,6 +78,7 @@ import type {
   AssetUpdatePayload,
   HoldingPosition,
   PortfolioSummary,
+  Pulse,
   RebalanceSuggestion,
   TransactionCreatePayload,
   TransactionItem,
@@ -85,19 +86,23 @@ import type {
 } from './types';
 
 import { useRoute } from './hooks/useRoute';
-import { pageHref, terminalHref, type NavContext } from './utils/navigation';
+import { pageHref, terminalHref } from './utils/navigation';
+import { THEMES, applyAppearance, readAppearance, type Appearance } from './utils/theme';
 import { setValuesHidden, valuesHidden } from './utils/privacy';
 
 export default function App() {
-  const [darkMode, setDarkMode] = useState<boolean>(() =>
-    typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
-  );
+  const [look, setLook] = useState<Appearance>(readAppearance);
+  const [systemIsDark, setSystemIsDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const darkMode = look.mode === 'escuro' || (look.mode === 'auto' && systemIsDark);
   const { route, navigate } = useRoute();
   const activePage = route.kind === 'page' ? route.page.key : null;
   const pageTitle = route.kind === 'page' ? route.page.label : route.kind === 'asset' ? route.ticker : 'Terminal';
   const lastPageHref = useRef(pageHref('home')); // where "leave the Terminal" goes
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [customizing, setCustomizing] = useState(false);
+  useEffect(() => setCustomizing(false), [activePage]); // the editor belongs to one page
   const [home, setHome] = useState<HomeData | null>(null);
+  const [pulse, setPulse] = useState<Pulse | null>(null);
   const [homeFailed, setHomeFailed] = useState(false);
   const [hideValues, setHideValues] = useState(valuesHidden);
   const [governanceCounts, setGovernanceCounts] = useState({ alerts: 0, reviews: 0 });
@@ -122,26 +127,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (darkMode) {
-      root.classList.add('dark');
-      localStorage.setItem('carteiralab-theme', 'dark');
-    } else {
-      root.classList.remove('dark');
-      localStorage.setItem('carteiralab-theme', 'light');
-    }
-  }, [darkMode]);
+    const system = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setSystemIsDark(system.matches);
+    system.addEventListener('change', update);
+    return () => system.removeEventListener('change', update);
+  }, []);
+  useLayoutEffect(() => applyAppearance(look, systemIsDark), [look, systemIsDark]);
 
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
 
-  // Settings and assets outside the portfolio keep the side of the app where the user was
-  const lastContext = useRef<NavContext>('carteira');
   const heldAsset = route.kind === 'asset' && summary?.holdings.some((h) => h.ticker.toUpperCase() === route.ticker);
-  const context: NavContext =
-    (route.kind === 'page' ? route.area.context : heldAsset ? 'carteira' : route.kind === 'asset' ? 'mercado' : null) ?? lastContext.current;
-  useEffect(() => {
-    lastContext.current = context;
-  }, [context]);
 
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [version, setVersion] = useState(0);
@@ -220,6 +215,9 @@ export default function App() {
     );
   }, []);
   useEffect(() => {
+    if (version > 0) api.getPulse().then(setPulse, () => setPulse(null)); // the screens work without it
+  }, [version]);
+  useEffect(() => {
     if (version > 0) loadHome();
   }, [version, onHome, loadHome]);
 
@@ -235,9 +233,6 @@ export default function App() {
     setValuesHidden(!hideValues);
     setHideValues(!hideValues);
   };
-
-  // Built-in value: no source has answered yet
-  const isReference = (key: string) => summary?.indicators.sources[key] === 'fallback';
 
   const handleRefreshQuotes = async () => {
     setRefreshing(true);
@@ -413,8 +408,14 @@ export default function App() {
             label: darkMode ? 'Usar modo claro' : 'Usar modo escuro',
             keywords: 'tema aparência',
             icon: darkMode ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />,
-            run: () => setDarkMode((prev) => !prev),
+            run: () => setLook({ ...look, mode: darkMode ? 'claro' : 'escuro' }),
           },
+          ...THEMES.filter((t) => t.key !== look.theme).map((t) => ({
+            label: `Tema ${t.label}`,
+            keywords: 'cores aparência paleta',
+            icon: <Palette className="h-4 w-4 shrink-0" />,
+            run: () => setLook({ ...look, theme: t.key }),
+          })),
         ]}
       />
     </Suspense>
@@ -473,7 +474,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+    <div className="flex min-h-screen bg-ground text-ink">
       <a
         href="#conteudo"
         onClick={(e) => {
@@ -484,101 +485,46 @@ export default function App() {
       >
         Pular para o conteúdo
       </a>
-      <Sidebar activePage={activePage} badges={badges} context={context} />
+      <Sidebar activePage={activePage} badges={badges} pulse={pulse} />
 
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-          <div className="flex h-14 items-center justify-between gap-2 px-4 lg:px-6">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <a
-                href={pageHref('home')}
-                aria-label="CarteiraLab, início"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white lg:hidden"
-              >
-                <TrendingUp className="h-4 w-4" />
-              </a>
-              <h1 className="hidden truncate text-base font-bold tracking-tight text-slate-900 sm:block">
-                {pageTitle}
-              </h1>
-            </div>
-
-            {summary && (
-              <div className="hidden items-center gap-2 whitespace-nowrap text-xs text-slate-600 tabular-nums xl:flex">
-                <span>
-                  Dólar{' '}
-                  <strong className="text-slate-900">
-                    R$ {summary.indicators.usd_brl.toFixed(2).replace('.', ',')}
-                    {isReference('USD_BRL') && ' (ref.)'}
-                  </strong>
-                </span>
-                <span className="text-slate-300">|</span>
-                <span>
-                  CDI{' '}
-                  <strong className="text-slate-900">
-                    {summary.indicators.cdi_annual.toFixed(2).replace('.', ',')}% a.a.
-                    {isReference('CDI_ANNUAL') && ' (ref.)'}
-                  </strong>
-                </span>
-                <span className="text-slate-300">|</span>
-                <span>
-                  IPCA 12m{' '}
-                  <strong className="text-slate-900">
-                    {summary.indicators.ipca_annual.toFixed(2).replace('.', ',')}%
-                    {isReference('IPCA_ANNUAL') && ' (ref.)'}
-                  </strong>
-                </span>
-              </div>
-            )}
-
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                onClick={() => setPaletteOpen(true)}
-                disabled={!summary}
-                aria-label="Buscar ativo, tela ou ação"
-                aria-keyshortcuts="Control+K"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-500 transition hover:text-slate-900 disabled:opacity-50 cursor-pointer"
-              >
-                <Search className="h-4 w-4" />
-                <span className="hidden md:inline">Buscar</span>
-                <kbd className="hidden rounded border border-slate-200 bg-white px-1.5 font-sans text-[10px] md:inline">Ctrl K</kbd>
-              </button>
-              <button
-                onClick={toggleValues}
-                aria-label={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
-                aria-pressed={hideValues}
-                title={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
-                className="hidden rounded-xl border border-slate-200 bg-white p-2 text-slate-700 transition hover:bg-slate-50 sm:inline-flex cursor-pointer"
-              >
-                {hideValues ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-              </button>
-              <button
-                onClick={handleRefreshQuotes}
-                disabled={refreshing}
-                aria-label="Atualizar cotações"
-                title="Atualizar cotações"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-                <span className="hidden md:inline">Atualizar</span>
-              </button>
-              <button
-                onClick={openNewAsset}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Ativo
-              </button>
-              <button
-                onClick={openNewTransaction}
-                className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Transação
-              </button>
-            </div>
+        <header className="sticky top-0 z-30 border-b border-line bg-ground">
+          <div className="flex h-14 items-center gap-2 px-4 lg:px-8">
+            <a href={pageHref('home')} className="mr-auto text-lead font-semibold tracking-tight text-ink lg:hidden">
+              CarteiraLab
+            </a>
+            <button
+              onClick={() => setPaletteOpen(true)}
+              disabled={!summary}
+              aria-label="Buscar ativo, tela ou ação"
+              aria-keyshortcuts="Control+K"
+              className="btn justify-start text-muted lg:mr-auto lg:w-80"
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden lg:inline">Buscar ativo, tela ou ação</span>
+              <kbd className="ml-auto hidden font-sans text-note lg:inline">Ctrl K</kbd>
+            </button>
+            <button
+              onClick={toggleValues}
+              aria-label={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+              aria-pressed={hideValues}
+              title={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+              className="btn"
+            >
+              {hideValues ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+            </button>
+            <button onClick={handleRefreshQuotes} disabled={refreshing} aria-label="Atualizar cotações" title="Atualizar cotações" className="btn">
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span className="hidden md:inline">Atualizar</span>
+            </button>
+            <button onClick={openNewTransaction} className="btn btn-primary">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span className="max-sm:hidden">Nova transação</span>
+              <span className="sm:hidden">Lançar</span>
+            </button>
           </div>
         </header>
-        {route.kind === 'page' && <AreaTabs area={route.area} activePage={route.page.key} badges={badges} />}
+        {route.kind === 'page' && <AreaTabs area={route.area} activePage={route.page.key} />}
 
       {/* Toast notification */}
       {toast && (
@@ -588,7 +534,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main key={String(hideValues)} id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 pt-5 pb-24 outline-none lg:px-6 lg:pb-6">
+      <main key={String(hideValues)} id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 pt-6 pb-24 outline-none lg:px-8 lg:pb-12">
         {loading ? (
           <div className="flex h-64 items-center justify-center text-sm text-slate-500">
             Carregando carteira...
@@ -612,10 +558,18 @@ export default function App() {
               </div>
             }
           >
-            <div className="space-y-5">
+            <div key={activePage ?? (route.kind === 'asset' ? route.ticker : '')} className="arrive space-y-(--gap)">
+            {activePage && (
+              <PageHead
+                page={activePage}
+                customizing={customizing}
+                onCustomize={activePage === 'home' || activePage === 'overview' ? () => setCustomizing(!customizing) : undefined}
+              />
+            )}
             {(route.kind === 'asset' || activePage === 'overview' || activePage === 'transactions' || activePage === 'performance') && (
               <CorporateEventsNotice
                 ticker={route.kind === 'asset' ? route.ticker : undefined}
+                brief={route.kind !== 'asset'}
                 portfolioVersion={version}
                 onNotify={showToast}
                 onRegister={(event) => {
@@ -666,33 +620,32 @@ export default function App() {
             {activePage === 'home' && (
               <HomePage
                 summary={summary}
+                pulse={pulse}
                 data={home}
                 failed={homeFailed && !home}
                 refreshing={refreshing}
-                valuesHidden={hideValues}
-                onToggleValues={toggleValues}
                 onRefreshQuotes={handleRefreshQuotes}
                 onRetry={loadHome}
+                customizing={customizing}
+                onCustomized={() => setCustomizing(false)}
               />
             )}
 
             {activePage === 'overview' && (
-              <>
-                <KpiCards summary={summary} />
-                <AllocationCharts
-                  byClass={summary.by_class}
-                  onSaveTargets={handleSaveTargets}
-                />
-                <HoldingsTable
-                  holdings={summary.holdings}
-                  onEditAsset={(h) => {
-                    setEditingHolding(h);
-                    setAssetModalOpen(true);
-                  }}
-                  onUpdateScore={handleUpdateScore}
-                  onDeleteAsset={handleDeleteAsset}
-                />
-              </>
+              <PositionsPage
+                summary={summary}
+                pulse={pulse}
+                onNewAsset={openNewAsset}
+                onEditAsset={(h) => {
+                  setEditingHolding(h);
+                  setAssetModalOpen(true);
+                }}
+                onUpdateScore={handleUpdateScore}
+                onDeleteAsset={handleDeleteAsset}
+                onSaveTargets={handleSaveTargets}
+                customizing={customizing}
+                onCustomized={() => setCustomizing(false)}
+              />
             )}
 
             {activePage === 'goals' && (
@@ -785,14 +738,14 @@ export default function App() {
 
             {activePage === 'settings' && (
               <SettingsPanel
-                darkMode={darkMode}
-                onToggleDarkMode={() => setDarkMode((prev) => !prev)}
                 valuesHidden={hideValues}
                 onToggleValues={toggleValues}
                 onOpenBackup={() => setBackupModalOpen(true)}
                 onResetSeed={handleResetSeed}
               />
             )}
+
+            {activePage === 'appearance' && <AppearancePage value={look} onChange={setLook} />}
 
             {activePage === 'openbb' && <OpenBBTestPanel />}
 
@@ -818,7 +771,7 @@ export default function App() {
       </main>
       </div>
 
-      <BottomBar activeArea={route.kind === 'page' ? route.area.key : context} badges={badges} />
+      <BottomBar activeArea={route.kind === 'page' ? route.area.key : heldAsset ? 'carteira' : 'mercado'} badges={badges} />
       {palette}
 
       {/* Modals */}

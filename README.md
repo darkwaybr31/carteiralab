@@ -55,7 +55,9 @@ A configuração local do OpenBB v5 fica em `openbb.toml`. Provedores v5 suporta
 - O menu lateral mostra todas as telas; no celular, as áreas ficam na barra inferior.
 - Clicar no código de um ativo abre a página dele: posição, preço, extrato, indicadores, tese, alertas, diário e notícias.
 - **Catálogo de ativos:** ao iniciar, o app baixa por trás a lista de tudo o que é negociado na B3 e nas bolsas dos EUA (cerca de 13,7 mil ativos) e a renova a cada 7 dias. Fica em `backend/data/mercado.db`, separado da carteira e fora dos backups. A situação aparece em **Configurações**.
-- **Carteira e Mercado:** o menu tem dois lados. *Carteira* reúne o que é seu; *Mercado*, o que existe lá fora. Cada ativo mostra se está na carteira, se você o acompanha (estrela) ou se está fora.
+- **Menu por assunto:** 14 itens em cinco grupos. Páginas do mesmo assunto são abas (ex.: Posições reúne Todas, Renda fixa e Por corretora). Cada ativo mostra se está na carteira, se você o acompanha (estrela) ou se está fora.
+- **Aparência:** em **Configurações → Aparência** há seis temas prontos e o **Seu tema**, montado a partir de uma cor, além de modo claro ou escuro, cantos e espaçamento. O botão **Personalizar**, em Início e Posições, escolhe os blocos, a ordem e a coluna de cada um. O menu lateral pode ser recolhido. Tudo fica salvo no navegador, fora do backup.
+- **Base visual:** letras, tabelas, botões e os temas prontos ficam em `frontend/src/index.css`; o tema próprio é calculado em `frontend/src/utils/theme.ts`, que garante contraste mínimo de 4,5. `tests/visual.test.ts` impede que as telas já convertidas voltem a usar cores e tamanhos soltos.
 - **Explorar ativos** filtra a B3 inteira por tipo, liquidez, P/L, P/VP, yield e ROE. **Atualizar balanços (CVM)** baixa os dados de todas as empresas e FIIs. Preços: arquivo oficial da B3, renovado ao iniciar o app; nos EUA, só os ativos que estão na tela.
 - **Ctrl+K** busca ativos (da carteira e do catálogo), telas e ações. No Terminal, a tecla `/` continua abrindo os comandos.
 - Cada tela tem endereço próprio (ex.: `#/impostos`, `#/terminal/WEGE3.SA/FA`), então F5, Voltar e favoritos funcionam.

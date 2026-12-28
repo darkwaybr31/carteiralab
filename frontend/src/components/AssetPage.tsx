@@ -238,7 +238,7 @@ export function AssetPage({
             Voltar
           </button>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-xl font-bold text-slate-900">{ticker}</h2>
+            <h1 className="text-head font-semibold text-ink">{ticker}</h1>
             {assetClass && (
               <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${CLASS_META[assetClass].badge}`}>
                 {CLASS_META[assetClass].label}

@@ -82,9 +82,9 @@ export function formatDateBR(isoDate: string): string {
 }
 
 export const CLASS_META: Record<AssetClass, { label: string; badge: string; color: string }> = {
-  acoes_br: { label: 'Ações BR (B3)', badge: 'bg-blue-50 text-blue-700 border-blue-200', color: '#2563eb' },
-  fiis: { label: 'FIIs', badge: 'bg-cyan-50 text-cyan-700 border-cyan-200', color: '#0891b2' },
-  renda_fixa: { label: 'Renda Fixa', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', color: '#10b981' },
-  internacional: { label: 'Internacional', badge: 'bg-violet-50 text-violet-700 border-violet-200', color: '#8b5cf6' },
-  cripto: { label: 'Criptomoedas', badge: 'bg-amber-50 text-amber-700 border-amber-200', color: '#f59e0b' },
+  acoes_br: { label: 'Ações BR (B3)', badge: 'border-line bg-panel text-muted', color: '#2563eb' },
+  fiis: { label: 'FIIs', badge: 'border-line bg-panel text-muted', color: '#0891b2' },
+  renda_fixa: { label: 'Renda Fixa', badge: 'border-line bg-panel text-muted', color: '#10b981' },
+  internacional: { label: 'Internacional', badge: 'border-line bg-panel text-muted', color: '#8b5cf6' },
+  cripto: { label: 'Criptomoedas', badge: 'border-line bg-panel text-muted', color: '#f59e0b' },
 };

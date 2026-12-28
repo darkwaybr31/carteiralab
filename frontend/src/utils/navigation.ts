@@ -24,6 +24,7 @@ export type PageKey =
   | 'alerts'
   | 'simulator'
   | 'settings'
+  | 'appearance'
   | 'openbb';
 
 export type AreaKey = 'carteira' | 'resultados' | 'impostos' | 'mercado' | 'planejamento' | 'configuracoes';
@@ -34,15 +35,14 @@ export interface NavPage {
   label: string;
   /** Other words people may type in the search. */
   keywords: string;
+  /** Pages about the same subject share one item of the menu, and are tabs inside it. */
+  item?: string;
+  /** Name of the tab, when it differs from the label. */
+  tab?: string;
 }
-
-/** The two sides of the app: what the user owns and what is out there. */
-export type NavContext = 'carteira' | 'mercado';
 
 export interface NavArea {
   key: AreaKey;
-  /** Null: shared by both sides. */
-  context: NavContext | null;
   label: string;
   /** Fits the bottom bar of a phone. */
   shortLabel: string;
@@ -52,46 +52,70 @@ export interface NavArea {
 export const NAV_AREAS: NavArea[] = [
   {
     key: 'carteira',
-    context: 'carteira',
     label: 'Carteira',
     shortLabel: 'Carteira',
     pages: [
-      { key: 'home', path: '/inicio', label: 'Início', keywords: 'pendências calendário agenda resumo tarefas' },
-      { key: 'overview', path: '/carteira', label: 'Visão geral', keywords: 'posições patrimônio alocação metas' },
-      { key: 'transactions', path: '/carteira/extrato', label: 'Extrato', keywords: 'transações compras vendas importar b3 conferir conciliação' },
+      { key: 'home', path: '/inicio', label: 'Início', keywords: 'pendências calendário agenda resumo tarefas patrimônio' },
+      {
+        key: 'overview',
+        path: '/carteira',
+        label: 'Posições',
+        item: 'Posições',
+        tab: 'Todas',
+        keywords: 'visão geral ativos alocação metas classe nota peso',
+      },
       {
         key: 'fixed_income',
         path: '/carteira/renda-fixa',
         label: 'Renda fixa',
+        item: 'Posições',
         keywords: 'cdb lci lca cri cra tesouro líquido ir iof comparar isento',
       },
-      { key: 'brokers', path: '/carteira/corretoras', label: 'Corretoras', keywords: 'instituição banco custódia onde está' },
+      {
+        key: 'brokers',
+        path: '/carteira/corretoras',
+        label: 'Corretoras',
+        item: 'Posições',
+        tab: 'Por corretora',
+        keywords: 'instituição banco custódia onde está',
+      },
+      { key: 'transactions', path: '/carteira/extrato', label: 'Extrato', keywords: 'transações compras vendas importar b3 conferir conciliação' },
       { key: 'rebalance', path: '/carteira/aporte', label: 'Aporte', keywords: 'rebalanceamento comprar sugestão' },
     ],
   },
   {
     key: 'resultados',
-    context: 'carteira',
     label: 'Resultados',
     shortLabel: 'Resultados',
     pages: [
-      { key: 'performance', path: '/resultados/performance', label: 'Performance', keywords: 'rentabilidade retorno cdi ibovespa xirr twr' },
+      { key: 'performance', path: '/resultados/performance', label: 'Rentabilidade', keywords: 'performance retorno cdi ibovespa xirr twr' },
       { key: 'dividends', path: '/resultados/proventos', label: 'Proventos', keywords: 'dividendos jcp rendimentos renda agenda' },
       { key: 'risk', path: '/resultados/risco', label: 'Risco', keywords: 'diversificação volatilidade correlação quant lab stress markowitz sharpe' },
     ],
   },
   {
     key: 'impostos',
-    context: 'carteira',
     label: 'Impostos',
     shortLabel: 'Impostos',
     pages: [
-      { key: 'taxes', path: '/impostos', label: 'Impostos e IRPF', keywords: 'darf imposto de renda bens e direitos prejuízo fechamento mensal' },
+      { key: 'taxes', path: '/impostos', label: 'Impostos', keywords: 'irpf darf imposto de renda bens e direitos prejuízo fechamento mensal' },
+    ],
+  },
+  {
+    key: 'planejamento',
+    label: 'Planejamento',
+    shortLabel: 'Planejar',
+    pages: [
+      { key: 'goals', path: '/planejamento/metas', label: 'Metas', item: 'Metas', keywords: 'objetivo reserva de emergência prazo aporte mensal casa' },
+      { key: 'simulator', path: '/planejamento/simulador', label: 'Simulador', item: 'Metas', keywords: 'fire independência monte carlo futuro aposentadoria' },
+      { key: 'checklists', path: '/planejamento/teses', label: 'Teses e preço-teto', item: 'Teses e decisões', keywords: 'checklist estudo' },
+      { key: 'journal', path: '/planejamento/diario', label: 'Diário de decisões', item: 'Teses e decisões', keywords: 'governança pre-mortem revisão' },
+      { key: 'ips', path: '/planejamento/politica', label: 'Política de investimento', item: 'Regras e alertas', keywords: 'ips governança regras aderência constituição tear-sheet' },
+      { key: 'alerts', path: '/planejamento/alertas', label: 'Alertas', item: 'Regras e alertas', keywords: 'governança aviso preço' },
     ],
   },
   {
     key: 'mercado',
-    context: 'mercado',
     label: 'Mercado',
     shortLabel: 'Mercado',
     pages: [
@@ -100,39 +124,48 @@ export const NAV_AREAS: NavArea[] = [
         key: 'explore',
         path: '/mercado/explorar',
         label: 'Explorar ativos',
+        item: 'Explorar',
+        tab: 'Todos os ativos',
         keywords: 'screener filtro b3 eua ações fiis etfs bdrs p/l dividend yield indicadores todos',
       },
-      { key: 'screener', path: '/mercado/raio-x', label: 'Raio-x', keywords: 'screener fundamentos qualidade pilares cvm estudos' },
-      { key: 'valuation', path: '/mercado/valuation', label: 'Valuation', keywords: 'graham bazin gordon fcd dcf preço justo' },
-      { key: 'announcements', path: '/mercado/comunicados', label: 'Comunicados', keywords: 'cvm fatos relevantes avisos acionistas documentos oficiais' },
-      { key: 'news', path: '/mercado/noticias', label: 'Notícias', keywords: 'manchetes' },
-    ],
-  },
-  {
-    key: 'planejamento',
-    context: 'carteira',
-    label: 'Planejamento',
-    shortLabel: 'Planejar',
-    pages: [
-      { key: 'goals', path: '/planejamento/metas', label: 'Metas', keywords: 'objetivo reserva de emergência prazo aporte mensal casa' },
-      { key: 'ips', path: '/planejamento/politica', label: 'Política (IPS)', keywords: 'governança regras aderência constituição tear-sheet' },
-      { key: 'checklists', path: '/planejamento/teses', label: 'Teses e preço-teto', keywords: 'checklist estudo' },
-      { key: 'journal', path: '/planejamento/diario', label: 'Diário de decisões', keywords: 'governança pre-mortem revisão' },
-      { key: 'alerts', path: '/planejamento/alertas', label: 'Alertas', keywords: 'governança aviso preço' },
-      { key: 'simulator', path: '/planejamento/simulador', label: 'Simulador', keywords: 'fire independência monte carlo futuro aposentadoria' },
+      { key: 'screener', path: '/mercado/raio-x', label: 'Raio-x', item: 'Explorar', keywords: 'screener fundamentos qualidade pilares cvm estudos' },
+      { key: 'valuation', path: '/mercado/valuation', label: 'Valuation', item: 'Explorar', tab: 'Preço justo', keywords: 'graham bazin gordon fcd dcf preço justo' },
+      { key: 'announcements', path: '/mercado/comunicados', label: 'Comunicados', item: 'Notícias e comunicados', keywords: 'cvm fatos relevantes avisos acionistas documentos oficiais' },
+      { key: 'news', path: '/mercado/noticias', label: 'Notícias', item: 'Notícias e comunicados', keywords: 'manchetes' },
     ],
   },
   {
     key: 'configuracoes',
-    context: null,
     label: 'Configurações',
     shortLabel: 'Mais',
     pages: [
-      { key: 'settings', path: '/configuracoes', label: 'Configurações', keywords: 'backup restaurar tema modo escuro carteira de exemplo dados' },
-      { key: 'openbb', path: '/configuracoes/openbb', label: 'OpenBB Lab', keywords: 'teste api conexão' },
+      { key: 'settings', path: '/configuracoes', label: 'Configurações', item: 'Configurações', tab: 'Geral', keywords: 'backup restaurar carteira de exemplo dados' },
+      { key: 'appearance', path: '/configuracoes/aparencia', label: 'Aparência', item: 'Configurações', keywords: 'tema cores paleta modo escuro claro cantos espaçamento menu' },
+      { key: 'openbb', path: '/configuracoes/openbb', label: 'OpenBB Lab', item: 'Configurações', keywords: 'teste api conexão' },
     ],
   },
 ];
+
+export interface NavItem {
+  label: string;
+  pages: NavPage[];
+}
+
+/** Items of the menu: one for each subject. */
+export function navItems(area: NavArea): NavItem[] {
+  const items: NavItem[] = [];
+  for (const page of area.pages) {
+    const label = page.item ?? page.label;
+    const last = items[items.length - 1];
+    if (last?.label === label) last.pages.push(page);
+    else items.push({ label, pages: [page] });
+  }
+  return items;
+}
+
+export function itemOf(key: PageKey): NavItem {
+  return NAV_AREAS.flatMap(navItems).find((item) => item.pages.some((p) => p.key === key)) as NavItem;
+}
 
 /** What else is on the screen of the Terminal. An empty value means the default of the screen. */
 export interface TerminalView {

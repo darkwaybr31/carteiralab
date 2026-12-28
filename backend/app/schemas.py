@@ -338,6 +338,22 @@ class PerformanceResponse(BaseModel):
     attribution: PerformanceAttributionOut | None = None
 
 
+class AssetPulseOut(BaseModel):
+    asset_id: int
+    ticker: str
+    day: date  # last close known
+    change_pct: float  # against the close before
+    line: list[float]  # last 90 days, at most 30 closes
+    line_change_pct: float
+
+
+class PulseOut(BaseModel):
+    day: date | None = None
+    effect_brl: float | None = None  # what the last session added to the portfolio, without fixed income
+    effect_pct: float | None = None
+    assets: list[AssetPulseOut] = []
+
+
 class MonthlyDividendItem(BaseModel):
     month: str  # YYYY-MM
     total_brl: float

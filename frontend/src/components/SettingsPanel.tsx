@@ -1,11 +1,9 @@
-import { Database, Eye, EyeOff, FlaskConical, Moon, RotateCcw, Sun, Terminal } from 'lucide-react';
+import { Database, Eye, EyeOff, FlaskConical, Palette, RotateCcw, Terminal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { pageHref, terminalHref } from '../utils/navigation';
 import { CatalogStatusRow } from './CatalogStatusRow';
 
 interface SettingsPanelProps {
-  darkMode: boolean;
-  onToggleDarkMode: () => void;
   valuesHidden: boolean;
   onToggleValues: () => void;
   onOpenBackup: () => void;
@@ -28,8 +26,6 @@ function Row({ title, text, children }: { title: string; text: string; children:
 }
 
 export function SettingsPanel({
-  darkMode,
-  onToggleDarkMode,
   valuesHidden,
   onToggleValues,
   onOpenBackup,
@@ -38,11 +34,11 @@ export function SettingsPanel({
   return (
     <div className="space-y-5">
       <section className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-        <Row title="Aparência" text={`O app está no modo ${darkMode ? 'escuro' : 'claro'}. O Terminal tem um botão próprio.`}>
-          <button type="button" onClick={onToggleDarkMode} className={BUTTON}>
-            {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            Usar modo {darkMode ? 'claro' : 'escuro'}
-          </button>
+        <Row title="Aparência" text="Tema, modo claro ou escuro, cantos e espaçamento.">
+          <a href={pageHref('appearance')} className={BUTTON}>
+            <Palette className="h-3.5 w-3.5" />
+            Escolher aparência
+          </a>
         </Row>
         <Row
           title="Privacidade"

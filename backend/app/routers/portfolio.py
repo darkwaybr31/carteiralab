@@ -15,6 +15,7 @@ from app.schemas import (
     MissingCorporateEventOut,
     PerformanceResponse,
     PortfolioSummaryOut,
+    PulseOut,
     QuantLabResponse,
     QuoteRefreshResponse,
     RebalanceRequest,
@@ -31,6 +32,7 @@ from app.services.dividends import build_dividends_summary
 from app.services.home import build_home
 from app.services.market_data import get_indicators_dict, list_stale_indicators, refresh_market_data
 from app.services.performance import build_portfolio_performance
+from app.services.pulse import build_pulse
 from app.services.portfolio import build_portfolio_summary, ensure_default_targets
 from app.services.quant_lab import build_quant_lab
 from app.services.rebalancer import simulate_rebalance
@@ -50,6 +52,11 @@ def get_portfolio_summary(db: Session = Depends(get_db)):
 @router.get("/home", response_model=HomeOut)
 def get_home(db: Session = Depends(get_db)):
     return build_home(db)
+
+
+@router.get("/pulse", response_model=PulseOut)
+def get_pulse(db: Session = Depends(get_db)):
+    return build_pulse(db)
 
 
 @router.get("/targets", response_model=list[AllocationTargetItem])

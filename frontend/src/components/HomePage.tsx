@@ -1,58 +1,33 @@
-import {
-  Bell,
-  BookMarked,
-  CalendarClock,
-  CheckCircle2,
-  Coins,
-  Eye,
-  EyeOff,
-  GitBranch,
-  Landmark,
-  Receipt,
-  RefreshCw,
-  Target,
-} from 'lucide-react';
-import type { HomeData, HomeEvent, HomeTask, PortfolioSummary } from '../types';
-import { formatBRL, formatDateBR, formatPct } from '../utils/format';
+import { lazy, Suspense, useMemo } from 'react';
+import type { HomeData, HomeEvent, HomeTask, PortfolioSummary, Pulse } from '../types';
+import { formatBRL } from '../utils/format';
 import { assetHref, pageHref } from '../utils/navigation';
 import { maskText } from '../utils/privacy';
-import { GOAL_STATUS, GoalProgress } from './GoalProgress';
+import { GOAL_STATUS, GoalRing } from './GoalProgress';
+import { HOME_LAYOUT } from '../utils/layout';
+import { HomeHero } from './HomeHero';
+import { Layout } from './Layout';
+import { MonthAgenda } from './MonthAgenda';
+import { PortfolioMap } from './PortfolioMap';
+import { Section } from './Ui';
+
+// Hidden until the user asks for them
+const AllocationDonut = lazy(() => import('./AllocationBlocks').then((m) => ({ default: m.AllocationDonut })));
+const AllocationBars = lazy(() => import('./AllocationBlocks').then((m) => ({ default: m.AllocationBars })));
 
 interface HomePageProps {
   summary: PortfolioSummary;
+  /** Null while loading, or when there are no quotes. */
+  pulse: Pulse | null;
   /** Null while loading. */
   data: HomeData | null;
   failed: boolean;
   refreshing: boolean;
-  valuesHidden: boolean;
-  onToggleValues: () => void;
   onRefreshQuotes: () => void;
   onRetry: () => void;
+  customizing: boolean;
+  onCustomized: () => void;
 }
-
-const TASK_ICONS: Record<HomeTask['kind'], typeof Bell> = {
-  darf: Landmark,
-  evento: GitBranch,
-  alerta: Bell,
-  revisao: BookMarked,
-  vencimento: CalendarClock,
-  cotacao: RefreshCw,
-  custo: Receipt,
-  meta: Target,
-};
-const EVENT_ICONS: Record<HomeEvent['kind'], typeof Bell> = {
-  darf: Landmark,
-  provento: Coins,
-  vencimento: CalendarClock,
-  revisao: BookMarked,
-};
-const SEVERITY: Record<HomeTask['severity'], { label: string; style: string }> = {
-  urgente: { label: 'Urgente', style: 'bg-rose-50 text-rose-700' },
-  atencao: { label: 'Atenção', style: 'bg-amber-50 text-amber-700' },
-  info: { label: 'Aviso', style: 'bg-slate-100 text-slate-600' },
-};
-const ACTION =
-  'shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 cursor-pointer';
 
 function taskLink(task: HomeTask): { href: string; label: string } {
   switch (task.kind) {
@@ -62,8 +37,6 @@ function taskLink(task: HomeTask): { href: string; label: string } {
       return { href: pageHref('alerts'), label: 'Ver alerta' };
     case 'revisao':
       return { href: pageHref('journal'), label: 'Revisar' };
-    case 'meta':
-      return { href: pageHref('goals'), label: 'Ver meta' };
     case 'evento':
       return { href: assetHref(task.ticker ?? ''), label: 'Lançar' };
     default:
@@ -77,113 +50,70 @@ function eventHref(event: HomeEvent): string {
   return assetHref(event.ticker ?? '');
 }
 
-/** 'qua, dez' */
-const weekdayAndMonth = (iso: string) => {
-  const day = new Date(`${iso}T12:00:00`);
-  const part = (options: Intl.DateTimeFormatOptions) => day.toLocaleDateString('pt-BR', options).replace('.', '');
-  return `${part({ weekday: 'short' })}, ${part({ month: 'short' })}`;
-};
+export function HomePage({ summary, pulse, data, failed, refreshing, onRefreshQuotes, onRetry, customizing, onCustomized }: HomePageProps) {
+  // The goals have a part of their own on this page
+  const tasks = data?.tasks.filter((t) => t.kind !== 'meta') ?? [];
+  const urgent = tasks.filter((t) => t.severity === 'urgente');
+  const others = tasks.filter((t) => t.severity !== 'urgente');
+  const open = useMemo(() => summary.holdings.filter((h) => !h.is_closed && h.current_value_brl > 0), [summary]);
 
-export function HomePage({
-  summary,
-  data,
-  failed,
-  refreshing,
-  valuesHidden,
-  onToggleValues,
-  onRefreshQuotes,
-  onRetry,
-}: HomePageProps) {
-  const total = summary.total_pnl_brl + summary.total_dividends_brl;
-  const days = data ? [...new Set(data.events.map((e) => e.date))] : [];
-  const pending = failed ? (
-    <div className="flex items-center justify-between gap-3 px-5 py-6 text-xs text-slate-500">
-      Não foi possível carregar.
-      <button type="button" onClick={onRetry} className={ACTION}>
+  const waiting = failed ? (
+    <p className="py-3 text-body text-muted">
+      Não foi possível carregar.{' '}
+      <button type="button" onClick={onRetry} className="link cursor-pointer">
         Tentar de novo
       </button>
-    </div>
+    </p>
   ) : (
-    <p className="px-5 py-6 text-xs text-slate-500">Carregando...</p>
+    <p className="py-3 text-body text-muted">Carregando...</p>
   );
 
-  return (
-    <>
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-xs font-semibold text-slate-500">Patrimônio total</h2>
-            <p className="mt-1 text-3xl font-bold tracking-tight text-slate-900 tabular-nums">{formatBRL(summary.total_value_brl)}</p>
-          </div>
-          <button type="button" onClick={onToggleValues} aria-pressed={valuesHidden} className={`${ACTION} inline-flex items-center gap-1.5`}>
-            {valuesHidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-            {valuesHidden ? 'Mostrar valores' : 'Ocultar valores'}
-          </button>
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-4">
-          <div>
-            <dt className="text-slate-500">Valorização</dt>
-            <dd className={`mt-0.5 font-semibold tabular-nums ${summary.total_pnl_brl >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-              {formatBRL(summary.total_pnl_brl)} ({formatPct(summary.total_pnl_pct, true)})
-            </dd>
-          </div>
-          <div>
-            <dt className="text-slate-500">Proventos recebidos</dt>
-            <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">{formatBRL(summary.total_dividends_brl)}</dd>
-          </div>
-          <div>
-            <dt className="text-slate-500">Valorização + proventos</dt>
-            <dd className={`mt-0.5 font-semibold tabular-nums ${total >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{formatBRL(total)}</dd>
-          </div>
-          <div>
-            <dt className="text-slate-500">Carteira</dt>
-            <dd className="mt-0.5 font-semibold text-slate-900">
-              <a href={pageHref('overview')} className="text-blue-700 underline-offset-2 hover:underline">
-                Ver {summary.asset_count} ativos
-              </a>
-            </dd>
-          </div>
-        </dl>
-      </section>
-
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
-        <section className="min-w-0 rounded-2xl border border-slate-200/80 bg-white shadow-xs lg:col-span-2">
-          <h2 className="border-b border-slate-100 px-5 py-4 text-sm font-semibold text-slate-900">
-            Pendências{data && data.tasks.length > 0 && ` (${data.tasks.length})`}
-          </h2>
-          {!data ? (
-            pending
-          ) : data.tasks.length === 0 ? (
-            <p className="flex items-center gap-2 px-5 py-6 text-xs text-slate-600">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              Nada pendente. Tudo em dia por aqui.
-            </p>
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {data.tasks.map((task, i) => {
-                const Icon = TASK_ICONS[task.kind];
+  const blocks = {
+    patrimonio: <HomeHero summary={summary} pulse={pulse} />,
+    mapa: <PortfolioMap holdings={open} pulse={pulse} />,
+    pendencias: (
+      <Section title={tasks.length > 0 ? `${tasks.length} ${tasks.length === 1 ? 'pendência' : 'pendências'}` : 'Pendências'}>
+        {!data ? (
+          waiting
+        ) : tasks.length === 0 ? (
+          <p className="rounded-block bg-panel p-5 text-body text-muted">Nada pendente. Aproveite para ver o mercado ou revisar suas teses.</p>
+        ) : (
+          <>
+            {urgent.length > 0 && (
+              <ul className="mb-4 grid gap-3 sm:grid-cols-2">
+                {urgent.map((task, i) => {
+                  const link = taskLink(task);
+                  return (
+                    <li key={`${task.title}-${i}`} className="flex flex-col rounded-block bg-[color-mix(in_oklab,var(--warn)_12%,var(--ground))] p-4 text-body">
+                      <p className="font-semibold text-warn">{maskText(task.title)}</p>
+                      {task.amount_brl != null && <p className="mt-1 text-head font-semibold text-ink tabular-nums">{formatBRL(task.amount_brl)}</p>}
+                      <p className="mt-1 mb-3 text-ink">{maskText(task.detail)}</p>
+                      <a href={link.href} aria-label={`${link.label}: ${task.title}`} className="btn btn-primary mt-auto self-start">
+                        {link.label}
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <ul>
+              {others.map((task, i) => {
                 const link = taskLink(task);
                 return (
-                  <li key={`${task.kind}-${task.title}-${task.date}-${i}`} className="flex flex-wrap items-center gap-3 px-5 py-3.5 sm:flex-nowrap">
-                    <Icon className="h-4 w-4 shrink-0 text-slate-500" />
-                    <div className="min-w-0 flex-1 basis-60 text-xs">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-slate-900">{maskText(task.title)}</span>
-                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${SEVERITY[task.severity].style}`}>
-                          {SEVERITY[task.severity].label}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-slate-500">{maskText(task.detail)}</p>
+                  <li key={`${task.kind}-${task.title}-${task.date}-${i}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-t border-line py-(--row) text-body">
+                    <div className="min-w-0">
+                      <p className="font-medium text-ink">
+                        {maskText(task.title)}
+                        {task.amount_brl != null && <span className="ml-2 tabular-nums">{formatBRL(task.amount_brl)}</span>}
+                      </p>
+                      <p className="text-muted">{maskText(task.detail)}</p>
                     </div>
-                    {task.amount_brl != null && (
-                      <span className="text-xs font-semibold text-slate-900 tabular-nums">{formatBRL(task.amount_brl)}</span>
-                    )}
                     {task.kind === 'cotacao' ? (
-                      <button type="button" onClick={onRefreshQuotes} disabled={refreshing} className={ACTION}>
+                      <button type="button" onClick={onRefreshQuotes} disabled={refreshing} className="btn">
                         {refreshing ? 'Atualizando...' : 'Atualizar'}
                       </button>
                     ) : (
-                      <a href={link.href} aria-label={`${link.label}: ${task.title}`} className={ACTION}>
+                      <a href={link.href} aria-label={`${link.label}: ${task.title}`} className="btn">
                         {link.label}
                       </a>
                     )}
@@ -191,83 +121,54 @@ export function HomePage({
                 );
               })}
             </ul>
-          )}
-        </section>
-
-        <div className="min-w-0 space-y-5">
-        {data && data.goals.length > 0 && (
-          <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-            <h2 className="flex items-center justify-between border-b border-slate-100 px-5 py-4 text-sm font-semibold text-slate-900">
-              Metas
-              <a href={pageHref('goals')} className="text-xs font-semibold text-blue-700 underline-offset-2 hover:underline">
-                Ver todas
-              </a>
-            </h2>
-            <ul className="space-y-4 px-5 py-4 text-xs">
-              {data.goals.slice(0, 4).map((goal) => (
-                <li key={goal.id}>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate font-semibold text-slate-900">{goal.name}</span>
-                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${GOAL_STATUS[goal.status].style}`}>
-                      {GOAL_STATUS[goal.status].label}
-                    </span>
-                  </div>
-                  <GoalProgress goal={goal} />
-                  <div className="mt-1 text-slate-500 tabular-nums">
-                    {formatBRL(goal.saved_brl)} de {formatBRL(goal.target_brl)}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
+          </>
         )}
-        <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-          <h2 className="border-b border-slate-100 px-5 py-4 text-sm font-semibold text-slate-900">Próximos 30 dias</h2>
-          {!data ? (
-            pending
-          ) : days.length === 0 ? (
-            <p className="px-5 py-6 text-xs text-slate-500">Nenhum vencimento, provento ou revisão previstos.</p>
-          ) : (
-            <ol className="divide-y divide-slate-100">
-              {days.map((day) => (
-                <li key={day} className="flex gap-4 px-5 py-3 text-xs">
-                  <div className="w-12 shrink-0 text-center">
-                    <div className="text-base font-bold text-slate-900 tabular-nums">{day.slice(8)}</div>
-                    <div className="text-[10px] text-slate-500">
-                      <span className="sr-only">{formatDateBR(day)}, </span>
-                      {weekdayAndMonth(day)}
-                    </div>
-                  </div>
-                  <ul className="min-w-0 flex-1 space-y-2">
-                    {data.events
-                      .filter((e) => e.date === day)
-                      .map((e, i) => {
-                        const Icon = EVENT_ICONS[e.kind];
-                        return (
-                          <li key={i} className="flex items-start gap-2">
-                            <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
-                            <div className="min-w-0">
-                              <a href={eventHref(e)} className="font-semibold text-slate-900 underline-offset-2 hover:underline">
-                                {e.title}
-                              </a>
-                              {e.amount_brl != null && (
-                                <div className="text-slate-500 tabular-nums">
-                                  {formatBRL(e.amount_brl)}
-                                  {e.estimated && ' (estimado)'}
-                                </div>
-                              )}
-                            </div>
-                          </li>
-                        );
-                      })}
-                  </ul>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-        </div>
-      </div>
-    </>
+      </Section>
+    ),
+    agenda: (
+      <Section title="Próximos 30 dias" panel>
+        {!data ? waiting : <MonthAgenda events={data.events} days={data.calendar_days} hrefOf={eventHref} />}
+      </Section>
+    ),
+    metas: data && data.goals.length > 0 ? (
+      <Section
+        title="Metas"
+        panel
+        action={
+          <a href={pageHref('goals')} className="link text-body">
+            Ver metas
+          </a>
+        }
+      >
+        <ul className="space-y-3 text-body">
+          {data.goals.slice(0, 4).map((goal) => (
+            <li key={goal.id} className="flex items-center gap-3">
+              <GoalRing goal={goal} />
+              <div className="min-w-0">
+                <p className="truncate font-medium text-ink">{goal.name}</p>
+                <p className="text-note text-muted tabular-nums">
+                  {formatBRL(goal.saved_brl)} de {formatBRL(goal.target_brl)}
+                </p>
+                <p className="text-note text-muted">{GOAL_STATUS[goal.status].label.toLowerCase()}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    ) : null,
+    rosca: (
+      <Suspense fallback={null}>
+        <AllocationDonut byClass={summary.by_class} />
+      </Suspense>
+    ),
+    barras: (
+      <Suspense fallback={null}>
+        <AllocationBars byClass={summary.by_class} />
+      </Suspense>
+    ),
+  };
+
+  return (
+    <Layout page={HOME_LAYOUT} blocks={blocks} columns="lg:grid-cols-[minmax(0,1fr)_20rem]" editing={customizing} onClose={onCustomized} />
   );
 }

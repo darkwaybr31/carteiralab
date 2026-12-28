@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { NAV_AREAS, assetHref, marketSymbol, matchScore, pageHref, parseHash, terminalHref } from '../src/utils/navigation.ts';
+import { NAV_AREAS, assetHref, itemOf, marketSymbol, matchScore, navItems, pageHref, parseHash, terminalHref } from '../src/utils/navigation.ts';
 
 const PAGES = NAV_AREAS.flatMap((a) => a.pages);
 
@@ -26,12 +26,13 @@ test('Old addresses of the research area still open the right page', () => {
   assert.ok(parseHash('#/pesquisa/teses?ativo=wege3')?.kind === 'page');
 });
 
-test('Portfolio and market are the two sides of the app', () => {
-  const side = (key: string) => NAV_AREAS.find((a) => a.pages.some((p) => p.key === key))?.context;
-  assert.equal(side('overview'), 'carteira');
-  assert.equal(side('checklists'), 'carteira');
-  assert.equal(side('explore'), 'mercado');
-  assert.equal(side('settings'), null);
+test('The menu has one item for each subject, and no page is left out', () => {
+  const areas = NAV_AREAS.filter((a) => a.key !== 'configuracoes');
+  const items = areas.flatMap(navItems);
+  assert.equal(items.length, 14);
+  assert.equal(new Set(items.map((i) => i.label)).size, items.length);
+  assert.deepEqual(items.flatMap((i) => i.pages), areas.flatMap((a) => a.pages));
+  assert.deepEqual(itemOf('brokers').pages.map((p) => p.key), ['overview', 'fixed_income', 'brokers']);
 });
 
 test('Every page is drawn by the app', () => {

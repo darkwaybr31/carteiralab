@@ -242,6 +242,24 @@ export interface PerformancePoint {
   sp500_brl_pct: number;
 }
 
+export interface AssetPulse {
+  asset_id: number;
+  ticker: string;
+  day: string;
+  change_pct: number;
+  /** Closes of the last 90 days. */
+  line: number[];
+  line_change_pct: number;
+}
+
+/** How the portfolio moved lately, without fixed income. */
+export interface Pulse {
+  day: string | null;
+  effect_brl: number | null;
+  effect_pct: number | null;
+  assets: AssetPulse[];
+}
+
 export interface MonthlyReturnItem {
   month: string;
   return_pct: number;

@@ -50,6 +50,7 @@ import type {
   PolicyStatement,
   PolicyStatementUpdate,
   PortfolioSummary,
+  Pulse,
   QuantLabResponse,
   RebalanceRequest,
   RebalanceResponse,
@@ -172,6 +173,8 @@ export const api = {
 
   getPerformance: (period: PerformancePeriod) =>
     request<PerformanceResponse>(`/portfolio/performance?period=${period}`),
+
+  getPulse: () => request<Pulse>('/portfolio/pulse'),
 
   getHome: () => request<HomeData>('/portfolio/home'),
 

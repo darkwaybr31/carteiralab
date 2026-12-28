@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection, Iterator
 import csv
 from datetime import date, datetime, timezone
 import io
@@ -156,6 +157,144 @@ def _scale_to_billions(val: float | None, escala: str | None) -> float | None:
     return val / 1e9
 
 
+STATEMENT_KINDS = (("dre", "_DRE_con_"), ("bpa", "_BPA_con_"), ("bpp", "_BPP_con_"), ("dfc", "_DFC_MI_con_"), ("dfc_md", "_DFC_MD_con_"))
+
+
+def _new_bucket() -> dict:
+    return {
+        "company_name": "",
+        "revenue": None,
+        "ebit": None,
+        "da": None,
+        "net_income": None,
+        "total_assets": None,
+        "cash": 0.0,
+        "has_cash": False,
+        "debt": 0.0,
+        "has_debt": False,
+        "equity": None,
+        "ocf": None,
+        "capex": None,
+        "dividends": None,
+        "is_bank": False,
+        "shares": None,
+        "net_income_parent": None,
+        "minority_equity": 0.0,
+        "counted": {"da": set(), "capex": set(), "dividends": set()},
+    }
+
+
+def _accumulate(b: dict, kind: str, cd: str, ds: str, val_b: float) -> None:
+    """Add one account, in R$ billions, to the figures of a period."""
+    level = cd.count(".")
+
+    def add(metric: str) -> None:
+        if not _is_nested(cd, b["counted"][metric]):
+            b["counted"][metric].add(cd)
+            b[metric] = (b[metric] or 0.0) + abs(val_b)
+
+    if kind == "dre" and level == 1:
+        if cd == "3.01":
+            b["revenue"] = val_b
+            b["is_bank"] = "intermediação financeira" in ds
+        elif "antes do resultado financeiro" in ds:
+            b["ebit"] = val_b
+        elif _NET_INCOME.search(ds):
+            b["net_income"] = val_b
+    elif kind == "dre" and level == 2 and ds.startswith("atribuído") and "não controlador" not in ds:
+        b["net_income_parent"] = val_b
+    elif kind == "bpa":
+        if cd == "1":
+            b["total_assets"] = val_b
+        elif cd in ("1.01.01", "1.01.02") and ("caixa" in ds or "aplicações financeiras" in ds):
+            b["cash"] += max(0.0, val_b)
+            b["has_cash"] = True
+    elif kind == "bpp":
+        if level == 2 and ds == "empréstimos e financiamentos":
+            b["debt"] += max(0.0, val_b)
+            b["has_debt"] = True
+        elif level == 2 and "não controladores" in ds:
+            b["minority_equity"] = val_b
+        elif level == 1 and ds.startswith("patrimônio líquido"):
+            b["equity"] = val_b
+    elif kind in ("dfc", "dfc_md"):
+        if cd == "6.01":
+            b["ocf"] = val_b
+        elif cd.startswith("6.01.") and ("deprecia" in ds or "amortiza" in ds):
+            add("da")
+        elif cd.startswith("6.02.") and val_b < 0 and _CAPEX.search(ds) and not _NOT_CAPEX.search(ds):
+            add("capex")
+        elif cd.startswith("6.03.") and ("dividendo" in ds or "juros sobre capital" in ds or "jcp" in ds):
+            add("dividends")
+
+
+def iter_statement_rows(zf: zipfile.ZipFile, cnpjs: Collection[str]) -> Iterator[tuple[str, str, dict, float]]:
+    """(kind, cnpj, row, value in R$ billions) of the consolidated statements of the given companies."""
+    for kind, marker in STATEMENT_KINDS:
+        for fname in [n for n in zf.namelist() if marker.lower() in n.lower() and n.lower().endswith(".csv")]:
+            with zf.open(fname, "r") as fobj:
+                for row in csv.DictReader(io.TextIOWrapper(fobj, encoding="latin-1", errors="replace"), delimiter=";"):
+                    cnpj = _clean_cnpj(row.get("CNPJ_CIA"))
+                    if cnpj not in cnpjs:
+                        continue
+                    if (row.get("ORDEM_EXERC") or "").strip().upper() not in ("ÚLTIMO", "ULTIMO", "PENÚLTIMO", "PENULTIMO"):
+                        continue
+                    value = _scale_to_billions(_parse_cvm_float(row.get("VL_CONTA")), row.get("ESCALA_MOEDA"))
+                    if value is not None:
+                        yield kind, cnpj, row, value
+
+
+def iter_share_counts(zf: zipfile.ZipFile, cnpjs: Collection[str]) -> Iterator[tuple[str, str, float | None]]:
+    """(cnpj, reference date, shares outstanding)."""
+    for fname in [n for n in zf.namelist() if "composicao_capital" in n.lower()]:
+        with zf.open(fname, "r") as fobj:
+            for row in csv.DictReader(io.TextIOWrapper(fobj, encoding="latin-1", errors="replace"), delimiter=";"):
+                cnpj = _clean_cnpj(row.get("CNPJ_CIA"))
+                if cnpj in cnpjs:
+                    yield cnpj, (row.get("DT_REFER") or "").strip(), _shares_outstanding(row)
+
+
+def add_account(bucket: dict, kind: str, row: dict, value: float) -> None:
+    bucket["company_name"] = bucket["company_name"] or (row.get("DENOM_CIA") or "").strip()
+    _accumulate(bucket, kind, (row.get("CD_CONTA") or "").strip(), (row.get("DS_CONTA") or "").strip().lower(), value)
+
+
+def bucket_figures(b: dict) -> dict:
+    """Figures of a period as stored in the cache."""
+    rev = float(b["revenue"] or 0.0)
+    ni = float(b["net_income"] or 0.0)
+    ebit = b["ebit"]
+    da = b["da"]
+    if b["is_bank"]:
+        b["has_cash"] = b["has_debt"] = False
+        ebit = None
+    ebitda = (ebit + da) if (ebit is not None and da is not None) else ebit
+    cash = b["cash"] if b["has_cash"] else None
+    debt = b["debt"] if b["has_debt"] else None
+    net_debt = ((debt or 0.0) - (cash or 0.0)) if (debt is not None or cash is not None) else None
+    ocf = b["ocf"]
+    capex = b["capex"]
+    fcf = (ocf - abs(capex)) if (ocf is not None and capex is not None and not b["is_bank"]) else None
+    return {
+        "revenue": round(rev, 3),
+        "ebitda": round(ebitda, 3) if ebitda is not None else None,
+        "net_income": round(ni, 3),
+        "total_assets": round(b["total_assets"], 3) if b["total_assets"] is not None else None,
+        "cash_and_equiv": round(cash, 3) if cash is not None else None,
+        "total_debt": round(debt, 3) if debt is not None else None,
+        "net_debt": round(net_debt, 3) if net_debt is not None else None,
+        "equity": round(b["equity"], 3) if b["equity"] is not None else None,
+        "operating_cash_flow": round(ocf, 3) if ocf is not None else None,
+        "capex": round(abs(capex), 3) if capex is not None else None,
+        "free_cash_flow": round(fcf, 3) if fcf is not None else None,
+        "dividends_paid": round(abs(b["dividends"]), 3) if b["dividends"] is not None else None,
+        "shares": b["shares"],
+        # Zero with a profit above it means that the company did not fill in the split
+        "net_income_parent": round(b["net_income_parent"], 3) if b["net_income_parent"] else None,
+        "equity_parent": round(b["equity"] - b["minority_equity"], 3) if b["equity"] is not None else None,
+    }
+
+
 def parse_cvm_dfp_zip_bytes(
     zip_bytes: bytes,
     cnpj_to_tickers: dict[str, list[str]],
@@ -172,169 +311,24 @@ def parse_cvm_dfp_zip_bytes(
     if not zip_bytes or not cnpj_to_tickers:
         return []
 
-    # buckets[(cnpj, year)] -> dict of metrics in R$ billions
     buckets: dict[tuple[str, int], dict] = {}
-
-    def _ensure_bucket(cnpj: str, yr: int, cname: str) -> dict:
-        key = (cnpj, yr)
-        if key not in buckets:
-            buckets[key] = {
-                "cnpj": cnpj,
-                "fiscal_year": yr,
-                "company_name": cname,
-                "revenue": None,
-                "ebit": None,
-                "da": None,
-                "net_income": None,
-                "total_assets": None,
-                "cash": 0.0,
-                "has_cash": False,
-                "debt": 0.0,
-                "has_debt": False,
-                "equity": None,
-                "ocf": None,
-                "capex": None,
-                "dividends": None,
-                "is_bank": False,
-                "shares": None,
-                "net_income_parent": None,
-                "minority_equity": 0.0,
-                "counted": {"da": set(), "capex": set(), "dividends": set()},
-            }
-        elif cname and not buckets[key]["company_name"]:
-            buckets[key]["company_name"] = cname
-        return buckets[key]
-
     with _open_zip(zip_bytes) as zf:
-        names = zf.namelist()
-        # Prefer consolidated (_con_) files; fall back to individual (_ind_) only if no consolidated row exists
-        target_kinds = [
-            ("dre", "_DRE_con_"),
-            ("bpa", "_BPA_con_"),
-            ("bpp", "_BPP_con_"),
-            ("dfc", "_DFC_MI_con_"),
-            ("dfc_md", "_DFC_MD_con_"),
-        ]
-
-        for kind, marker in target_kinds:
-            matched_files = [n for n in names if marker.lower() in n.lower() and n.lower().endswith(".csv")]
-            for fname in matched_files:
-                with zf.open(fname, "r") as fobj:
-                    text = io.TextIOWrapper(fobj, encoding="latin-1", errors="replace")
-                    reader = csv.DictReader(text, delimiter=";")
-                    for row in reader:
-                        cnpj = _clean_cnpj(row.get("CNPJ_CIA"))
-                        if cnpj not in cnpj_to_tickers:
-                            continue
-                        ordem = (row.get("ORDEM_EXERC") or "").strip().upper()
-                        if ordem not in ("ÚLTIMO", "ULTIMO", "PENÚLTIMO", "PENULTIMO"):
-                            continue
-
-                        dt_fim = (row.get("DT_FIM_EXERC") or row.get("DT_REFER") or "").strip()
-                        if len(dt_fim) < 4 or not dt_fim[:4].isdigit():
-                            continue
-                        yr = int(dt_fim[:4])
-
-                        val_b = _scale_to_billions(_parse_cvm_float(row.get("VL_CONTA")), row.get("ESCALA_MOEDA"))
-                        if val_b is None:
-                            continue
-
-                        cd = (row.get("CD_CONTA") or "").strip()
-                        ds = (row.get("DS_CONTA") or "").strip().lower()
-                        cname = (row.get("DENOM_CIA") or "").strip()
-                        b = _ensure_bucket(cnpj, yr, cname)
-
-                        level = cd.count(".")
-
-                        def add(metric: str) -> None:
-                            if not _is_nested(cd, b["counted"][metric]):
-                                b["counted"][metric].add(cd)
-                                b[metric] = (b[metric] or 0.0) + abs(val_b)
-
-                        if kind == "dre" and level == 1:
-                            if cd == "3.01":
-                                b["revenue"] = val_b
-                                b["is_bank"] = "intermediação financeira" in ds
-                            elif "antes do resultado financeiro" in ds:
-                                b["ebit"] = val_b
-                            elif _NET_INCOME.search(ds):
-                                b["net_income"] = val_b
-                        elif kind == "dre" and level == 2 and ds.startswith("atribuído") and "não controlador" not in ds:
-                            b["net_income_parent"] = val_b
-                        elif kind == "bpa":
-                            if cd == "1":
-                                b["total_assets"] = val_b
-                            elif cd in ("1.01.01", "1.01.02") and ("caixa" in ds or "aplicações financeiras" in ds):
-                                b["cash"] += max(0.0, val_b)
-                                b["has_cash"] = True
-                        elif kind == "bpp":
-                            if level == 2 and ds == "empréstimos e financiamentos":
-                                b["debt"] += max(0.0, val_b)
-                                b["has_debt"] = True
-                            elif level == 2 and "não controladores" in ds:
-                                b["minority_equity"] = val_b
-                            elif level == 1 and ds.startswith("patrimônio líquido"):
-                                b["equity"] = val_b
-                        elif kind in ("dfc", "dfc_md"):
-                            if cd == "6.01":
-                                b["ocf"] = val_b
-                            elif cd.startswith("6.01.") and ("deprecia" in ds or "amortiza" in ds):
-                                add("da")
-                            elif cd.startswith("6.02.") and val_b < 0 and _CAPEX.search(ds) and not _NOT_CAPEX.search(ds):
-                                add("capex")
-                            elif cd.startswith("6.03.") and ("dividendo" in ds or "juros sobre capital" in ds or "jcp" in ds):
-                                add("dividends")
-
-        for fname in [n for n in names if "composicao_capital" in n.lower()]:
-            with zf.open(fname, "r") as fobj:
-                for row in csv.DictReader(io.TextIOWrapper(fobj, encoding="latin-1", errors="replace"), delimiter=";"):
-                    key = (_clean_cnpj(row.get("CNPJ_CIA")), int((row.get("DT_REFER") or "0")[:4] or 0))
-                    if key in buckets:
-                        buckets[key]["shares"] = _shares_outstanding(row)
+        for kind, cnpj, row, value in iter_statement_rows(zf, cnpj_to_tickers):
+            end = (row.get("DT_FIM_EXERC") or row.get("DT_REFER") or "").strip()
+            if end[:4].isdigit() and len(end) >= 4:
+                add_account(buckets.setdefault((cnpj, int(end[:4])), _new_bucket()), kind, row, value)
+        for cnpj, day, shares in iter_share_counts(zf, cnpj_to_tickers):
+            bucket = buckets.get((cnpj, int(day[:4]) if day[:4].isdigit() else 0))
+            if bucket is not None:
+                bucket["shares"] = shares
 
     results: list[dict] = []
-    for (cnpj, yr), b in sorted(buckets.items(), key=lambda x: (x[0][0], x[0][1])):
+    for (cnpj, yr), b in sorted(buckets.items(), key=lambda x: x[0]):
         if b["revenue"] is None and b["net_income"] is None:
             continue
-        rev = float(b["revenue"] or 0.0)
-        ni = float(b["net_income"] or 0.0)
-        ebit = b["ebit"]
-        da = b["da"]
-        if b["is_bank"]:
-            b["has_cash"] = b["has_debt"] = False
-            ebit = None
-        ebitda = (ebit + da) if (ebit is not None and da is not None) else ebit
-        cash = b["cash"] if b["has_cash"] else None
-        debt = b["debt"] if b["has_debt"] else None
-        net_debt = ((debt or 0.0) - (cash or 0.0)) if (debt is not None or cash is not None) else None
-        ocf = b["ocf"]
-        capex = b["capex"]
-        fcf = (ocf - abs(capex)) if (ocf is not None and capex is not None and not b["is_bank"]) else None
-
-        for ticker in cnpj_to_tickers.get(cnpj, []):
-            results.append(
-                {
-                    "ticker": ticker,
-                    "cnpj": cnpj,
-                    "company_name": b["company_name"] or B3_CVM_COMPANY_MAP.get(ticker, {}).get("name", ticker),
-                    "fiscal_year": yr,
-                    "revenue": round(rev, 3),
-                    "ebitda": round(ebitda, 3) if ebitda is not None else None,
-                    "net_income": round(ni, 3),
-                    "total_assets": round(b["total_assets"], 3) if b["total_assets"] is not None else None,
-                    "cash_and_equiv": round(cash, 3) if cash is not None else None,
-                    "total_debt": round(debt, 3) if debt is not None else None,
-                    "net_debt": round(net_debt, 3) if net_debt is not None else None,
-                    "equity": round(b["equity"], 3) if b["equity"] is not None else None,
-                    "operating_cash_flow": round(ocf, 3) if ocf is not None else None,
-                    "capex": round(abs(capex), 3) if capex is not None else None,
-                    "free_cash_flow": round(fcf, 3) if fcf is not None else None,
-                    "dividends_paid": round(abs(b["dividends"]), 3) if b["dividends"] is not None else None,
-                    "shares": b["shares"],
-                    "net_income_parent": round(b["net_income_parent"], 3) if b["net_income_parent"] is not None else None,
-                    "equity_parent": round(b["equity"] - b["minority_equity"], 3) if b["equity"] is not None else None,
-                }
-            )
+        for ticker in cnpj_to_tickers[cnpj]:
+            name = b["company_name"] or B3_CVM_COMPANY_MAP.get(ticker, {}).get("name", ticker)
+            results.append({"ticker": ticker, "cnpj": cnpj, "company_name": name, "fiscal_year": yr, **bucket_figures(b)})
     return results
 
 
@@ -658,6 +652,8 @@ def sync_cvm_open_data(
     include_fiis: bool = True,
 ) -> CvmSyncResponse:
     """Download and cache official CVM Dados Abertos ZIP packages on demand."""
+    from app.services.cvm_quarterly import sync_quarterly  # it builds on this module
+
     today = date.today()
     target_years = years or [today.year - 2, today.year - 1]
     warnings: list[str] = []
@@ -672,6 +668,7 @@ def sync_cvm_open_data(
     fii_saved = 0
     synced_tickers: set[str] = set()
     synced_fiis: set[str] = set()
+    quarterly: set[str] = set()
 
     with httpx.Client(timeout=25.0, headers=CVM_HEADERS, follow_redirects=True) as client:
         if include_dfp:
@@ -696,6 +693,9 @@ def sync_cvm_open_data(
                             synced_tickers.update(tks)
                     except Exception as exc:
                         warnings.append(f"CVM DFP {yr} indisponível ({type(exc).__name__}).")
+
+                # After the annual reports: the last 12 months start from them
+                quarterly.update(sync_quarterly(db, client, cnpj_to_tks, today, warnings))
 
         if include_fiis:
             fii_cnpj_to_tks: dict[str, list[str]] = {}
@@ -724,6 +724,7 @@ def sync_cvm_open_data(
     return CvmSyncResponse(
         dfp_rows_saved=dfp_saved,
         fii_rows_saved=fii_saved,
+        quarterly_saved=len(quarterly),
         synced_tickers=sorted(synced_tickers),
         synced_fiis=sorted(synced_fiis),
         warnings=warnings,

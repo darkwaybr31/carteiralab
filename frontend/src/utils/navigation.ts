@@ -13,6 +13,7 @@ export type PageKey =
   | 'screener'
   | 'valuation'
   | 'checklists'
+  | 'announcements'
   | 'news'
   | 'ips'
   | 'journal'
@@ -83,6 +84,7 @@ export const NAV_AREAS: NavArea[] = [
       { key: 'screener', path: '/pesquisa/screener', label: 'Screener', keywords: 'raio-x fundamentos indicadores cvm estudos' },
       { key: 'valuation', path: '/pesquisa/valuation', label: 'Valuation', keywords: 'graham bazin gordon fcd dcf preço justo' },
       { key: 'checklists', path: '/pesquisa/teses', label: 'Teses e preço-teto', keywords: 'checklist estudo' },
+      { key: 'announcements', path: '/pesquisa/comunicados', label: 'Comunicados', keywords: 'cvm fatos relevantes avisos acionistas documentos oficiais' },
       { key: 'news', path: '/pesquisa/noticias', label: 'Notícias', keywords: 'mercado manchetes' },
     ],
   },

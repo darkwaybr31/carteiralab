@@ -661,6 +661,7 @@ export interface CvmSyncStatus {
 export interface CvmSyncResponse {
   dfp_rows_saved: number;
   fii_rows_saved: number;
+  quarterly_saved: number;
   synced_tickers: string[];
   synced_fiis: string[];
   warnings: string[];
@@ -1594,6 +1595,36 @@ export interface AlertRuleCreate {
   rule_type: AlertRuleType;
   threshold: number;
   label: string;
+}
+
+export type AnnouncementCategory = 'fato_relevante' | 'comunicado' | 'aviso' | 'proventos' | 'calendario';
+
+export interface Announcement {
+  id: number;
+  tickers: string[];
+  company: string;
+  category: AnnouncementCategory;
+  subject: string;
+  delivered_on: string;
+  url: string;
+}
+
+export interface Announcements {
+  items: Announcement[];
+  total: number;
+  latest_on: string | null;
+}
+
+/** In R$ billions. */
+export interface QuarterResult {
+  ticker: string;
+  reference_date: string;
+  quarter_revenue: number | null;
+  quarter_revenue_before: number | null;
+  quarter_net_income: number | null;
+  quarter_net_income_before: number | null;
+  revenue_12m: number;
+  net_income_12m: number;
 }
 
 export interface Redemption {

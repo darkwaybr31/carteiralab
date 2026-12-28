@@ -203,6 +203,44 @@ class CvmStatementCache(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class CvmQuarterCache(Base):
+    """Last quarterly report (ITR) of each company, in R$ billions, with the last 12 months already added up."""
+
+    __tablename__ = "cvm_quarter_cache"
+
+    ticker: Mapped[str] = mapped_column(String(24), primary_key=True)
+    reference_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # Quarter alone, and the same quarter of the previous year
+    quarter_revenue: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quarter_revenue_before: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quarter_net_income: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quarter_net_income_before: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Last 12 months; same names as CvmStatementCache
+    revenue: Mapped[float] = mapped_column(Float, nullable=False)
+    ebitda: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_income: Mapped[float] = mapped_column(Float, nullable=False)
+    net_income_parent: Mapped[float | None] = mapped_column(Float, nullable=True)
+    dividends_paid: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Balance on the reference date
+    net_debt: Mapped[float | None] = mapped_column(Float, nullable=True)
+    equity_parent: Mapped[float | None] = mapped_column(Float, nullable=True)
+    shares: Mapped[float | None] = mapped_column(Float, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CvmAnnouncement(Base):
+    """Material facts, notices and dividend reports filed by companies at CVM (IPE)."""
+
+    __tablename__ = "cvm_announcements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cnpj: Mapped[str] = mapped_column(String(14), index=True, nullable=False)
+    category: Mapped[str] = mapped_column(String(24), nullable=False)
+    subject: Mapped[str] = mapped_column(String(400), nullable=False)
+    delivered_on: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    url: Mapped[str] = mapped_column(String(400), unique=True, nullable=False)
+
+
 class CvmFiiCache(Base):
     """Official monthly FII indicators cached from CVM Dados Abertos (Informe Mensal)."""
 

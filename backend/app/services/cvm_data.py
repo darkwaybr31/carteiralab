@@ -16,6 +16,7 @@ import zipfile
 import httpx
 from sqlalchemy.orm import Session
 
+from app.market_db import b3_registry
 from app.models import Asset, CvmFiiCache, CvmStatementCache
 from app.schemas import (
     CvmFiiOfficialOut,
@@ -34,7 +35,7 @@ CVM_DFP_URL = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_a
 CVM_FII_URL = "https://dados.cvm.gov.br/dados/FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_{year}.zip"
 
 MAX_UNCOMPRESSED_BYTES = 1_500_000_000
-SMALLEST_REAL_SHARE_COUNT = 100_000_000  # every mapped company has far more shares than this
+USUAL_SHARE_COUNT = 100_000_000
 
 # Curated CNPJ mapping (digits-only) for major B3 equities -> primary ticker
 B3_CVM_COMPANY_MAP: dict[str, dict[str, str]] = {
@@ -94,6 +95,27 @@ B3_CVM_FII_MAP: dict[str, dict[str, str]] = {
 }
 
 
+COMPANY_KINDS = ("acao", "unit")
+
+
+def _registered(curated: dict[str, dict[str, str]], is_company: bool) -> dict[str, dict[str, str]]:
+    listed = {
+        ticker: {"cnpj": cnpj, "name": name}
+        for ticker, (kind, cnpj, name) in b3_registry().items()
+        if cnpj and (kind in COMPANY_KINDS) == is_company
+    }
+    return {**listed, **curated}
+
+
+def company_map() -> dict[str, dict[str, str]]:
+    """Every B3 company with a known CNPJ: the ones below, plus the ones of the catalogue once it is downloaded."""
+    return _registered(B3_CVM_COMPANY_MAP, True)
+
+
+def fund_map() -> dict[str, dict[str, str]]:
+    return _registered(B3_CVM_FII_MAP, False)
+
+
 def _clean_cnpj(raw: str | None) -> str:
     return re.sub(r"\D+", "", raw or "")
 
@@ -140,12 +162,25 @@ def _open_zip(zip_bytes: bytes) -> zipfile.ZipFile:
 
 
 def _shares_outstanding(row: dict) -> float | None:
-    """Issued shares minus treasury stock. Some companies report thousands and nothing in the file says so."""
+    """Issued shares minus treasury stock, as reported."""
     issued = _parse_cvm_float(row.get("QT_ACAO_TOTAL_CAP_INTEGR"))
     if not issued:
         return None
     shares = issued - (_parse_cvm_float(row.get("QT_ACAO_TOTAL_TESOURO")) or 0.0)
-    return shares * 1000.0 if issued < SMALLEST_REAL_SHARE_COUNT else shares
+    return shares
+
+
+def real_shares(reported: float | None, assets_bn: float | None) -> float | None:
+    """Some companies report thousands of shares, and nothing in the file says so: their size gives it away.
+
+    With R$ 1,000 or more of assets behind each one of a few shares, or R$ 10,000 in any case, they are thousands.
+    """
+    if not reported:
+        return None
+    if not assets_bn:
+        return reported * 1000.0 if reported < USUAL_SHARE_COUNT else reported
+    per_share = assets_bn * 1e9 / reported
+    return reported * 1000.0 if per_share > 10_000 or (per_share > 1_000 and reported < 20_000_000) else reported
 
 
 def _scale_to_billions(val: float | None, escala: str | None) -> float | None:
@@ -157,7 +192,7 @@ def _scale_to_billions(val: float | None, escala: str | None) -> float | None:
     return val / 1e9
 
 
-STATEMENT_KINDS = (("dre", "_DRE_con_"), ("bpa", "_BPA_con_"), ("bpp", "_BPP_con_"), ("dfc", "_DFC_MI_con_"), ("dfc_md", "_DFC_MD_con_"))
+STATEMENT_KINDS = (("dre", "_DRE"), ("bpa", "_BPA"), ("bpp", "_BPP"), ("dfc", "_DFC_MI"), ("dfc_md", "_DFC_MD"))
 
 
 def _new_bucket() -> dict:
@@ -229,8 +264,22 @@ def _accumulate(b: dict, kind: str, cd: str, ds: str, val_b: float) -> None:
 
 
 def iter_statement_rows(zf: zipfile.ZipFile, cnpjs: Collection[str]) -> Iterator[tuple[str, str, dict, float]]:
-    """(kind, cnpj, row, value in R$ billions) of the consolidated statements of the given companies."""
-    for kind, marker in STATEMENT_KINDS:
+    """(kind, cnpj, row, value in R$ billions) of the consolidated statements of the given companies.
+
+    A company without subsidiaries only files the individual ones, which are then used.
+    """
+    consolidated: set[str] = set()
+    for kind, cnpj, row, value in _statement_rows(zf, cnpjs, "_con_"):
+        consolidated.add(cnpj)
+        yield kind, cnpj, row, value
+    alone = set(cnpjs) - consolidated
+    if alone:
+        yield from _statement_rows(zf, alone, "_ind_")
+
+
+def _statement_rows(zf: zipfile.ZipFile, cnpjs: Collection[str], scope: str) -> Iterator[tuple[str, str, dict, float]]:
+    for kind, name in STATEMENT_KINDS:
+        marker = f"{name}{scope}"
         for fname in [n for n in zf.namelist() if marker.lower() in n.lower() and n.lower().endswith(".csv")]:
             with zf.open(fname, "r") as fobj:
                 for row in csv.DictReader(io.TextIOWrapper(fobj, encoding="latin-1", errors="replace"), delimiter=";"):
@@ -288,7 +337,7 @@ def bucket_figures(b: dict) -> dict:
         "capex": round(abs(capex), 3) if capex is not None else None,
         "free_cash_flow": round(fcf, 3) if fcf is not None else None,
         "dividends_paid": round(abs(b["dividends"]), 3) if b["dividends"] is not None else None,
-        "shares": b["shares"],
+        "shares": real_shares(b["shares"], b["total_assets"]),
         # Zero with a profit above it means that the company did not fill in the split
         "net_income_parent": round(b["net_income_parent"], 3) if b["net_income_parent"] else None,
         "equity_parent": round(b["equity"] - b["minority_equity"], 3) if b["equity"] is not None else None,
@@ -658,11 +707,12 @@ def sync_cvm_open_data(
     target_years = years or [today.year - 2, today.year - 1]
     warnings: list[str] = []
 
+    companies, funds = company_map(), fund_map()
     if tickers:
         clean_set = {_clean_b3_ticker(t) for t in tickers}
     else:
         portfolio_tickers = {_clean_b3_ticker(a.ticker) for a in db.query(Asset).all()}
-        clean_set = portfolio_tickers | set(B3_CVM_COMPANY_MAP.keys()) | set(B3_CVM_FII_MAP.keys())
+        clean_set = portfolio_tickers | set(companies) | set(funds)
 
     dfp_saved = 0
     fii_saved = 0
@@ -674,7 +724,7 @@ def sync_cvm_open_data(
         if include_dfp:
             cnpj_to_tks: dict[str, list[str]] = {}
             for tk in clean_set:
-                meta = B3_CVM_COMPANY_MAP.get(tk)
+                meta = companies.get(tk)
                 if meta:
                     cnpj_to_tks.setdefault(meta["cnpj"], []).append(tk)
 
@@ -700,7 +750,7 @@ def sync_cvm_open_data(
         if include_fiis:
             fii_cnpj_to_tks: dict[str, list[str]] = {}
             for tk in clean_set:
-                meta = B3_CVM_FII_MAP.get(tk)
+                meta = funds.get(tk)
                 if meta:
                     fii_cnpj_to_tks.setdefault(meta["cnpj"], []).append(tk)
 

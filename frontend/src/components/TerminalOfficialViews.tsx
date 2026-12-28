@@ -41,9 +41,9 @@ export function TerminalOfficialResults({ data, dark }: { data: EarningsAnalysis
           <p>{data.note}</p>
           {data.needs_cvm_sync && (
             <>
-              <p className="mt-1">Abra o Screener e clique em “Sincronizar CVM”.</p>
-              <a href={pageHref('screener')} className={`mt-3 ${t.link}`}>
-                ABRIR O SCREENER
+              <p className="mt-1">Abra Explorar ativos e clique em “Atualizar balanços (CVM)”.</p>
+              <a href={pageHref('explore')} className={`mt-3 ${t.link}`}>
+                EXPLORAR ATIVOS
               </a>
             </>
           )}

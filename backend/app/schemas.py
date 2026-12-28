@@ -746,7 +746,46 @@ class CatalogStatusOut(BaseModel):
     us: int
     updating: bool
     updated_at: datetime | None = None
+    price_date: date | None = None  # last session of B3
     failed: str | None = None
+
+
+class MarketRowOut(ListedAssetOut):
+    price: float | None = None
+    change_pct: float | None = None  # last session against the one before
+    price_date: date | None = None
+    ex_rights: bool = False  # a dividend or right left the price on this session
+    liquidity: float | None = None  # R$ per session; B3 only
+    pe_ratio: float | None = None
+    pb_ratio: float | None = None
+    ev_ebitda: float | None = None
+    dividend_yield_pct: float | None = None
+    roe_pct: float | None = None
+    net_margin_pct: float | None = None
+    debt_ebitda: float | None = None
+    fundamentals_source: str | None = None
+    weight_pct: float | None = None  # in the portfolio; None when it is not there
+    followed: bool = False
+    search: str = Field(default="", exclude=True)
+
+
+class MarketPageOut(BaseModel):
+    rows: list[MarketRowOut]
+    total: int
+    page: int
+    size: int
+    with_indicators: int
+
+
+class MarketMoversSummary(BaseModel):
+    price_date: date | None = None
+    up: int
+    down: int
+    gainers: list[MarketRowOut]
+    losers: list[MarketRowOut]
+    most_traded: list[MarketRowOut]
+    held: list[MarketRowOut]
+    followed: list[MarketRowOut]
 
 
 class CvmSyncStatusOut(BaseModel):

@@ -68,7 +68,7 @@ def test_no_fabricated_financials_for_any_catalog_company():
     for row in MARKET_UNIVERSE:
         fa = fetch_financial_statements(row["symbol"])
         assert (fa.rows, fa.data_origin, fa.quality_diagnostics) == ([], "unavailable", None), row["symbol"]
-    assert "Sincronizar CVM" in fetch_financial_statements("WEGE3.SA").note
+    assert "Atualizar balanços (CVM)" in fetch_financial_statements("WEGE3.SA").note
 
 
 def test_openbb_v5_provider_resolution_and_symbol_formatting():

@@ -11,6 +11,8 @@ export type PageKey =
   | 'dividends'
   | 'risk'
   | 'taxes'
+  | 'market'
+  | 'explore'
   | 'screener'
   | 'valuation'
   | 'checklists'
@@ -24,7 +26,7 @@ export type PageKey =
   | 'settings'
   | 'openbb';
 
-export type AreaKey = 'carteira' | 'resultados' | 'impostos' | 'pesquisa' | 'planejamento' | 'configuracoes';
+export type AreaKey = 'carteira' | 'resultados' | 'impostos' | 'mercado' | 'planejamento' | 'configuracoes';
 
 export interface NavPage {
   key: PageKey;
@@ -34,8 +36,13 @@ export interface NavPage {
   keywords: string;
 }
 
+/** The two sides of the app: what the user owns and what is out there. */
+export type NavContext = 'carteira' | 'mercado';
+
 export interface NavArea {
   key: AreaKey;
+  /** Null: shared by both sides. */
+  context: NavContext | null;
   label: string;
   /** Fits the bottom bar of a phone. */
   shortLabel: string;
@@ -45,6 +52,7 @@ export interface NavArea {
 export const NAV_AREAS: NavArea[] = [
   {
     key: 'carteira',
+    context: 'carteira',
     label: 'Carteira',
     shortLabel: 'Carteira',
     pages: [
@@ -63,6 +71,7 @@ export const NAV_AREAS: NavArea[] = [
   },
   {
     key: 'resultados',
+    context: 'carteira',
     label: 'Resultados',
     shortLabel: 'Resultados',
     pages: [
@@ -73,6 +82,7 @@ export const NAV_AREAS: NavArea[] = [
   },
   {
     key: 'impostos',
+    context: 'carteira',
     label: 'Impostos',
     shortLabel: 'Impostos',
     pages: [
@@ -80,24 +90,33 @@ export const NAV_AREAS: NavArea[] = [
     ],
   },
   {
-    key: 'pesquisa',
-    label: 'Pesquisa',
-    shortLabel: 'Pesquisa',
+    key: 'mercado',
+    context: 'mercado',
+    label: 'Mercado',
+    shortLabel: 'Mercado',
     pages: [
-      { key: 'screener', path: '/pesquisa/screener', label: 'Screener', keywords: 'raio-x fundamentos indicadores cvm estudos' },
-      { key: 'valuation', path: '/pesquisa/valuation', label: 'Valuation', keywords: 'graham bazin gordon fcd dcf preço justo' },
-      { key: 'checklists', path: '/pesquisa/teses', label: 'Teses e preço-teto', keywords: 'checklist estudo' },
-      { key: 'announcements', path: '/pesquisa/comunicados', label: 'Comunicados', keywords: 'cvm fatos relevantes avisos acionistas documentos oficiais' },
-      { key: 'news', path: '/pesquisa/noticias', label: 'Notícias', keywords: 'mercado manchetes' },
+      { key: 'market', path: '/mercado', label: 'Visão do mercado', keywords: 'altas baixas pregão bolsa hoje acompanhando lista estrela' },
+      {
+        key: 'explore',
+        path: '/mercado/explorar',
+        label: 'Explorar ativos',
+        keywords: 'screener filtro b3 eua ações fiis etfs bdrs p/l dividend yield indicadores todos',
+      },
+      { key: 'screener', path: '/mercado/raio-x', label: 'Raio-x', keywords: 'screener fundamentos qualidade pilares cvm estudos' },
+      { key: 'valuation', path: '/mercado/valuation', label: 'Valuation', keywords: 'graham bazin gordon fcd dcf preço justo' },
+      { key: 'announcements', path: '/mercado/comunicados', label: 'Comunicados', keywords: 'cvm fatos relevantes avisos acionistas documentos oficiais' },
+      { key: 'news', path: '/mercado/noticias', label: 'Notícias', keywords: 'manchetes' },
     ],
   },
   {
     key: 'planejamento',
+    context: 'carteira',
     label: 'Planejamento',
     shortLabel: 'Planejar',
     pages: [
       { key: 'goals', path: '/planejamento/metas', label: 'Metas', keywords: 'objetivo reserva de emergência prazo aporte mensal casa' },
       { key: 'ips', path: '/planejamento/politica', label: 'Política (IPS)', keywords: 'governança regras aderência constituição tear-sheet' },
+      { key: 'checklists', path: '/planejamento/teses', label: 'Teses e preço-teto', keywords: 'checklist estudo' },
       { key: 'journal', path: '/planejamento/diario', label: 'Diário de decisões', keywords: 'governança pre-mortem revisão' },
       { key: 'alerts', path: '/planejamento/alertas', label: 'Alertas', keywords: 'governança aviso preço' },
       { key: 'simulator', path: '/planejamento/simulador', label: 'Simulador', keywords: 'fire independência monte carlo futuro aposentadoria' },
@@ -105,6 +124,7 @@ export const NAV_AREAS: NavArea[] = [
   },
   {
     key: 'configuracoes',
+    context: null,
     label: 'Configurações',
     shortLabel: 'Mais',
     pages: [
@@ -127,6 +147,15 @@ export type Route =
   | { kind: 'asset'; ticker: string }
   | ({ kind: 'terminal'; symbol: string | null; fn: string | null } & TerminalView);
 
+/** Addresses that changed: bookmarks keep working. */
+const MOVED: Record<string, string> = {
+  '/pesquisa/screener': '/mercado/raio-x',
+  '/pesquisa/valuation': '/mercado/valuation',
+  '/pesquisa/teses': '/planejamento/teses',
+  '/pesquisa/comunicados': '/mercado/comunicados',
+  '/pesquisa/noticias': '/mercado/noticias',
+};
+
 function decode(part: string): string {
   try {
     return decodeURIComponent(part);
@@ -138,7 +167,8 @@ function decode(part: string): string {
 /** Null when the address does not exist. */
 export function parseHash(hash: string): Route | null {
   const [rawPath, query = ''] = hash.replace(/^#/, '').split('?');
-  const path = rawPath.replace(/\/+$/, '');
+  const typed = rawPath.replace(/\/+$/, '');
+  const path = MOVED[typed] ?? typed;
   if (path === '/terminal' || path.startsWith('/terminal/')) {
     const [symbol = '', fn = ''] = path.split('/').slice(2).map(decode);
     const view = new URLSearchParams(query);

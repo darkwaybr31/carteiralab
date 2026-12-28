@@ -55,11 +55,13 @@ A configuração local do OpenBB v5 fica em `openbb.toml`. Provedores v5 suporta
 - O menu lateral mostra todas as telas; no celular, as áreas ficam na barra inferior.
 - Clicar no código de um ativo abre a página dele: posição, preço, extrato, indicadores, tese, alertas, diário e notícias.
 - **Catálogo de ativos:** ao iniciar, o app baixa por trás a lista de tudo o que é negociado na B3 e nas bolsas dos EUA (cerca de 13,7 mil ativos) e a renova a cada 7 dias. Fica em `backend/data/mercado.db`, separado da carteira e fora dos backups. A situação aparece em **Configurações**.
+- **Carteira e Mercado:** o menu tem dois lados. *Carteira* reúne o que é seu; *Mercado*, o que existe lá fora. Cada ativo mostra se está na carteira, se você o acompanha (estrela) ou se está fora.
+- **Explorar ativos** filtra a B3 inteira por tipo, liquidez, P/L, P/VP, yield e ROE. **Atualizar balanços (CVM)** baixa os dados de todas as empresas e FIIs. Preços: arquivo oficial da B3, renovado ao iniciar o app; nos EUA, só os ativos que estão na tela.
 - **Ctrl+K** busca ativos (da carteira e do catálogo), telas e ações. No Terminal, a tecla `/` continua abrindo os comandos.
 - Cada tela tem endereço próprio (ex.: `#/impostos`, `#/terminal/WEGE3.SA/FA`), então F5, Voltar e favoritos funcionam.
 - No Terminal, o endereço guarda também o período, a comparação e o segundo painel (ex.: `?periodo=5A&comparar=^BVSP&painel=FA`).
 - Na linha de comando do Terminal, as setas escolhem uma sugestão, Enter executa, Tab completa e Esc fecha.
-- Para ações da B3, `ERN` mostra os resultados trimestrais e `CN` os comunicados, ambos da CVM (baixe em **Screener → Sincronizar CVM** e em **Comunicados → Buscar novos**).
+- Para ações da B3, `ERN` mostra os resultados trimestrais e `CN` os comunicados, ambos da CVM (baixe em **Mercado → Explorar ativos → Atualizar balanços (CVM)** e em **Comunicados → Buscar novos**).
 
 ## Backup e segurança dos dados
 - Em **Configurações → Backup**, você baixa, salva e restaura todos os dados. As cópias locais ficam em `backend/data/backups/`.

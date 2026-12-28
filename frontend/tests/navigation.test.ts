@@ -14,6 +14,26 @@ test('Every page has its own address and comes back from it', () => {
   }
 });
 
+test('Old addresses of the research area still open the right page', () => {
+  for (const [old, key] of [
+    ['#/pesquisa/screener', 'screener'],
+    ['#/pesquisa/teses?ativo=wege3', 'checklists'],
+    ['#/pesquisa/comunicados/', 'announcements'],
+  ]) {
+    const route = parseHash(old);
+    assert.ok(route?.kind === 'page' && route.page.key === key, old);
+  }
+  assert.ok(parseHash('#/pesquisa/teses?ativo=wege3')?.kind === 'page');
+});
+
+test('Portfolio and market are the two sides of the app', () => {
+  const side = (key: string) => NAV_AREAS.find((a) => a.pages.some((p) => p.key === key))?.context;
+  assert.equal(side('overview'), 'carteira');
+  assert.equal(side('checklists'), 'carteira');
+  assert.equal(side('explore'), 'mercado');
+  assert.equal(side('settings'), null);
+});
+
 test('Every page is drawn by the app', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   for (const page of PAGES) assert.ok(app.includes(`activePage === '${page.key}'`), page.key);

@@ -26,8 +26,9 @@ def zipped(name, text):
     return buffer.getvalue()
 
 
-def paper(ticker, name, spec, bdi="02", market="010", isin="BRXXXXACNOR0", volume=1000.0, day="20261223"):
+def paper(ticker, name, spec, bdi="02", market="010", isin="BRXXXXACNOR0", volume=1000.0, day="20261223", price=10.0):
     line = f"01{day}{bdi}{ticker:<12}{market}{name:<12}{spec:<10}"
+    line = f"{line:<108}{round(price * 100):013d}"
     line = f"{line:<170}{round(volume * 100):018d}"
     return f"{line:<230}{isin:<12}   "
 
@@ -93,7 +94,7 @@ def test_b3_types_come_from_the_exchange(loaded):
 def test_names_identity_and_traded_money(loaded):
     with MarketSession() as db:
         weg, fund = db.get(ListedAsset, "WEGE3.SA"), db.get(ListedAsset, "HGLG11.SA")
-        assert (weg.name, weg.cnpj, weg.volume, weg.last_seen) == ("WEG S.A.", "84429695000111", 1200.0, date(2026, 12, 22))
+        assert (weg.name, weg.cnpj, weg.liquidity, weg.price, weg.last_seen) == ("WEG S.A.", "84429695000111", 600.0, 10.0, date(2026, 12, 22))
         assert (fund.name, fund.cnpj) == ("PÁTRIA LOG FII", "11728688000147")
 
 

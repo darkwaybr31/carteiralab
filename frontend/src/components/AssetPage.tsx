@@ -3,7 +3,7 @@ import { ArrowLeft, LineChart, Pencil, Plus } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   AssetCreatePayload,
-  ListedAsset,
+  MarketRow,
   AlertRuleEvaluated,
   Announcement,
   AssetClass,
@@ -18,9 +18,10 @@ import type {
   StudyChecklistItem,
   TransactionItem,
 } from '../types';
-import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatNative, formatPct, formatQty, safeExternalHref } from '../utils/format';
+import { CLASS_META, formatBRL, formatCompact, formatDateBR, formatDecimal, formatNative, formatPct, formatQty, safeExternalHref } from '../utils/format';
 import { rateLabel } from '../utils/fixedIncome';
 import { assetFromScreener } from '../utils/assets';
+import { Change, FollowButton, priceText } from './MarketBits';
 import { LISTED_FUND_NOTE, assetFromListed, describeListed } from '../utils/listed';
 import { marketSymbol, pageHref, terminalHref } from '../utils/navigation';
 import { resolveTerminalSymbol } from '../utils/terminalCommands';
@@ -125,24 +126,24 @@ export function AssetPage({
   const [details, setDetails] = useState<Details>({});
   const [fundamentals, setFundamentals] = useState<OpenBBFundamentals | null>(null);
   const [adding, setAdding] = useState(false);
-  const [listed, setListed] = useState<ListedAsset | null>(null);
+  const [marketRow, setListed] = useState<MarketRow | null>(null);
+  // BTC is a crypto in the portfolio and an ETF in the US: the same code may be another asset
+  const listed = holding && marketRow?.symbol !== marketSymbol(holding) ? null : marketRow;
 
   useEffect(() => setDetails({}), [ticker]);
 
-  // Outside the portfolio, the catalogue says what the code is
-  const isHeld = !!holding;
+  // The catalogue says what the code is, how it moved and whether the user follows it
   useEffect(() => {
     setListed(null);
-    if (isHeld) return;
     let cancelled = false;
-    api.getListedAsset(ticker).then(
+    api.getMarketRow(ticker).then(
       (found) => !cancelled && setListed(found),
       () => undefined // not in the catalogue
     );
     return () => {
       cancelled = true;
     };
-  }, [ticker, isHeld]);
+  }, [ticker, portfolioVersion]);
 
   // Each block loads by itself: one failure does not empty the page
   useEffect(() => {
@@ -192,18 +193,18 @@ export function AssetPage({
   const money = (v: number | null | undefined) => (v == null ? null : formatNative(v, currency));
   const indicators = (
     [
-      ['P/L', multiple(item?.pe_ratio ?? fundamentals?.pe_ratio)],
-      ['P/VP', multiple(item?.pb_ratio ?? fundamentals?.pb_ratio)],
-      ['Dividend yield', percent(item?.dividend_yield_pct ?? fundamentals?.dividend_yield_pct)],
-      ['ROE', percent(item?.roe_pct ?? fundamentals?.roe_pct)],
-      ['Margem líquida', percent(item?.net_margin_pct)],
+      ['P/L', multiple(item?.pe_ratio ?? fundamentals?.pe_ratio ?? listed?.pe_ratio)],
+      ['P/VP', multiple(item?.pb_ratio ?? fundamentals?.pb_ratio ?? listed?.pb_ratio)],
+      ['Dividend yield', percent(item?.dividend_yield_pct ?? fundamentals?.dividend_yield_pct ?? listed?.dividend_yield_pct)],
+      ['ROE', percent(item?.roe_pct ?? fundamentals?.roe_pct ?? listed?.roe_pct)],
+      ['Margem líquida', percent(item?.net_margin_pct ?? listed?.net_margin_pct)],
       ['Dívida / EBITDA', multiple(item?.debt_ebitda ?? fundamentals?.debt_ebitda)],
       ['Vacância', percent(item?.vacancy_pct)],
       ['Preço justo (Graham)', money(item?.graham_fair_price)],
       ['Preço justo (Bazin)', money(item?.bazin_fair_price)],
     ] as Array<[string, string | null]>
   ).filter((row): row is [string, string] => row[1] !== null);
-  const source = item?.fundamentals_source ?? fundamentals?.provider;
+  const source = item?.fundamentals_source ?? fundamentals?.provider ?? listed?.fundamentals_source;
   const checklist = details.checklist;
 
   const add = async () => {
@@ -245,7 +246,7 @@ export function AssetPage({
             )}
             {(!holding || holding.is_closed) && (
               <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                {holding ? 'Encerrado' : 'Fora da carteira'}
+                {holding ? 'Encerrado' : listed?.followed ? 'Acompanhando' : 'Fora da carteira'}
               </span>
             )}
           </div>
@@ -254,6 +255,13 @@ export function AssetPage({
               {known?.name ?? listed?.name}
               {known && ` · ${known.sector}`}
               {listed && ` · ${describeListed(listed)}`}
+            </p>
+          )}
+          {listed && listed.price !== null && (
+            <p className="mt-1.5 text-xs text-slate-600">
+              {price === null && <strong className="mr-2 text-2xl text-slate-900 tabular-nums">{priceText(listed)}</strong>}
+              No pregão{listed.price_date && ` de ${formatDateBR(listed.price_date)}`}: <Change row={listed} />
+              {listed.liquidity !== null && <> · negocia {formatCompact(listed.liquidity)} de reais por dia</>}
             </p>
           )}
           {listed?.kind === 'fundo' && <p className="mt-1 max-w-xl text-xs text-slate-600">{LISTED_FUND_NOTE}</p>}
@@ -276,6 +284,7 @@ export function AssetPage({
               Ver no Terminal
             </a>
           )}
+          {listed && !holding && <FollowButton row={listed} onChanged={setListed} onNotify={onNotify} withLabel />}
           {holding && (
             <>
               <button type="button" onClick={() => onEditAsset(holding)} className={BUTTON}>
@@ -391,7 +400,7 @@ export function AssetPage({
 
         <div className="min-w-0 space-y-5">
           {!isFixedIncome && assetClass !== 'cripto' && (
-            <Card title="Indicadores" link={item ? { href: pageHref('screener'), label: 'Abrir Screener' } : undefined}>
+            <Card title="Indicadores" link={item ? { href: pageHref('screener'), label: 'Abrir raio-x' } : undefined}>
               {indicators.length > 0 ? (
                 <>
                   <dl className="space-y-2">

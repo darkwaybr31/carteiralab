@@ -920,11 +920,51 @@ export interface ListedAsset {
   asset_class: AssetClass;
 }
 
+export interface MarketRow extends ListedAsset {
+  price: number | null;
+  change_pct: number | null;
+  price_date: string | null;
+  ex_rights: boolean;
+  /** R$ per session; only B3. */
+  liquidity: number | null;
+  pe_ratio: number | null;
+  pb_ratio: number | null;
+  ev_ebitda: number | null;
+  dividend_yield_pct: number | null;
+  roe_pct: number | null;
+  net_margin_pct: number | null;
+  debt_ebitda: number | null;
+  fundamentals_source: string | null;
+  /** Weight in the portfolio; null when the asset is not there. */
+  weight_pct: number | null;
+  followed: boolean;
+}
+
+export interface MarketPageResult {
+  rows: MarketRow[];
+  total: number;
+  page: number;
+  size: number;
+  with_indicators: number;
+}
+
+export interface MarketOverview {
+  price_date: string | null;
+  up: number;
+  down: number;
+  gainers: MarketRow[];
+  losers: MarketRow[];
+  most_traded: MarketRow[];
+  held: MarketRow[];
+  followed: MarketRow[];
+}
+
 export interface CatalogStatus {
   b3: number;
   us: number;
   updating: boolean;
   updated_at: string | null;
+  price_date: string | null;
   failed: string | null;
 }
 

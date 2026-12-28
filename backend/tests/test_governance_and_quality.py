@@ -222,7 +222,7 @@ def test_refresh_downloads_in_parallel_and_keeps_failures_apart(db, monkeypatch)
 
 def test_share_count_unit_is_inferred():
     def shares(issued, treasury="0"):
-        return cvm_data._shares_outstanding({"QT_ACAO_TOTAL_CAP_INTEGR": issued, "QT_ACAO_TOTAL_TESOURO": treasury})
+        return cvm_data.real_shares(cvm_data._shares_outstanding({"QT_ACAO_TOTAL_CAP_INTEGR": issued, "QT_ACAO_TOTAL_TESOURO": treasury}), None)
 
     assert shares("4197317998", "1622025") == 4_195_695_973  # WEG, in units
     assert shares("11026869", "345") == 11_026_524_000  # Itaú, in thousands

@@ -38,6 +38,12 @@ const GoalsPage = lazy(() =>
 const GovernancePanel = lazy(() =>
   import('./components/GovernancePanel').then((m) => ({ default: m.GovernancePanel }))
 );
+const ExplorePage = lazy(() =>
+  import('./components/ExplorePage').then((m) => ({ default: m.ExplorePage }))
+);
+const MarketPage = lazy(() =>
+  import('./components/MarketPage').then((m) => ({ default: m.MarketPage }))
+);
 const NewsPanel = lazy(() =>
   import('./components/NewsPanel').then((m) => ({ default: m.NewsPanel }))
 );
@@ -79,7 +85,7 @@ import type {
 } from './types';
 
 import { useRoute } from './hooks/useRoute';
-import { pageHref, terminalHref } from './utils/navigation';
+import { pageHref, terminalHref, type NavContext } from './utils/navigation';
 import { setValuesHidden, valuesHidden } from './utils/privacy';
 
 export default function App() {
@@ -127,6 +133,16 @@ export default function App() {
   }, [darkMode]);
 
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
+
+  // Settings and assets outside the portfolio keep the side of the app where the user was
+  const lastContext = useRef<NavContext>('carteira');
+  const heldAsset = route.kind === 'asset' && summary?.holdings.some((h) => h.ticker.toUpperCase() === route.ticker);
+  const context: NavContext =
+    (route.kind === 'page' ? route.area.context : heldAsset ? 'carteira' : route.kind === 'asset' ? 'mercado' : null) ?? lastContext.current;
+  useEffect(() => {
+    lastContext.current = context;
+  }, [context]);
+
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -468,7 +484,7 @@ export default function App() {
       >
         Pular para o conteúdo
       </a>
-      <Sidebar activePage={activePage} badges={badges} />
+      <Sidebar activePage={activePage} badges={badges} context={context} />
 
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
@@ -643,6 +659,10 @@ export default function App() {
               />
             )}
 
+            {activePage === 'market' && <MarketPage portfolioVersion={version} onNotify={showToast} />}
+
+            {activePage === 'explore' && <ExplorePage portfolioVersion={version} onNotify={showToast} />}
+
             {activePage === 'home' && (
               <HomePage
                 summary={summary}
@@ -798,7 +818,7 @@ export default function App() {
       </main>
       </div>
 
-      <BottomBar activeArea={route.kind === 'page' ? route.area.key : 'carteira'} badges={badges} />
+      <BottomBar activeArea={route.kind === 'page' ? route.area.key : context} badges={badges} />
       {palette}
 
       {/* Modals */}

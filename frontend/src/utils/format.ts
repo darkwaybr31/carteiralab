@@ -25,6 +25,12 @@ export function formatDecimal(value: number, decimals = 2): string {
   return value.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
+/** Public amounts in reais: 850 mil, 12,3 mi, 1,5 bi. */
+export function formatCompact(value: number): string {
+  const [scaled, unit] = value >= 1e9 ? [value / 1e9, 'bi'] : value >= 1e6 ? [value / 1e6, 'mi'] : [value / 1e3, 'mil'];
+  return `${scaled.toLocaleString('pt-BR', { maximumFractionDigits: scaled < 100 ? 1 : 0 })} ${unit}`;
+}
+
 export function formatNative(value: number, currency: string): string {
   const code = (currency || 'BRL').trim().toUpperCase();
   if (code === 'BRL') {

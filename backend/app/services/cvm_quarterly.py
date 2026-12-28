@@ -19,6 +19,7 @@ from app.services.cvm_data import (
     bucket_figures,
     iter_share_counts,
     iter_statement_rows,
+    real_shares,
 )
 
 CVM_ITR_URL = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/ITR/DADOS/itr_cia_aberta_{year}.zip"
@@ -57,7 +58,7 @@ def parse_itr_zip_bytes(zip_bytes: bytes, cnpjs: set[str]) -> dict[str, dict]:
             "reference_date": date.fromisoformat(last),
             "from_january": bool(year_starts) and min(year_starts)[4:] == "-01-01",
             "balance": bucket_figures(balance) if balance else None,
-            "shares": shares.get((cnpj, last)),
+            "shares": real_shares(shares.get((cnpj, last)), balance["total_assets"] if balance else None),
             "year": figures(True, min),
             "year_before": figures(False, min),
             "quarter": figures(True, max),

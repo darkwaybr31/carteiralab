@@ -175,6 +175,7 @@ def test_version_1_database_gains_the_cvm_columns(tmp_path):
             " VALUES ('WEGE3', '1', 'WEG', 2024, 38, 6.3, 'cvm_dfp', '2026-01-01')"
         )
         conn.execute("ALTER TABLE assets DROP COLUMN rf_tax")  # version 3
+        conn.execute("ALTER TABLE transactions DROP COLUMN broker")  # version 4
         conn.execute("PRAGMA user_version = 1")
     conn.close()
     backups = []

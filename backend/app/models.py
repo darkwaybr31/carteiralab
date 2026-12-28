@@ -76,6 +76,7 @@ class Transaction(Base):
     fees: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     fx_rate: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
     notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    broker: Mapped[str | None] = mapped_column(String(60), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     asset: Mapped["Asset"] = relationship(back_populates="transactions")

@@ -48,6 +48,7 @@ A configuração local do OpenBB v5 fica em `openbb.toml`. Provedores v5 suporta
 - **Início** reúne pendências (DARFs, eventos não lançados, alertas, vencimentos, cotações antigas) e os próximos 30 dias.
 - **Comunicados** lista fatos relevantes, avisos e proventos entregues à CVM, com link para o documento. **Atualizar** busca os novos.
 - Depois de **Sincronizar CVM**, os indicadores usam os últimos 12 meses dos balanços trimestrais.
+- **Corretoras** mostra o que está em cada instituição. A corretora vem da importação da B3, do formulário de transação ou do preenchimento em lote.
 - **Renda fixa** mostra o valor líquido de IR e IOF de cada título e compara duas ofertas, como CDB e LCI, já com a Lei 15.588/2026.
 - **Ocultar valores** esconde valores e quantidades da carteira; preços de mercado e percentuais continuam visíveis.
 - O menu lateral mostra todas as telas; no celular, as áreas ficam na barra inferior.

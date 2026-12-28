@@ -34,10 +34,15 @@ def _add_fixed_income_tax(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE assets ADD COLUMN rf_tax VARCHAR(16)")
 
 
+def _add_transaction_broker(conn: sqlite3.Connection) -> None:
+    conn.execute("ALTER TABLE transactions ADD COLUMN broker VARCHAR(60)")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline"),  # schema of the first public release
     Migration(2, "cvm per-share figures", _add_cvm_per_share_columns),
     Migration(3, "fixed income taxation", _add_fixed_income_tax),
+    Migration(4, "broker of each transaction", _add_transaction_broker),
 )
 
 

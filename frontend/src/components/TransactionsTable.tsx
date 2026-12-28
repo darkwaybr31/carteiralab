@@ -93,7 +93,8 @@ export function TransactionsTable({ transactions, hideAsset = false, emptyText, 
                     {tx.tx_type === 'split' ? 'Ajuste PM' : formatBRL(tx.total_brl)}
                   </td>
                   <td className="max-w-[200px] truncate px-3 py-3 text-slate-500">
-                    {tx.notes || '—'}
+                    {tx.broker && <div className="font-semibold text-slate-700">{tx.broker}</div>}
+                  {tx.notes || (tx.broker ? '' : '—')}
                   </td>
                   <td className="py-3 pr-5 pl-3 text-right whitespace-nowrap">
                     <button

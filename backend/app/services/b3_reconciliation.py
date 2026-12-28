@@ -12,7 +12,7 @@ import re
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Asset, Transaction
-from app.schemas import B3ReconciliationOut, B3ReconciliationRowOut, MissingCorporateEventOut
+from app.schemas import B3BrokerQuantityOut, B3ReconciliationOut, B3ReconciliationRowOut, MissingCorporateEventOut
 from app.services.b3_importer import (
     Cell,
     _extract_b3_ticker_and_name,
@@ -22,13 +22,13 @@ from app.services.b3_importer import (
     read_xlsx_sheets,
 )
 from app.services.balance import apply_to_quantity, replay_key
+from app.services.brokers import SETTLEMENT_DAYS, broker_names, known_broker, quantity_by_broker
 from app.services.corporate_events import list_missing_events
 from app.services.fiscal import fmt_quantity
 from app.services.fixed_income import calculate_fixed_income_position, count_business_days
 from app.services.market_data import get_indicators_dict
 from app.services.rate_history import load_rate_history
 
-SETTLEMENT_DAYS = 2
 VALUE_TOLERANCE = 0.02  # accrued bonds: the curve of the app is an estimate
 HEADER_SEARCH_ROWS = 12
 _FILE_DATE = re.compile(r"posi[cç][aã]o[-_ ]?(\d{4})[-_]?(\d{2})[-_]?(\d{2})", re.IGNORECASE)
@@ -45,7 +45,7 @@ class _B3Position:
     quantity: float = 0.0
     value_brl: float | None = None
     maturity: date | None = None
-    institutions: set[str] = field(default_factory=set)
+    institutions: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -124,7 +124,8 @@ def _read_statement(raw: bytes) -> _Statement:
                 position.value_brl = (position.value_brl or 0.0) + value
             position.maturity = position.maturity or _parse_br_date(cell("maturity"))
             if cell("institution"):
-                position.institutions.add(str(cell("institution")).strip())
+                name = " ".join(str(cell("institution")).split())
+                position.institutions[name] = position.institutions.get(name, 0.0) + quantity
     if not out.positions and not out.lent:
         raise ValueError(
             "Nenhuma posição encontrada. Use o arquivo Excel de Posição da Área do Investidor da B3 "
@@ -143,6 +144,21 @@ def _replay(transactions: Iterable[Transaction], until: date, settled_only: bool
             continue
         quantity = apply_to_quantity(quantity, tx.tx_type, tx.quantity)
     return quantity
+
+
+def _broker_differences(position: _B3Position, transactions: Iterable[Transaction], day: date) -> list[B3BrokerQuantityOut]:
+    """Quantity at each broker, when the split differs. Without every broker informed there is nothing to compare."""
+    app = quantity_by_broker(transactions, day)
+    if None in app or not app or not position.institutions:
+        return []
+    rows: dict[str, B3BrokerQuantityOut] = {
+        name: B3BrokerQuantityOut(broker=name, b3_quantity=0.0, app_quantity=round(quantity, 6)) for name, quantity in app.items()
+    }
+    for institution, quantity in position.institutions.items():
+        row = rows.setdefault(institution, B3BrokerQuantityOut(broker=institution, b3_quantity=0.0, app_quantity=0.0))
+        row.b3_quantity = round(row.b3_quantity + quantity, 6)
+    # Fractions of a share stay in the app and never reach B3
+    return list(rows.values()) if any(abs(r.b3_quantity - r.app_quantity) >= 1.0 for r in rows.values()) else []
 
 
 def _plain(text: str) -> str:
@@ -203,6 +219,14 @@ def reconcile_b3_position(db: Session, filename: str, raw: bytes, reference: dat
         raise ValueError("A data do extrato não pode ser futura.")
 
     statement = _read_statement(raw)
+    names = broker_names(db)
+    for position in statement.positions.values():
+        # B3 prints the full name of the company; show the one the user already gave it
+        short: dict[str, float] = {}
+        for institution, quantity in position.institutions.items():
+            name = known_broker(institution, names, loose=True) or institution
+            short[name] = short.get(name, 0.0) + quantity
+        position.institutions = short
     assets = db.query(Asset).options(selectinload(Asset.transactions)).order_by(Asset.ticker).all()
     events: dict[int, list[MissingCorporateEventOut]] = {}
     for event in list_missing_events(db):
@@ -230,7 +254,13 @@ def reconcile_b3_position(db: Session, filename: str, raw: bytes, reference: dat
         )
         if status == "quantidade" and position is None:
             status, note = "so_app", "Não está no extrato da B3: pode faltar uma venda, ou o ativo está fora da B3."
-        rows.append(_row(asset, position, asset.ticker, b3, app, status, note, event))
+        row = _row(asset, position, asset.ticker, b3, app, status, note, event)
+        if status == "ok" and position is not None and ticker not in statement.lent:
+            row.by_broker = _broker_differences(position, asset.transactions, day)
+            if row.by_broker:
+                row.status = "corretora"
+                row.note = "O total confere, mas a divisão entre corretoras é diferente. Ajuste a corretora dos lançamentos."
+        rows.append(row)
 
     indicators, _, _ = get_indicators_dict(db)
     cdi, ipca = indicators["CDI_ANNUAL"], indicators["IPCA_ANNUAL"]
@@ -253,7 +283,7 @@ def reconcile_b3_position(db: Session, filename: str, raw: bytes, reference: dat
             note = "Parece direito ou recibo de subscrição: vira ação ou cota depois, ou expira."
         rows.append(_row(None, position, position.ticker, position.quantity, 0.0, "so_b3", note, None))
 
-    order = {"quantidade": 0, "so_b3": 1, "so_app": 2, "valor": 3, "em_liquidacao": 4, "ok": 5}
+    order = {"quantidade": 0, "so_b3": 1, "so_app": 2, "valor": 3, "corretora": 4, "em_liquidacao": 5, "ok": 6}
     rows.sort(key=lambda r: (order[r.status], r.ticker))
     if statement.ignored_sheets:
         warnings.append(f"Abas ignoradas, sem tabela de posições: {', '.join(statement.ignored_sheets)}.")

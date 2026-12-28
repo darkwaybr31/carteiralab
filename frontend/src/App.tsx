@@ -20,6 +20,9 @@ const AnnouncementsPage = lazy(() =>
 const AssetPage = lazy(() =>
   import('./components/AssetPage').then((m) => ({ default: m.AssetPage }))
 );
+const BrokersPage = lazy(() =>
+  import('./components/BrokersPage').then((m) => ({ default: m.BrokersPage }))
+);
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
@@ -438,6 +441,7 @@ export default function App() {
           <TransactionModal
             holdings={summary.holdings}
             usdBrl={summary.indicators.usd_brl}
+            transactions={transactions}
             prefill={txPrefill}
             onClose={() => {
               setTxModalOpen(false);
@@ -670,6 +674,8 @@ export default function App() {
               </>
             )}
 
+            {activePage === 'brokers' && <BrokersPage portfolioVersion={version} onChanged={loadAll} onNotify={showToast} />}
+
             {activePage === 'fixed_income' && <FixedIncomePage portfolioVersion={version} />}
 
             {activePage === 'rebalance' && (
@@ -829,6 +835,7 @@ export default function App() {
               // The statement has no trade price either: both come from the trade note
               unit_price: row.suggested_type === 'buy' || row.suggested_type === 'sell' ? undefined : 0,
               blank_price: true,
+              broker: row.institutions.length === 1 ? row.institutions[0] : undefined,
               notes: 'Ajuste após conferência com a B3',
             });
             setTxModalOpen(true);
@@ -840,6 +847,7 @@ export default function App() {
         <TransactionModal
           holdings={summary.holdings}
           usdBrl={summary.indicators.usd_brl}
+          transactions={transactions}
           prefill={txPrefill}
           editing={editingTx}
           onUpdate={handleUpdateTransaction}

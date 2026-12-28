@@ -6,6 +6,7 @@ export type PageKey =
   | 'transactions'
   | 'rebalance'
   | 'fixed_income'
+  | 'brokers'
   | 'performance'
   | 'dividends'
   | 'risk'
@@ -55,6 +56,7 @@ export const NAV_AREAS: NavArea[] = [
         label: 'Renda fixa',
         keywords: 'cdb lci lca cri cra tesouro líquido ir iof comparar isento',
       },
+      { key: 'brokers', path: '/carteira/corretoras', label: 'Corretoras', keywords: 'instituição banco custódia onde está' },
       { key: 'rebalance', path: '/carteira/aporte', label: 'Aporte', keywords: 'rebalanceamento comprar sugestão' },
     ],
   },

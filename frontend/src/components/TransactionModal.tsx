@@ -18,11 +18,14 @@ export interface TransactionPrefill {
   /** Leave the price empty instead of suggesting the current quote. */
   blank_price?: boolean;
   notes?: string;
+  broker?: string;
 }
 
 interface TransactionModalProps {
   holdings: HoldingPosition[];
   usdBrl: number;
+  /** Used to suggest the broker. */
+  transactions: TransactionItem[];
   prefill?: TransactionPrefill | null;
   editing?: TransactionItem | null;
   onClose: () => void;
@@ -30,9 +33,17 @@ interface TransactionModalProps {
   onUpdate?: (txId: number, payload: TransactionUpdatePayload) => Promise<void>;
 }
 
+/** Broker of the last transaction of the asset, or the only one in use. */
+function suggestBroker(transactions: TransactionItem[], assetId: number): string {
+  const informed = transactions.filter((t) => t.broker); // newest first
+  const names = new Set(informed.map((t) => t.broker));
+  return informed.find((t) => t.asset_id === assetId)?.broker ?? (names.size === 1 ? informed[0].broker : null) ?? '';
+}
+
 export function TransactionModal({
   holdings,
   usdBrl,
+  transactions,
   prefill: initialPrefill,
   editing,
   onClose,
@@ -67,6 +78,10 @@ export function TransactionModal({
     editing?.tx_type === 'jcp' ? String(editing.fees) : null
   );
   const [fxRate, setFxRate] = useState<string>(String(editing?.fx_rate ?? usdBrl));
+  // Null until typed, so the suggestion follows the chosen asset
+  const [typedBroker, setTypedBroker] = useState<string | null>(editing ? editing.broker ?? '' : initialPrefill?.broker ?? null);
+  const broker = typedBroker ?? suggestBroker(transactions, assetId);
+  const brokerNames = [...new Set(transactions.map((t) => t.broker).filter((b): b is string => !!b))].sort();
   const [notes, setNotes] = useState<string>(prefill?.notes ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +149,7 @@ export function TransactionModal({
             : Number(fees) || 0,
         fx_rate: isUsd ? Number(fxRate) || usdBrl : 1.0,
         notes: notes.trim() || null,
+        broker: txType === 'split' ? null : broker.trim() || null,
       };
       if (editing && onUpdate) {
         await onUpdate(editing.id, payload);
@@ -307,6 +323,26 @@ export function TransactionModal({
               </div>
             )}
           </div>
+
+          {txType !== 'split' && (
+            <div>
+              <label htmlFor="transaction-modal-9" className="block text-xs font-semibold text-slate-700">Corretora (opcional)</label>
+              <input id="transaction-modal-9"
+                type="text"
+                list="transaction-brokers"
+                maxLength={60}
+                value={broker}
+                onChange={(e) => setTypedBroker(e.target.value)}
+                placeholder="Ex: XP, Inter, BTG"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+              />
+              <datalist id="transaction-brokers">
+                {brokerNames.map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
+            </div>
+          )}
 
           <div>
             <label htmlFor="transaction-modal-8" className="block text-xs font-semibold text-slate-700">Observação</label>

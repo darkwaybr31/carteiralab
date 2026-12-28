@@ -93,6 +93,7 @@ export interface TransactionItem {
   total_native: number;
   total_brl: number;
   notes: string | null;
+  broker: string | null;
   price_warning: string | null;
 }
 
@@ -171,7 +172,7 @@ export interface AssetUpdatePayload {
   last_price?: number | null;
 }
 
-export type B3ReconciliationStatus = 'ok' | 'em_liquidacao' | 'quantidade' | 'so_b3' | 'so_app' | 'valor';
+export type B3ReconciliationStatus = 'ok' | 'em_liquidacao' | 'quantidade' | 'so_b3' | 'so_app' | 'valor' | 'corretora';
 
 export interface B3ReconciliationRow {
   ticker: string;
@@ -179,6 +180,7 @@ export interface B3ReconciliationRow {
   asset_id: number | null;
   is_bond: boolean;
   institutions: string[];
+  by_broker: Array<{ broker: string | null; b3_quantity: number; app_quantity: number }>;
   b3_quantity: number;
   app_quantity: number;
   difference: number;
@@ -223,6 +225,7 @@ export interface TransactionUpdatePayload {
   fees: number;
   fx_rate: number;
   notes?: string | null;
+  broker?: string | null;
 }
 
 export type PerformancePeriod = '3m' | '6m' | '1y' | 'ytd' | 'all';
@@ -682,6 +685,7 @@ export interface B3ImportRow {
   total_brl: number;
   notes: string | null;
   raw_movement: string | null;
+  broker: string | null;
   is_duplicate: boolean;
   asset_exists: boolean;
   warning: string | null;
@@ -1625,6 +1629,20 @@ export interface QuarterResult {
   quarter_net_income_before: number | null;
   revenue_12m: number;
   net_income_12m: number;
+}
+
+export interface BrokerGroup {
+  /** Null: not informed. */
+  broker: string | null;
+  value_brl: number;
+  weight_pct: number;
+  positions: Array<{ asset_id: number; ticker: string; asset_class: AssetClass; quantity: number; value_brl: number }>;
+}
+
+export interface BrokerReport {
+  brokers: BrokerGroup[];
+  names: string[];
+  missing: Array<{ asset_id: number; ticker: string; name: string; transactions: number }>;
 }
 
 export interface Redemption {

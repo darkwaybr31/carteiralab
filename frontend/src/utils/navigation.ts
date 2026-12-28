@@ -15,8 +15,6 @@ export type PageKey =
   | 'tax_return'
   | 'market'
   | 'explore'
-  | 'screener'
-  | 'valuation'
   | 'checklists'
   | 'announcements'
   | 'news'
@@ -112,7 +110,7 @@ export const NAV_AREAS: NavArea[] = [
     pages: [
       { key: 'goals', path: '/planejamento/metas', label: 'Metas', item: 'Metas', keywords: 'objetivo reserva de emergência prazo aporte mensal casa' },
       { key: 'simulator', path: '/planejamento/simulador', label: 'Simulador', item: 'Metas', keywords: 'fire independência monte carlo futuro aposentadoria' },
-      { key: 'checklists', path: '/planejamento/teses', label: 'Teses e preço-teto', item: 'Teses e decisões', keywords: 'checklist estudo' },
+      { key: 'checklists', path: '/planejamento/teses', label: 'Teses e preço-teto', item: 'Teses e decisões', tab: 'Teses', keywords: 'checklist estudo margem' },
       { key: 'journal', path: '/planejamento/diario', label: 'Diário de decisões', item: 'Teses e decisões', keywords: 'governança pre-mortem revisão' },
       { key: 'ips', path: '/planejamento/politica', label: 'Política de investimento', item: 'Regras e alertas', keywords: 'ips governança regras aderência constituição tear-sheet' },
       { key: 'alerts', path: '/planejamento/alertas', label: 'Alertas', item: 'Regras e alertas', keywords: 'governança aviso preço' },
@@ -129,11 +127,8 @@ export const NAV_AREAS: NavArea[] = [
         path: '/mercado/explorar',
         label: 'Explorar ativos',
         item: 'Explorar',
-        tab: 'Todos os ativos',
-        keywords: 'screener filtro b3 eua ações fiis etfs bdrs p/l dividend yield indicadores todos',
+        keywords: 'screener raio-x valuation filtro b3 eua ações fiis etfs bdrs p/l dividend yield indicadores todos',
       },
-      { key: 'screener', path: '/mercado/raio-x', label: 'Raio-x', item: 'Explorar', keywords: 'screener fundamentos qualidade pilares cvm estudos' },
-      { key: 'valuation', path: '/mercado/valuation', label: 'Valuation', item: 'Explorar', tab: 'Preço justo', keywords: 'graham bazin gordon fcd dcf preço justo' },
       { key: 'announcements', path: '/mercado/comunicados', label: 'Comunicados', item: 'Notícias e comunicados', keywords: 'cvm fatos relevantes avisos acionistas documentos oficiais' },
       { key: 'news', path: '/mercado/noticias', label: 'Notícias', item: 'Notícias e comunicados', keywords: 'manchetes' },
     ],
@@ -171,6 +166,18 @@ export function itemOf(key: PageKey): NavItem {
   return NAV_AREAS.flatMap(navItems).find((item) => item.pages.some((p) => p.key === key)) as NavItem;
 }
 
+/** Parts of the page of an asset. */
+export const ASSET_TABS = [
+  { key: 'resumo', label: 'Resumo' },
+  { key: 'indicadores', label: 'Indicadores' },
+  { key: 'preco', label: 'Preço justo' },
+  { key: 'tese', label: 'Tese' },
+  { key: 'extrato', label: 'Extrato' },
+  { key: 'noticias', label: 'Notícias' },
+] as const;
+
+export type AssetTab = (typeof ASSET_TABS)[number]['key'];
+
 /** What else is on the screen of the Terminal. An empty value means the default of the screen. */
 export interface TerminalView {
   period: string | null;
@@ -181,13 +188,15 @@ export interface TerminalView {
 
 export type Route =
   | { kind: 'page'; area: NavArea; page: NavPage; ticker: string | null }
-  | { kind: 'asset'; ticker: string }
+  | { kind: 'asset'; ticker: string; tab: AssetTab }
   | ({ kind: 'terminal'; symbol: string | null; fn: string | null } & TerminalView);
 
 /** Addresses that changed: bookmarks keep working. */
 const MOVED: Record<string, string> = {
-  '/pesquisa/screener': '/mercado/raio-x',
-  '/pesquisa/valuation': '/mercado/valuation',
+  '/pesquisa/screener': '/mercado/explorar',
+  '/pesquisa/valuation': '/mercado/explorar',
+  '/mercado/raio-x': '/mercado/explorar',
+  '/mercado/valuation': '/mercado/explorar',
   '/pesquisa/teses': '/planejamento/teses',
   '/pesquisa/comunicados': '/mercado/comunicados',
   '/pesquisa/noticias': '/mercado/noticias',
@@ -220,11 +229,14 @@ export function parseHash(hash: string): Route | null {
   }
   if (path.startsWith('/ativo/')) {
     const ticker = decode(path.slice('/ativo/'.length)).trim().toUpperCase();
-    return ticker ? { kind: 'asset', ticker } : null;
+    const tab = new URLSearchParams(query).get('aba');
+    return ticker ? { kind: 'asset', ticker, tab: ASSET_TABS.find((t) => t.key === tab)?.key ?? 'resumo' } : null;
   }
   for (const area of NAV_AREAS) {
     const page = area.pages.find((p) => p.path === path);
-    if (page) return { kind: 'page', area, page, ticker: new URLSearchParams(query).get('ativo')?.toUpperCase() || null };
+    const ticker = new URLSearchParams(query).get('ativo')?.toUpperCase();
+    if (page?.key === 'checklists' && ticker) return { kind: 'asset', ticker, tab: 'tese' }; // each thesis lives with its asset
+    if (page) return { kind: 'page', area, page, ticker: ticker || null };
   }
   return null;
 }
@@ -234,8 +246,8 @@ export function pageHref(key: PageKey, ticker?: string): string {
   return `#${page.path}${ticker ? `?ativo=${encodeURIComponent(ticker)}` : ''}`;
 }
 
-export function assetHref(ticker: string): string {
-  return `#/ativo/${encodeURIComponent(ticker)}`;
+export function assetHref(ticker: string, tab: AssetTab = 'resumo'): string {
+  return `#/ativo/${encodeURIComponent(ticker)}${tab === 'resumo' ? '' : `?aba=${tab}`}`;
 }
 
 /** Symbol used by the price sources. */

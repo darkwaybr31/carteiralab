@@ -22,10 +22,10 @@ export function AnnouncementLink({ item }: { item: Announcement }) {
       href={safeExternalHref(item.url)}
       target="_blank"
       rel="noopener noreferrer"
-      className="font-semibold text-slate-900 underline-offset-2 hover:underline"
+      className="font-medium text-ink underline-offset-2 hover:underline"
     >
       {item.subject}
-      <ExternalLink className="ml-1 inline h-3 w-3 align-baseline text-slate-500" aria-hidden="true" />
+      <ExternalLink className="ml-1 inline h-3 w-3 align-baseline text-muted" aria-hidden="true" />
       <span className="sr-only"> (abre o documento na CVM)</span>
     </a>
   );

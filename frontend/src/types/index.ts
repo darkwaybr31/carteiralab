@@ -825,6 +825,47 @@ export interface TickerLookupResponse {
   found: boolean;
 }
 
+/** The same figure in the other assets of the exchange with enough trading. */
+export interface StudyPeers {
+  count: number;
+  low: number;
+  first_quarter: number;
+  median: number;
+  third_quarter: number;
+  high: number;
+  better_than_pct: number;
+}
+
+export interface StudyIndicator {
+  key: string;
+  label: string;
+  unit: string;
+  value: number;
+  better: 'low' | 'high' | null;
+  from_catalog: boolean;
+  peers: StudyPeers | null;
+}
+
+export interface AssetStudy {
+  ticker: string;
+  asset_class: AssetClass | null;
+  currency: string;
+  price: number | null;
+  price_from_catalog: boolean;
+  source: string | null;
+  from_catalog: boolean;
+  indicators: StudyIndicator[];
+  earnings_per_share: number | null;
+  book_per_share: number | null;
+  dividends_per_share: number | null;
+  growth_hint_pct: number | null;
+  quarters: OfficialQuarterRow[];
+  fund_report: CvmFiiOfficial | null;
+  summary: string | null;
+  strengths: string[];
+  risks: string[];
+}
+
 export interface StudyChecklistItem {
   asset_id: number;
   ticker: string;
@@ -840,6 +881,8 @@ export interface StudyChecklistItem {
   governance_ok: boolean;
   fit_ok: boolean;
   checklist_score: number;
+  /** False until the user answers it. */
+  reviewed: boolean;
   fair_price: number | null;
   margin_of_safety_pct: number | null;
   thesis_notes: string | null;

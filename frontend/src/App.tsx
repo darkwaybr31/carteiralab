@@ -59,8 +59,8 @@ const RebalancerPanel = lazy(() =>
 const RiskPanel = lazy(() =>
   import('./components/RiskPanel').then((m) => ({ default: m.RiskPanel }))
 );
-const ScreenerPanel = lazy(() =>
-  import('./components/ScreenerPanel').then((m) => ({ default: m.ScreenerPanel }))
+const ThesesPage = lazy(() =>
+  import('./components/ThesesPage').then((m) => ({ default: m.ThesesPage }))
 );
 const SimulatorPanel = lazy(() =>
   import('./components/SimulatorPanel').then((m) => ({ default: m.SimulatorPanel }))
@@ -593,6 +593,7 @@ export default function App() {
             {route.kind === 'asset' && (
               <AssetPage
                 ticker={route.ticker}
+                tab={route.tab}
                 holding={summary.holdings.find((h) => h.ticker.toUpperCase() === route.ticker) ?? null}
                 transactions={transactions.filter((tx) => tx.ticker.toUpperCase() === route.ticker)}
                 portfolioVersion={version}
@@ -610,6 +611,7 @@ export default function App() {
                 }}
                 onDeleteTransaction={handleDeleteTransaction}
                 onAddToPortfolio={handleCreateAsset}
+                onThesisSaved={loadAll}
                 onNotify={showToast}
               />
             )}
@@ -729,16 +731,7 @@ export default function App() {
               />
             )}
 
-            {(activePage === 'screener' || activePage === 'valuation' || activePage === 'checklists') && (
-              <ScreenerPanel
-                activeSubTab={activePage}
-                ticker={route.kind === 'page' ? route.ticker : null}
-                onSubTabChange={(next) => navigate(pageHref(next))}
-                portfolioVersion={version}
-                onQuickAddAsset={handleCreateAsset}
-                onChecklistSaved={loadAll}
-              />
-            )}
+            {activePage === 'checklists' && <ThesesPage holdings={summary.holdings} portfolioVersion={version} />}
 
             {activePage === 'settings' && (
               <SettingsPanel

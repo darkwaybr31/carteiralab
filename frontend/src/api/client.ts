@@ -60,6 +60,7 @@ import type {
   SecurityDescription,
   SimulationRequest,
   SimulationResponse,
+  AssetStudy,
   StudyChecklistItem,
   StudyChecklistUpdatePayload,
   LateCharges,
@@ -283,6 +284,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ticker, asset_class }),
     }),
+
+  getAssetStudy: (ticker: string) => request<AssetStudy>(`/study/assets/${encodeURIComponent(ticker)}`),
 
   getChecklists: () => request<StudyChecklistItem[]>('/study/checklists'),
 

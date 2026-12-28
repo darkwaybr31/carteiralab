@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { AllocationTargetItem, AssetClass, ClassBreakdownItem, HoldingPosition, PortfolioSummary, Pulse } from '../types';
 import { formatBRL, formatDecimal, formatNative, formatPct, formatQty, signedBRL, toneOf } from '../utils/format';
-import { pageHref } from '../utils/navigation';
+import { assetHref } from '../utils/navigation';
 import { TickerLink } from './TickerLink';
 import { POSITIONS_LAYOUT } from '../utils/layout';
 import { Layout } from './Layout';
@@ -197,7 +197,7 @@ export function PositionsPage({
           label={`Mais ações para ${h.ticker}`}
           actions={[
             { label: 'Editar ativo', run: () => onEditAsset(h) },
-            { label: 'Tese e preço-teto', run: () => window.location.assign(pageHref('checklists', h.ticker)) },
+            { label: 'Tese e preço-teto', run: () => window.location.assign(assetHref(h.ticker, 'tese')) },
             { label: 'Excluir ativo', run: () => void onDeleteAsset(h.asset_id, h.ticker), danger: true },
           ]}
         />

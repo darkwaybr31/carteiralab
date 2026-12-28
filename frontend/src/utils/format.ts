@@ -33,9 +33,13 @@ export function formatDecimal(value: number, decimals = 2): string {
 
 /** Public amounts in reais: 850 mil, 12,3 mi, 1,5 bi. */
 export function formatCompact(value: number): string {
-  const [scaled, unit] = value >= 1e9 ? [value / 1e9, 'bi'] : value >= 1e6 ? [value / 1e6, 'mi'] : [value / 1e3, 'mil'];
-  return `${scaled.toLocaleString('pt-BR', { maximumFractionDigits: scaled < 100 ? 1 : 0 })} ${unit}`;
+  const size = Math.abs(value);
+  const [scaled, unit] = size >= 1e9 ? [value / 1e9, 'bi'] : size >= 1e6 ? [value / 1e6, 'mi'] : [value / 1e3, 'mil'];
+  return `${scaled.toLocaleString('pt-BR', { maximumFractionDigits: Math.abs(scaled) < 100 ? 1 : 0 })} ${unit}`;
 }
+
+/** Figures of a company or fund: they are public, so privacy mode leaves them. */
+export const formatPublicBRL = (value: number): string => `R$ ${formatCompact(value)}`;
 
 export function formatNative(value: number, currency: string): string {
   const code = (currency || 'BRL').trim().toUpperCase();

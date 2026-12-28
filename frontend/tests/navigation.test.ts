@@ -16,14 +16,17 @@ test('Every page has its own address and comes back from it', () => {
 
 test('Old addresses of the research area still open the right page', () => {
   for (const [old, key] of [
-    ['#/pesquisa/screener', 'screener'],
-    ['#/pesquisa/teses?ativo=wege3', 'checklists'],
+    ['#/pesquisa/screener', 'explore'],
+    ['#/mercado/raio-x', 'explore'],
+    ['#/mercado/valuation', 'explore'],
+    ['#/pesquisa/teses', 'checklists'],
     ['#/pesquisa/comunicados/', 'announcements'],
   ]) {
     const route = parseHash(old);
     assert.ok(route?.kind === 'page' && route.page.key === key, old);
   }
-  assert.ok(parseHash('#/pesquisa/teses?ativo=wege3')?.kind === 'page');
+  // The thesis of an asset is now on its page
+  assert.deepEqual(parseHash('#/pesquisa/teses?ativo=wege3'), { kind: 'asset', ticker: 'WEGE3', tab: 'tese' });
 });
 
 test('The menu has one item for each subject, and no page is left out', () => {
@@ -49,9 +52,10 @@ test('Addresses accept an asset, and unknown ones are refused', () => {
 
 test('Every asset has a page, whatever its name', () => {
   for (const ticker of ['WEGE3', 'CDB BANCO/X 110%', 'BTC']) {
-    assert.deepEqual(parseHash(assetHref(ticker)), { kind: 'asset', ticker });
+    assert.deepEqual(parseHash(assetHref(ticker)), { kind: 'asset', ticker, tab: 'resumo' });
+    assert.deepEqual(parseHash(assetHref(ticker, 'preco')), { kind: 'asset', ticker, tab: 'preco' });
   }
-  assert.deepEqual(parseHash('#/ativo/wege3'), { kind: 'asset', ticker: 'WEGE3' });
+  assert.deepEqual(parseHash('#/ativo/wege3?aba=nada'), { kind: 'asset', ticker: 'WEGE3', tab: 'resumo' });
   assert.equal(parseHash('#/ativo/'), null);
 });
 

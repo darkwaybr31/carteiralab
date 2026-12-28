@@ -1072,10 +1072,64 @@ class StudyChecklistItemOut(BaseModel):
     governance_ok: bool
     fit_ok: bool
     checklist_score: int
+    reviewed: bool = True  # False: the user never answered it
     fair_price: float | None
     margin_of_safety_pct: float | None
     thesis_notes: str | None
     risks_notes: str | None
+
+
+class OfficialQuarterRow(BaseModel):
+    """One quarter alone, in R$ billions, as filed at CVM."""
+
+    reference_date: date
+    revenue: float | None = None
+    net_income: float | None = None
+    net_margin_pct: float | None = None
+    revenue_growth_pct: float | None = None
+    net_income_growth_pct: float | None = None
+
+
+class StudyPeersOut(BaseModel):
+    """The same figure in the other assets of the exchange with enough trading."""
+
+    count: int
+    low: float  # 10% are below
+    first_quarter: float
+    median: float
+    third_quarter: float
+    high: float  # 10% are above
+    better_than_pct: int
+
+
+class StudyIndicatorOut(BaseModel):
+    key: str
+    label: str
+    unit: str
+    value: float
+    better: Literal["low", "high"] | None
+    from_catalog: bool  # fixed text of the app, from January 2025
+    peers: StudyPeersOut | None = None
+
+
+class AssetStudyOut(BaseModel):
+    ticker: str
+    asset_class: str | None = None
+    currency: str = "BRL"
+    price: float | None = None
+    price_from_catalog: bool = False
+    source: str | None = None
+    from_catalog: bool = False
+    indicators: list[StudyIndicatorOut] = []
+    earnings_per_share: float | None = None
+    book_per_share: float | None = None
+    dividends_per_share: float | None = None
+    growth_hint_pct: float | None = None
+    quarters: list[OfficialQuarterRow] = []
+    fund_report: CvmFiiOfficialOut | None = None
+    summary: str | None = None
+    strengths: list[str] = []
+    risks: list[str] = []
 
 
 class SimulationRequest(BaseModel):
@@ -1622,17 +1676,6 @@ class AnalystRevisionRow(BaseModel):
     rating_current: str | None = None
     price_target: float | None = None
     price_target_previous: float | None = None
-
-
-class OfficialQuarterRow(BaseModel):
-    """One quarter alone, in R$ billions, as filed at CVM."""
-
-    reference_date: date
-    revenue: float | None = None
-    net_income: float | None = None
-    net_margin_pct: float | None = None
-    revenue_growth_pct: float | None = None
-    net_income_growth_pct: float | None = None
 
 
 class EarningsAnalysisOut(BaseModel):

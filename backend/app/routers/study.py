@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Asset
 from app.schemas import (
+    AssetStudyOut,
     CvmFiiOfficialOut,
     CvmSyncRequest,
     CvmSyncResponse,
@@ -16,6 +17,7 @@ from app.schemas import (
     ValuationRequest,
     ValuationResponse,
 )
+from app.services.asset_study import build_asset_study
 from app.services.cvm_data import (
     get_cached_cvm_fii,
     get_cvm_sync_status,
@@ -35,6 +37,11 @@ router = APIRouter(prefix="/api/study", tags=["Study & Screener"])
 @router.get("/screener", response_model=list[ScreenerItem])
 def get_screener(db: Session = Depends(get_db)):
     return list_screener_items(db)
+
+
+@router.get("/assets/{ticker}", response_model=AssetStudyOut)
+def get_asset_study(ticker: str, db: Session = Depends(get_db)):
+    return build_asset_study(db, ticker)
 
 
 @router.post("/valuation", response_model=ValuationResponse)

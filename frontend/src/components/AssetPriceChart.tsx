@@ -3,12 +3,13 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import { api } from '../api/client';
 import type { TransactionItem } from '../types';
 import { formatDateBR, formatNative } from '../utils/format';
+import { Choice } from './Ui';
 
 const PERIODS = [
-  { days: 180, label: '6M' },
-  { days: 365, label: '1A' },
-  { days: 1095, label: '3A' },
-];
+  ['180', '6 meses'],
+  ['365', '1 ano'],
+  ['1095', '3 anos'],
+] as const;
 
 interface ChartPoint {
   date: string;
@@ -28,9 +29,9 @@ interface AssetPriceChartProps {
 function TradeMark({ cx, cy, payload }: { cx?: number; cy?: number; payload?: ChartPoint }) {
   if (cx === undefined || cy === undefined || !payload) return null;
   return (
-    <g className="stroke-blue-600 [stroke-linejoin:round]" strokeWidth={2}>
-      {payload.bought && <path d={`M${cx - 5},${cy + 13} L${cx + 5},${cy + 13} L${cx},${cy + 5} Z`} className="fill-blue-600" />}
-      {payload.sold && <path d={`M${cx - 5},${cy - 13} L${cx + 5},${cy - 13} L${cx},${cy - 5} Z`} className="fill-white dark:fill-slate-900" />}
+    <g className="stroke-accent [stroke-linejoin:round]" strokeWidth={2}>
+      {payload.bought && <path d={`M${cx - 5},${cy + 13} L${cx + 5},${cy + 13} L${cx},${cy + 5} Z`} className="fill-accent" />}
+      {payload.sold && <path d={`M${cx - 5},${cy - 13} L${cx + 5},${cy - 13} L${cx},${cy - 5} Z`} className="fill-hero" />}
     </g>
   );
 }
@@ -67,39 +68,21 @@ export function AssetPriceChart({ symbol, currency, transactions, avgPrice }: As
   const price = (v: number) => formatNative(v, currency);
 
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">Preço</h3>
-          <p className="text-[11px] text-slate-500">Fechamentos já ajustados por desdobramentos e bonificações</p>
-        </div>
-        <div className="flex gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="Período do gráfico">
-          {PERIODS.map((p) => (
-            <button
-              key={p.days}
-              type="button"
-              aria-pressed={days === p.days}
-              onClick={() => setDays(p.days)}
-              className={`rounded-lg px-3 py-1 text-xs font-semibold cursor-pointer ${
-                days === p.days ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
+    <section aria-label="Gráfico de preço" className="min-w-0">
+      <div className="flex justify-end">
+        <Choice label="Período do gráfico" value={String(days) as '180' | '365' | '1095'} onChange={(d) => setDays(Number(d))} options={PERIODS} />
       </div>
 
       <div className="mt-3 h-64">
         {points.length > 1 ? (
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={points} margin={{ top: 16, right: 12, left: 4, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="#f1f5f9" />
+              <CartesianGrid vertical={false} stroke="var(--line)" />
               <XAxis
                 dataKey="date"
                 tickFormatter={(d) => `${String(d).slice(5, 7)}/${String(d).slice(2, 4)}`}
                 minTickGap={48}
-                tick={{ fontSize: 11, fill: '#64748b' }}
+                tick={{ fontSize: 12, fill: 'var(--muted)' }}
                 axisLine={false}
                 tickLine={false}
               />
@@ -107,7 +90,7 @@ export function AssetPriceChart({ symbol, currency, transactions, avgPrice }: As
                 domain={['auto', 'auto']}
                 width={76}
                 tickFormatter={(v) => price(Number(v))}
-                tick={{ fontSize: 11, fill: '#64748b' }}
+                tick={{ fontSize: 12, fill: 'var(--muted)' }}
                 axisLine={false}
                 tickLine={false}
               />
@@ -118,15 +101,16 @@ export function AssetPriceChart({ symbol, currency, transactions, avgPrice }: As
                   const trade = [p.bought && 'compra', p.sold && 'venda'].filter(Boolean).join(' e ');
                   return [price(Number(value)), trade ? `Fechamento (${trade})` : 'Fechamento'];
                 }}
-                contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                contentStyle={{ backgroundColor: 'var(--ground)', border: '1px solid var(--line-strong)', borderRadius: 'var(--corner)', fontSize: 14, color: 'var(--ink)' }}
+                itemStyle={{ color: 'var(--ink)' }}
               />
               {avgPrice !== null && (
-                <ReferenceLine y={avgPrice} ifOverflow="extendDomain" stroke="#64748b" strokeWidth={1.5} strokeDasharray="6 4" />
+                <ReferenceLine y={avgPrice} ifOverflow="extendDomain" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="6 4" />
               )}
               <Line
                 dataKey="close"
                 type="linear"
-                stroke="#2563eb"
+                stroke="var(--accent)"
                 strokeWidth={2}
                 isAnimationActive={false}
                 dot={({ key, ...props }) => <TradeMark key={key} {...props} />}
@@ -134,32 +118,33 @@ export function AssetPriceChart({ symbol, currency, transactions, avgPrice }: As
             </LineChart>
           </ResponsiveContainer>
         ) : (
-          <div className="flex h-full items-center justify-center text-xs text-slate-500">
+          <div className="flex h-full items-center justify-center text-body text-muted">
             {closes === null ? 'Carregando preços...' : 'Sem histórico de preços agora. Verifique a conexão e tente de novo.'}
           </div>
         )}
       </div>
 
       {points.length > 1 && (
-        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note text-muted">
           {points.some((p) => p.bought) && (
             <li className="flex items-center gap-1.5">
-              <svg width="12" height="12" aria-hidden="true"><path d="M1,11 L11,11 L6,2 Z" className="fill-blue-600" /></svg>
+              <svg width="12" height="12" aria-hidden="true"><path d="M1,11 L11,11 L6,2 Z" className="fill-accent" /></svg>
               Compra
             </li>
           )}
           {points.some((p) => p.sold) && (
             <li className="flex items-center gap-1.5">
-              <svg width="12" height="12" aria-hidden="true"><path d="M2,2 L10,2 L6,9 Z" className="fill-none stroke-blue-600" strokeWidth={2} /></svg>
+              <svg width="12" height="12" aria-hidden="true"><path d="M2,2 L10,2 L6,9 Z" className="fill-none stroke-accent" strokeWidth={2} /></svg>
               Venda
             </li>
           )}
           {avgPrice !== null && (
             <li className="flex items-center gap-1.5">
-              <svg width="18" height="4" aria-hidden="true"><path d="M0,2 H18" stroke="#64748b" strokeWidth={1.5} strokeDasharray="6 4" /></svg>
+              <svg width="18" height="4" aria-hidden="true"><path d="M0,2 H18" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="6 4" /></svg>
               Seu preço médio: {price(avgPrice)}
             </li>
           )}
+          <li className="ml-auto">Já com desdobramentos e bonificações</li>
         </ul>
       )}
     </section>

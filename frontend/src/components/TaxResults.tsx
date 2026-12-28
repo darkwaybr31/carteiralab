@@ -2,6 +2,7 @@ import type { MonthlyTaxRow, TaxReportResponse } from '../types';
 import { formatAxisBRL, formatBRL, formatDecimal, signedBRL, toneOf } from '../utils/format';
 import { maskText } from '../utils/privacy';
 import { taxMonths } from '../utils/taxYear';
+import { MiniBars } from './MiniBars';
 import { TickerLink } from './TickerLink';
 import { Section } from './Ui';
 
@@ -45,7 +46,11 @@ export function TaxResults({ data }: { data: TaxReportResponse }) {
             ))}
           </dl>
         </div>
-        <ResultBars data={data} />
+        <MiniBars
+          label="Resultado de cada mês"
+          minWidth="28rem"
+          items={taxMonths(data).map((m, i) => ({ label: SHORT[i], value: m.result_brl, text: formatAxisBRL(m.result_brl).replace('R$ ', ''), title: signedBRL(m.result_brl) }))}
+        />
       </section>
 
       <div className="grid grid-cols-1 items-start gap-x-10 gap-y-(--gap) lg:grid-cols-[minmax(0,1fr)_21rem]">
@@ -157,50 +162,5 @@ export function TaxResults({ data }: { data: TaxReportResponse }) {
         </Section>
       )}
     </>
-  );
-}
-
-/** Gains above the line and losses below it. The table has the same numbers. */
-function ResultBars({ data }: { data: TaxReportResponse }) {
-  const months = taxMonths(data);
-  const high = Math.max(0, ...months.map((m) => m.result_brl));
-  const low = Math.min(0, ...months.map((m) => m.result_brl));
-  const span = high - low;
-  // Room for the values above the highest bar and below the lowest one
-  const PLOT = 128;
-  const size = (v: number) => (span > 0 ? (Math.abs(v) / span) * PLOT : 0);
-  const up = size(high);
-  return (
-    <div className="min-w-0 overflow-x-auto">
-      <ul aria-label="Resultado de cada mês" className="grid min-w-md grid-cols-12">
-        {months.map((m, i) => {
-          const value = m.result_brl;
-          const height = value === 0 ? 0 : Math.max(2, size(value));
-          return (
-            <li key={m.month} className="text-center text-note text-muted">
-              <div className="relative" style={{ height: PLOT + 40 }}>
-                <span className="absolute inset-x-0 border-t border-line-strong" style={{ top: up + 20 }} />
-                {value !== 0 && (
-                  <>
-                    <span
-                      className={`absolute inset-x-1 ${value > 0 ? 'rounded-t-xs' : 'rounded-b-xs'}`}
-                      style={{ height, top: value > 0 ? up + 20 - height : up + 21, backgroundColor: value > 0 ? 'var(--map-up)' : 'var(--map-down)' }}
-                    />
-                    <span
-                      className={`absolute inset-x-0 whitespace-nowrap tabular-nums ${toneOf(value)}`}
-                      style={{ top: value > 0 ? up + 1 - height : up + 23 + height }}
-                      title={signedBRL(value)}
-                    >
-                      {formatAxisBRL(value).replace('R$ ', '')}
-                    </span>
-                  </>
-                )}
-              </div>
-              {SHORT[i]}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
   );
 }

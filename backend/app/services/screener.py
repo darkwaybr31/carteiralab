@@ -1109,11 +1109,8 @@ def list_study_checklists(db: Session) -> list[StudyChecklistItemOut]:
     result: list[StudyChecklistItemOut] = []
     for h in summary.holdings:
         ck = existing.get(h.asset_id)
-        moat = ck.moat_ok if ck else True
-        debt = ck.debt_ok if ck else True
-        val = ck.valuation_ok if ck else (h.weight_diff_pct <= 0)
-        gov = ck.governance_ok if ck else True
-        fit = ck.fit_ok if ck else True
+        # Nothing is taken as checked before the user says so
+        moat, debt, val, gov, fit = (ck.moat_ok, ck.debt_ok, ck.valuation_ok, ck.governance_ok, ck.fit_ok) if ck else (False,) * 5
         fair_price = ck.fair_price if ck else None
         risks_notes = ck.risks_notes if ck else None
 
@@ -1138,6 +1135,7 @@ def list_study_checklists(db: Session) -> list[StudyChecklistItemOut]:
                 governance_ok=gov,
                 fit_ok=fit,
                 checklist_score=score,
+                reviewed=ck is not None,
                 fair_price=fair_price,
                 margin_of_safety_pct=mos,
                 thesis_notes=h.thesis_notes,
@@ -1167,7 +1165,7 @@ def upsert_study_checklist(
     ck.risks_notes = payload.risks_notes
     ck.updated_at = now
 
-    if payload.thesis_notes is not None:
+    if "thesis_notes" in payload.model_fields_set:  # empty clears it
         asset.thesis_notes = payload.thesis_notes
 
     db.commit()

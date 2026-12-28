@@ -53,8 +53,8 @@ const MarketPage = lazy(() =>
 const NewsPage = lazy(() =>
   import('./components/NewsPage').then((m) => ({ default: m.NewsPage }))
 );
-const OpenBBTestPanel = lazy(() =>
-  import('./components/OpenBBTestPanel').then((m) => ({ default: m.OpenBBTestPanel }))
+const OpenBBPage = lazy(() =>
+  import('./components/OpenBBPage').then((m) => ({ default: m.OpenBBPage }))
 );
 const PerformancePage = lazy(() =>
   import('./components/PerformancePage').then((m) => ({ default: m.PerformancePage }))
@@ -421,6 +421,7 @@ export default function App() {
           ...THEMES.filter((t) => t.key !== look.theme).map((t) => ({
             label: `Tema ${t.label}`,
             keywords: 'cores aparência paleta',
+            quiet: true,
             icon: <Palette className="h-4 w-4 shrink-0" />,
             run: () => setLook({ ...look, theme: t.key }),
           })),
@@ -489,7 +490,7 @@ export default function App() {
           e.preventDefault(); // the hash is the address of the page
           document.getElementById('conteudo')?.focus();
         }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-xs focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-box focus:bg-action focus:px-3 focus:py-2 focus:text-body focus:text-on-action"
       >
         Pular para o conteúdo
       </a>
@@ -536,7 +537,7 @@ export default function App() {
 
       {/* Toast notification */}
       {toast && (
-        <div className="fixed right-5 bottom-20 z-50 rounded-xl bg-slate-900 lg:bottom-5 px-4 py-3 text-xs font-medium text-white shadow-lg">
+        <div role="status" className="arrive fixed right-5 bottom-20 z-50 max-w-[calc(100vw-2.5rem)] rounded-box bg-action px-4 py-3 text-body font-medium text-on-action shadow-md lg:bottom-5">
           {toast}
         </div>
       )}
@@ -754,7 +755,7 @@ export default function App() {
 
             {activePage === 'appearance' && <AppearancePage value={look} onChange={setLook} />}
 
-            {activePage === 'openbb' && <OpenBBTestPanel />}
+            {activePage === 'openbb' && <OpenBBPage />}
 
             {activePage === 'announcements' && (
               <AnnouncementsPage

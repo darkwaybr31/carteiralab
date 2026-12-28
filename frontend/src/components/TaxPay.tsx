@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { api } from '../api/client';
 import type { DarfMonth, DarfStatus, LateCharges, TaxReportResponse, WithheldMonth } from '../types';
 import { formatBRL, formatDateBR, formatDecimal, signedBRL } from '../utils/format';
+import { localDay } from '../utils/day';
 import { taxMonths, type MonthState, type TaxMonth } from '../utils/taxYear';
 import { Section } from './Ui';
 
@@ -51,11 +52,6 @@ const MONTH_LOOK: Record<MonthState, string> = {
 const SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const monthLabel = (ym: string) => `${ym.slice(5)}/${ym.slice(0, 4)}`;
 const shortMonth = (ym: string) => SHORT[Number(ym.slice(5)) - 1];
-
-const localToday = () => {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-};
 
 const isDue = (d: DarfMonth) => d.open_brl > 0 && d.status !== 'em_apuracao';
 
@@ -303,7 +299,7 @@ function PaymentForm({
   onSave: (payload: Parameters<typeof api.createTaxPayment>[0]) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [paidOn, setPaidOn] = useState(localToday());
+  const [paidOn, setPaidOn] = useState(localDay());
   const [principal, setPrincipal] = useState(darf.open_brl.toFixed(2));
   const [fine, setFine] = useState('0');
   const [interest, setInterest] = useState('0');
@@ -349,7 +345,7 @@ function PaymentForm({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <label>
           <span className="field-label">Data</span>
-          <input autoFocus type="date" required max={localToday()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="field" />
+          <input autoFocus type="date" required max={localDay()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="field" />
         </label>
         {(
           [

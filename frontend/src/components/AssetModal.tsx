@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { useState } from 'react';
 import type {
   AssetClass,
   AssetCreatePayload,
@@ -12,6 +11,7 @@ import type {
 } from '../types';
 import { TAX_LABELS } from '../utils/fixedIncome';
 import { LISTED_FUND_NOTE, assetFromListed, describeListed } from '../utils/listed';
+import { Dialog } from './Dialog';
 import { TickerField } from './TickerField';
 
 interface AssetModalProps {
@@ -49,14 +49,6 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
   const [listed, setListed] = useState<ListedAsset | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   const handleClassChange = (nextClass: AssetClass) => {
     setAssetClass(nextClass);
@@ -124,225 +116,128 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
     }
   };
 
+  const isBond = assetClass === 'renda_fixa';
+  const text = (label: string, value: string, set: (v: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <label className="block">
+      <span className="field-label">{label}</span>
+      <input type="text" value={value} onChange={(e) => set(e.target.value)} className="field" {...extra} />
+    </label>
+  );
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="asset-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
-    >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <h3 id="asset-modal-title" className="text-base font-semibold text-slate-900">
-            {isEdit ? `Editar Ativo — ${editingHolding?.ticker}` : 'Novo Ativo na Carteira'}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar modal de ativo"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-          >
-            <X className="h-5 w-5" />
+    <Dialog
+      title={isEdit ? `Editar ${editingHolding?.ticker}` : 'Novo ativo'}
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="btn">
+            Cancelar
           </button>
+          <button type="submit" disabled={saving} className="btn btn-primary">
+            {saving ? 'Salvando...' : isEdit ? 'Salvar' : 'Cadastrar'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error && (
+          <p role="alert" className="rounded-box bg-warn-soft p-3 text-body text-ink">
+            {error}
+          </p>
+        )}
+        {!isEdit && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="asset-code" className="field-label">
+                  Código
+                </label>
+                <TickerField
+                  id="asset-code"
+                  value={ticker}
+                  disabled={false}
+                  suggest={assetClass !== 'renda_fixa' && assetClass !== 'cripto'}
+                  onChange={(next) => {
+                    setTicker(next);
+                    setListed(null);
+                  }}
+                  onChoose={applyListed}
+                />
+              </div>
+              <label>
+                <span className="field-label">Classe</span>
+                <select value={assetClass} onChange={(e) => handleClassChange(e.target.value as AssetClass)} className="field">
+                  <option value="acoes_br">Ações da B3</option>
+                  <option value="fiis">FIIs</option>
+                  <option value="renda_fixa">Renda fixa</option>
+                  <option value="internacional">Internacional</option>
+                  <option value="cripto">Criptomoedas</option>
+                </select>
+              </label>
+            </div>
+            {listed && (
+              <p role="status" className="text-note text-muted">
+                {listed.ticker}: {describeListed(listed)}. {listed.kind === 'fundo' && LISTED_FUND_NOTE}
+              </p>
+            )}
+          </>
+        )}
+
+        {text('Nome', name, setName, { required: true, placeholder: isBond ? 'CDB Banco X 2029' : '' })}
+
+        {isBond && (
+          <fieldset className="grid gap-4 rounded-block bg-panel p-4 sm:grid-cols-3">
+            <legend className="sr-only">Condições do título</legend>
+            <label>
+              <span className="field-label">Rende</span>
+              <select value={rfIndexer} onChange={(e) => setRfIndexer(e.target.value as RfIndexer)} className="field">
+                <option value="CDI">uma parte do CDI</option>
+                <option value="IPCA">IPCA mais uma taxa</option>
+                <option value="PRE">taxa fixa</option>
+              </select>
+            </label>
+            {text(rfIndexer === 'CDI' ? '% do CDI' : 'Taxa (% ao ano)', rfRate, setRfRate, { type: 'number', step: 0.01, min: 0, max: 500, placeholder: rfIndexer === 'CDI' ? '105' : '6.5' })}
+            {text('Vencimento', rfMaturity, setRfMaturity, { type: 'date' })}
+            <label className="sm:col-span-3">
+              <span className="field-label">Imposto</span>
+              <select value={rfTax} onChange={(e) => setRfTax(e.target.value as RfTax | '')} className="field">
+                <option value="">Deduzir pelo nome do título</option>
+                {(Object.keys(TAX_LABELS) as RfTax[]).map((k) => (
+                  <option key={k} value={k}>
+                    {TAX_LABELS[k]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </fieldset>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          {text('Setor', sector, setSector)}
+          <label>
+            <span className="field-label">Nota: quanto deve pesar na classe, de 0 a 10</span>
+            <input type="number" min={0} max={10} step={1} value={targetScore} onChange={(e) => setTargetScore(Number(e.target.value))} className="field tabular-nums" />
+          </label>
+          {!isBond && text(`Preço atual (${currency === 'BRL' ? 'R$' : currency}), opcional`, manualPrice, setManualPrice, { type: 'number', step: 'any', min: 0, placeholder: 'o app busca a cotação' })}
+          {!isEdit && (assetClass === 'internacional' || assetClass === 'cripto') && (
+            <label>
+              <span className="field-label">Moeda</span>
+              <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} className="field">
+                <option value="USD">Dólar</option>
+                <option value="BRL">Real</option>
+              </select>
+            </label>
+          )}
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-6">
-          {error && (
-            <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>
-          )}
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="asset-modal-1" className="block text-xs font-semibold text-slate-700">Ticker / Código</label>
-              <TickerField
-                id="asset-modal-1"
-                value={ticker}
-                disabled={isEdit}
-                suggest={assetClass !== 'renda_fixa' && assetClass !== 'cripto'}
-                onChange={(next) => {
-                  setTicker(next);
-                  setListed(null);
-                }}
-                onChoose={applyListed}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="asset-modal-2" className="block text-xs font-semibold text-slate-700">Classe de Ativo</label>
-              <select id="asset-modal-2"
-                value={assetClass}
-                disabled={isEdit}
-                onChange={(e) => handleClassChange(e.target.value as AssetClass)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none disabled:bg-slate-100"
-              >
-                <option value="acoes_br">Ações BR (B3)</option>
-                <option value="fiis">FIIs</option>
-                <option value="renda_fixa">Renda Fixa</option>
-                <option value="internacional">Internacional (EUA/Global)</option>
-                <option value="cripto">Criptomoedas</option>
-              </select>
-            </div>
-          </div>
-
-          {listed && (
-            <p role="status" className="text-xs text-slate-600">
-              {listed.ticker}: {describeListed(listed)}. {listed.kind === 'fundo' && LISTED_FUND_NOTE}
-            </p>
-          )}
-
-          <div>
-            <label htmlFor="asset-modal-3" className="block text-xs font-semibold text-slate-700">Nome do Ativo</label>
-            <input id="asset-modal-3"
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ex: Banco do Brasil ON / Tesouro IPCA+ 2045"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label htmlFor="asset-modal-4" className="block text-xs font-semibold text-slate-700">Moeda</label>
-              <select id="asset-modal-4"
-                value={currency}
-                disabled={isEdit}
-                onChange={(e) => setCurrency(e.target.value as Currency)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none disabled:bg-slate-100"
-              >
-                <option value="BRL">BRL (R$)</option>
-                <option value="USD">USD ($)</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="asset-modal-5" className="block text-xs font-semibold text-slate-700">Setor / Segmento</label>
-              <input id="asset-modal-5"
-                type="text"
-                value={sector}
-                onChange={(e) => setSector(e.target.value)}
-                placeholder="Ex: Financeiro, Logística"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="asset-modal-6" className="block text-xs font-semibold text-slate-700">
-                Nota na Classe (0–10)
-              </label>
-              <input id="asset-modal-6"
-                type="number"
-                min={0}
-                max={10}
-                step={1}
-                value={targetScore}
-                onChange={(e) => setTargetScore(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold tabular-nums focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {assetClass === 'renda_fixa' ? (
-            <div className="grid grid-cols-1 gap-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 sm:grid-cols-3">
-              <div>
-                <label htmlFor="asset-modal-7" className="block text-xs font-semibold text-emerald-900">Indexador</label>
-                <select id="asset-modal-7"
-                  value={rfIndexer}
-                  onChange={(e) => setRfIndexer(e.target.value as RfIndexer)}
-                  className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-sm"
-                >
-                  <option value="CDI">% do CDI</option>
-                  <option value="IPCA">IPCA + taxa</option>
-                  <option value="PRE">Prefixado a.a.</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="asset-modal-8" className="block text-xs font-semibold text-emerald-900">
-                  {rfIndexer === 'CDI' ? '% do CDI' : 'Taxa (% a.a.)'}
-                </label>
-                <input id="asset-modal-8"
-                  type="number"
-                  step="0.05"
-                  min={0}
-                  max={500}
-                  value={rfRate}
-                  onChange={(e) => setRfRate(e.target.value)}
-                  placeholder={rfIndexer === 'CDI' ? '105' : '6.5'}
-                  className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label htmlFor="asset-modal-9" className="block text-xs font-semibold text-emerald-900">Vencimento</label>
-                <input id="asset-modal-9"
-                  type="date"
-                  value={rfMaturity}
-                  onChange={(e) => setRfMaturity(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-sm"
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <label htmlFor="asset-modal-12" className="block text-xs font-semibold text-emerald-900">Imposto</label>
-                <select id="asset-modal-12"
-                  value={rfTax}
-                  onChange={(e) => setRfTax(e.target.value as RfTax | '')}
-                  className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-sm"
-                >
-                  <option value="">Deduzir pelo nome do título</option>
-                  {(Object.keys(TAX_LABELS) as RfTax[]).map((k) => (
-                    <option key={k} value={k}>{TAX_LABELS[k]}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          ) : (
-            <div>
-              <label htmlFor="asset-modal-10" className="block text-xs font-semibold text-slate-700">
-                Preço Atual de Referência ({currency}) — opcional
-              </label>
-              <input id="asset-modal-10"
-                type="number"
-                step="any"
-                min={0}
-                value={manualPrice}
-                onChange={(e) => setManualPrice(e.target.value)}
-                placeholder="Deixe vazio para buscar na cotação ou usar o preço da compra"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-          )}
-
-          <div>
-            <label htmlFor="asset-modal-11" className="block text-xs font-semibold text-slate-700">
-              Tese de Investimento / Anotações de Estudo
-            </label>
-            <textarea id="asset-modal-11"
-              rows={3}
-              value={thesisNotes}
-              onChange={(e) => setThesisNotes(e.target.value)}
-              placeholder="Por que este ativo está na carteira? Quais riscos monitorar?"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-            >
-              {saving ? 'Salvando...' : isEdit ? 'Salvar Alterações' : 'Cadastrar Ativo'}
-            </button>
-          </div>
-        </form>
+        {!isEdit && (
+          <label className="block">
+            <span className="field-label">Por que este ativo? (opcional)</span>
+            <textarea rows={3} value={thesisNotes} onChange={(e) => setThesisNotes(e.target.value)} className="field" />
+          </label>
+        )}
       </div>
-    </div>
+    </Dialog>
   );
 }

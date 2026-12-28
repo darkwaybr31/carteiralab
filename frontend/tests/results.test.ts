@@ -83,3 +83,10 @@ test('Money in and out goes to its month', async () => {
   const tx = (trade_date: string, tx_type: string, total_brl: number) => ({ trade_date, tx_type, total_brl });
   assert.deepEqual(netByMonth([tx('2025-12-31', 'buy', 100), tx('2025-12-01', 'sell', 30), tx('2026-02-01', 'dividend', 9), tx('2025-10-31', 'buy', 5), tx('2026-02-10', 'sell', 8)], months), [0, 70, 0, -8]);
 });
+
+test('Today is the day where the user is, and months are never skipped', async () => {
+  const { localDay } = await import('../src/utils/day.ts');
+  assert.equal(localDay(0, new Date(2026, 11, 28, 23, 30)), '2026-12-28');
+  assert.equal(localDay(6, new Date(2026, 11, 31)), '2027-06-30');
+  assert.equal(localDay(2, new Date(2026, 11, 31)), '2027-02-28');
+});

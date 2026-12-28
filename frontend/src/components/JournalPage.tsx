@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { api } from '../api/client';
 import type { DecisionLog, HoldingPosition } from '../types';
 import { formatDateBR, formatDecimal, formatNative, formatPct, toneOf } from '../utils/format';
+import { localDay } from '../utils/day';
 import { ACTION_LABELS } from './AssetThesis';
 import { Dialog } from './Dialog';
 import { TickerLink } from './TickerLink';
@@ -19,12 +20,6 @@ interface JournalPageProps {
 
 type Outcome = DecisionLog['postmortem_outcome'];
 const OUTCOME: Record<Outcome, string> = { em_andamento: 'em aberto', acerto: 'acerto', erro: 'erro' };
-
-const localDay = (add = 0) => {
-  const d = new Date();
-  d.setMonth(d.getMonth() + add);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-};
 
 export function JournalPage({ ticker, portfolioVersion, holdings, onCountChange, onNotify }: JournalPageProps) {
   const [items, setItems] = useState<DecisionLog[] | null>(null);

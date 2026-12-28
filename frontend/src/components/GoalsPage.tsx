@@ -227,7 +227,7 @@ function GoalForm({ goal, goals, holdings, onClose, onSaved }: GoalFormProps) {
   };
 
   const field = (label: string, value: string, set: (v: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label>
+    <label className="block">
       <span className="field-label">{label}</span>
       <input type="text" value={value} onChange={(e) => set(e.target.value)} className="field" {...extra} />
     </label>

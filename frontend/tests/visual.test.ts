@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
-/** Screens already on the visual base of index.css. Add each one as it moves; none may go back. */
-const MOVED = ['Ui', 'AppNavigation', 'HomePage', 'PositionsPage', 'FixedIncomePage', 'BrokersPage', 'CorporateEventsNotice', 'GoalProgress', 'Layout', 'AllocationBlocks', 'PortfolioMap', 'Sparkline', 'EvolutionChart', 'HomeHero', 'MonthAgenda', 'AppearancePage', 'PerformancePage', 'ReturnChart', 'TaxesPage', 'TaxPay', 'TaxResults', 'TaxReturn', 'MiniBars', 'IndicatorBar', 'AssetPage', 'AssetIndicators', 'AssetValue', 'AssetThesis', 'AssetPriceChart', 'ThesesPage', 'TransactionsTable', 'MarketBits', 'Dialog', 'TransactionsPage', 'RebalancePage', 'DividendsPage', 'IncomeChart', 'RiskPage', 'RiskCrises', 'RiskMix', 'DrawdownChart', 'FrontierChart', 'GoalsPage', 'SimulatorPage', 'FanChart', 'PolicyPage', 'AlertsPage', 'JournalPage', 'MarketPage', 'ExplorePage', 'NewsPage', 'AnnouncementsPage', 'SettingsPage', 'CatalogStatusRow', 'CvmSyncButton'];
+/** Every screen but the Terminal, which has a look of its own. */
+const DIR = new URL('../src/components/', import.meta.url);
+const SCREENS = readdirSync(DIR).filter((f) => f.endsWith('.tsx') && !f.startsWith('Terminal'));
 
 const RULES: Array<[RegExp, string]> = [
   [/text-\[\d/, 'text size out of the scale (use text-note, body, lead, head or figure)'],
@@ -15,9 +16,10 @@ const RULES: Array<[RegExp, string]> = [
   [/#[0-9a-fA-F]{6}\b/, 'colour outside index.css'],
 ];
 
-test('Moved screens only use the visual base', () => {
-  for (const name of MOVED) {
-    const source = readFileSync(new URL(`../src/components/${name}.tsx`, import.meta.url), 'utf8');
+test('Screens only use the visual base', () => {
+  assert.ok(SCREENS.length > 50);
+  for (const name of SCREENS) {
+    const source = readFileSync(new URL(name, DIR), 'utf8');
     for (const [rule, why] of RULES) assert.doesNotMatch(source, rule, `${name}: ${why}`);
   }
 });

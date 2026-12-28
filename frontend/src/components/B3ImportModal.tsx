@@ -1,29 +1,14 @@
 import { useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Download,
-  FileSpreadsheet,
-  Upload,
-  X,
-} from 'lucide-react';
 import { api } from '../api/client';
-import type { B3ImportPreviewResponse, B3ImportRow, TxType } from '../types';
+import type { B3ImportPreviewResponse, B3ImportRow } from '../types';
 import { formatBRL, formatDateBR } from '../utils/format';
+import { Dialog } from './Dialog';
+import { TX_KIND } from './TransactionsTable';
 
 interface B3ImportModalProps {
   onClose: () => void;
   onImported: (summaryMsg: string) => Promise<void>;
 }
-
-const TX_LABEL: Record<TxType, { label: string; style: string }> = {
-  buy: { label: 'Compra', style: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  sell: { label: 'Venda', style: 'bg-rose-50 text-rose-700 border-rose-200' },
-  dividend: { label: 'Provento', style: 'bg-amber-50 text-amber-700 border-amber-200' },
-  jcp: { label: 'JCP', style: 'bg-amber-50 text-amber-700 border-amber-200' },
-  split: { label: 'Desdobr./Grup.', style: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  bonus: { label: 'Bonificação', style: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
-};
 
 const SAMPLE_B3_CSV = [
   'Entrada/Saída;Data;Movimentação;Produto;Instituição;Quantidade;Preço unitário;Valor da Operação',
@@ -125,7 +110,13 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
         skip_duplicates: skipDuplicates,
         create_missing_assets: createMissing,
       });
-      const msg = `B3 importada: ${res.transactions_created} transação(ões), ${res.assets_created.length} novo(s) ativo(s), ${res.duplicates_skipped} duplicata(s) ignorada(s).`;
+      const msg = [
+        `${res.transactions_created} ${res.transactions_created === 1 ? 'lançamento importado' : 'lançamentos importados'}`,
+        res.assets_created.length > 0 && `${res.assets_created.length} ${res.assets_created.length === 1 ? 'ativo novo' : 'ativos novos'}`,
+        res.duplicates_skipped > 0 && `${res.duplicates_skipped} já ${res.duplicates_skipped === 1 ? 'existia' : 'existiam'}`,
+      ]
+        .filter(Boolean)
+        .join(', ') + '.';
       await onImported(msg);
       onClose();
     } catch (err) {
@@ -142,301 +133,175 @@ export function B3ImportModal({ onClose, onImported }: B3ImportModalProps) {
     ? preview.rows.filter((r) => r.needs_review && !selectedRows[r.row_index]).length
     : 0;
 
+  const formats: Record<string, string> = { negociacao_b3: 'Extrato de Negociação', movimentacao_b3: 'Extrato de Movimentação' };
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
-    >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-              <FileSpreadsheet className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="text-base font-semibold text-slate-900">
-                Importador B3 — Área do Investidor (CSV / XLSX)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Aceita relatórios de <strong>Negociação</strong> e <strong>Movimentação</strong> com deduplicação, fracionários (F), desdobramentos e bonificações
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-4 overflow-y-auto p-6">
-          {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {!preview ? (
-            <div className="space-y-4">
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={handleDrop}
-                onClick={() => fileRef.current?.click()}
-                className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-10 text-center transition cursor-pointer ${
-                  dragging
-                    ? 'border-indigo-500 bg-indigo-50/70'
-                    : 'border-slate-300 bg-slate-50/70 hover:border-slate-400 hover:bg-slate-50'
-                }`}
-              >
-                <Upload className="h-9 w-9 text-slate-400" />
-                <p className="mt-3 text-sm font-semibold text-slate-800">
-                  {loading
-                    ? 'Analisando arquivo B3...'
-                    : 'Arraste seu arquivo .csv ou .xlsx da B3 aqui (ou clique para selecionar)'}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Processamento 100% local — seus dados nunca saem do computador
-                </p>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void processFile(f);
-                  }}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                <span>Quer testar o importador agora com um extrato no padrão oficial B3?</span>
-                <button
-                  type="button"
-                  onClick={handleDownloadSample}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Baixar CSV Exemplo B3
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-[11px] text-slate-500">Formato Detectado</div>
-                  <div className="mt-0.5 text-sm font-bold text-slate-900">
-                    {preview.detected_format === 'negociacao_b3'
-                      ? 'Negociação B3'
-                      : preview.detected_format === 'movimentacao_b3'
-                        ? 'Movimentação B3'
-                        : 'Genérico B3'}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-emerald-50/70 p-3">
-                  <div className="text-[11px] text-emerald-700">Linhas Válidas</div>
-                  <div className="mt-0.5 text-sm font-bold text-emerald-900 tabular-nums">
-                    {preview.valid_rows}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-amber-50/70 p-3">
-                  <div className="text-[11px] text-amber-700">Duplicatas Detectadas</div>
-                  <div className="mt-0.5 text-sm font-bold text-amber-900 tabular-nums">
-                    {preview.duplicate_rows}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-indigo-50/70 p-3">
-                  <div className="text-[11px] text-indigo-700">Novos Ativos</div>
-                  <div className="mt-0.5 truncate text-sm font-bold text-indigo-900">
-                    {preview.new_assets_to_create.length > 0
-                      ? preview.new_assets_to_create.join(', ')
-                      : 'Nenhum (todos cadastrados)'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div className="flex flex-wrap items-center gap-4">
-                  <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={createMissing}
-                      onChange={(e) => setCreateMissing(e.target.checked)}
-                    />
-                    Criar ativos ausentes automaticamente
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={skipDuplicates}
-                      onChange={(e) => setSkipDuplicates(e.target.checked)}
-                    />
-                    Ignorar duplicatas automaticamente
-                  </label>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreview(null);
-                    setError(null);
-                  }}
-                  className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
-                >
-                  Escolher outro arquivo
-                </button>
-              </div>
-
-              {preview.warnings.length > 0 && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                  <div className="font-semibold">Avisos do parser ({preview.warnings.length}):</div>
-                  <ul className="mt-1 list-disc pl-4 space-y-0.5">
-                    {preview.warnings.slice(0, 5).map((w, i) => (
-                      <li key={i}>{w}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {pendingReview > 0 && (
-                <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                  <strong>{pendingReview} linha(s) para revisar</strong> não serão importadas até você marcá-las. Leia o
-                  aviso de cada uma antes.
-                </div>
-              )}
-
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-500">
-                      <th className="px-3 py-2.5">Importar</th>
-                      <th className="px-3 py-2.5">Data</th>
-                      <th className="px-3 py-2.5">Tipo</th>
-                      <th className="px-3 py-2.5">Ticker</th>
-                      <th className="px-3 py-2.5 text-right">Qtd / Fator</th>
-                      <th className="px-3 py-2.5 text-right">Preço Unit.</th>
-                      <th className="px-3 py-2.5 text-right">Total (BRL)</th>
-                      <th className="px-3 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {preview.rows.map((r) => {
-                      const badge = TX_LABEL[r.tx_type];
-                      return (
-                        <tr
-                          key={r.row_index}
-                          className={r.is_duplicate ? 'bg-slate-50/70 opacity-60' : 'hover:bg-slate-50/50'}
-                        >
-                          <td className="px-3 py-2">
-                            <input
-                              type="checkbox"
-                              aria-label={`Importar linha ${r.row_index}: ${badge.label} de ${r.ticker}`}
-                              checked={!!selectedRows[r.row_index]}
-                              disabled={r.tx_type === 'split' && !hasValidFactor(r)}
-                              onChange={(e) =>
-                                setSelectedRows((prev) => ({
-                                  ...prev,
-                                  [r.row_index]: e.target.checked,
-                                }))
-                              }
-                            />
-                          </td>
-                          <td className="px-3 py-2 tabular-nums">{formatDateBR(r.trade_date)}</td>
-                          <td className="px-3 py-2">
-                            <span className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold ${badge.style}`}>
-                              {badge.label}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 font-bold text-slate-900">
-                            {r.ticker}
-                            {!r.asset_exists && (
-                              <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-                                novo
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {r.tx_type === 'split' ? (
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                aria-label={`Fator de ${r.ticker} em ${formatDateBR(r.trade_date)}`}
-                                placeholder="fator"
-                                value={factors[r.row_index] ?? ''}
-                                onChange={(e) => {
-                                  // A new factor must be confirmed again.
-                                  setFactors((prev) => ({ ...prev, [r.row_index]: e.target.value }));
-                                  setSelectedRows((prev) => ({ ...prev, [r.row_index]: false }));
-                                }}
-                                className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs text-slate-900"
-                              />
-                            ) : (
-                              r.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {r.tx_type === 'split' ? '—' : formatBRL(r.unit_price)}
-                          </td>
-                          <td className="px-3 py-2 text-right font-semibold tabular-nums">
-                            {r.tx_type === 'split' ? 'Ajuste PM' : formatBRL(r.total_brl)}
-                          </td>
-                          <td className="px-3 py-2">
-                            {r.is_duplicate ? (
-                              <span className="text-[11px] font-semibold text-amber-700">
-                                Duplicata
-                                {r.warning && <span className="block max-w-56 font-normal">{r.warning}</span>}
-                              </span>
-                            ) : r.warning ? (
-                              <span className="block max-w-56 text-[11px] text-amber-700">
-                                <strong>{r.needs_review ? 'Revisar: ' : 'Atenção: '}</strong>
-                                {r.warning}
-                              </span>
-                            ) : r.tx_type === 'split' ? (
-                              <span className="block max-w-56 text-[11px] text-slate-600">{r.notes}</span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
-                                <CheckCircle2 className="h-3 w-3" /> Pronto
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-          >
+    <Dialog
+      title="Importar da B3"
+      size="xl"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="btn">
             Cancelar
           </button>
           {preview && (
-            <button
-              type="button"
-              disabled={committing || chosenCount === 0}
-              onClick={handleCommit}
-              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-            >
-              {committing ? 'Importando...' : `Confirmar Importação (${chosenCount})`}
+            <button type="button" disabled={committing || chosenCount === 0} onClick={handleCommit} className="btn btn-primary">
+              {committing ? 'Importando...' : `Importar ${chosenCount} ${chosenCount === 1 ? 'linha' : 'linhas'}`}
             </button>
           )}
-        </div>
+        </>
+      }
+    >
+      <div className="space-y-5 text-body text-ink">
+        {error && (
+          <p role="alert" className="rounded-box bg-warn-soft p-3">
+            {error}
+          </p>
+        )}
+        {!preview ? (
+          <>
+            <button
+              type="button"
+              disabled={loading}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => fileRef.current?.click()}
+              className={`block w-full cursor-pointer rounded-block border-2 border-dashed p-10 text-center transition-colors ${dragging ? 'border-accent bg-accent-soft' : 'border-line-strong bg-panel hover:border-ink'}`}
+            >
+              <span className="block text-lead font-semibold">{loading ? 'Lendo o arquivo...' : 'Escolha o arquivo, ou solte aqui'}</span>
+              <span className="mt-1 block text-muted">Negociação ou Movimentação, em .xlsx ou .csv. O arquivo não sai do seu computador.</span>
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              aria-label="Arquivo da B3"
+              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void processFile(f);
+              }}
+            />
+            <p className="text-muted">
+              Baixe o extrato na Área do Investidor (investidor.b3.com.br). Para compras e vendas, prefira o de Negociação: ele traz a data do negócio, que define o mês do imposto.{' '}
+              <button type="button" onClick={handleDownloadSample} className="link cursor-pointer">
+                Baixar um exemplo
+              </button>
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+              <p>
+                <strong className="font-semibold">{formats[preview.detected_format] ?? 'Extrato'}</strong>: {preview.valid_rows} {preview.valid_rows === 1 ? 'linha lida' : 'linhas lidas'}
+                {preview.duplicate_rows > 0 && `, ${preview.duplicate_rows} já ${preview.duplicate_rows === 1 ? 'lançada' : 'lançadas'}`}.
+                {preview.new_assets_to_create.length > 0 && ` Ativos novos: ${preview.new_assets_to_create.join(', ')}.`}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setPreview(null);
+                  setError(null);
+                }}
+                className="link cursor-pointer"
+              >
+                Escolher outro arquivo
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="checkbox" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} />
+                Cadastrar os ativos que faltam
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="checkbox" checked={skipDuplicates} onChange={(e) => setSkipDuplicates(e.target.checked)} />
+                Pular o que já foi lançado
+              </label>
+            </div>
+            {preview.warnings.length > 0 && (
+              <ul className="space-y-1 border-l-2 border-warn pl-3">
+                {preview.warnings.slice(0, 5).map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+                {preview.warnings.length > 5 && <li className="text-muted">e mais {preview.warnings.length - 5} avisos.</li>}
+              </ul>
+            )}
+            {pendingReview > 0 && (
+              <p role="status" className="rounded-box bg-warn-soft p-3">
+                <strong className="font-semibold">{pendingReview === 1 ? '1 linha para revisar.' : `${pendingReview} linhas para revisar.`}</strong> Só entram se você marcar. Leia o aviso de cada uma antes.
+              </p>
+            )}
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th scope="col">
+                    <span className="sr-only">Importar</span>
+                  </th>
+                  <th scope="col">Data</th>
+                  <th scope="col">Lançamento</th>
+                  <th scope="col" className="num">Quantidade</th>
+                  <th scope="col" className="num max-md:hidden">Preço</th>
+                  <th scope="col" className="num">Total</th>
+                  <th scope="col" className="max-md:hidden">Aviso</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.rows.map((r) => {
+                  const kind = TX_KIND[r.tx_type];
+                  const notice = r.is_duplicate ? `Já lançada. ${r.warning ?? ''}` : r.warning ? `${r.needs_review ? 'Revise: ' : ''}${r.warning}` : r.tx_type === 'split' ? r.notes : '';
+                  return (
+                    <tr key={r.row_index} className={r.is_duplicate ? 'text-muted' : ''}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Importar linha ${r.row_index}: ${kind.label} de ${r.ticker}`}
+                          checked={!!selectedRows[r.row_index]}
+                          disabled={r.tx_type === 'split' && !hasValidFactor(r)}
+                          onChange={(e) => setSelectedRows((prev) => ({ ...prev, [r.row_index]: e.target.checked }))}
+                        />
+                      </td>
+                      <td className="whitespace-nowrap tabular-nums">{formatDateBR(r.trade_date)}</td>
+                      <td>
+                        <span aria-hidden="true" className={`mr-2 inline-block h-2.5 w-2.5 rounded-xs ${kind.mark}`} />
+                        {kind.label} de <strong className="font-medium">{r.ticker}</strong>
+                        {!r.asset_exists && <span className="text-note text-muted"> (novo)</span>}
+                        {notice && <p className={`text-note md:hidden ${r.needs_review ? 'text-warn' : 'text-muted'}`}>{notice}</p>}
+                      </td>
+                      <td className="num">
+                        {r.tx_type === 'split' ? (
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            aria-label={`Fator de ${r.ticker} em ${formatDateBR(r.trade_date)}`}
+                            placeholder="fator"
+                            value={factors[r.row_index] ?? ''}
+                            onChange={(e) => {
+                              // A new factor must be confirmed again.
+                              setFactors((prev) => ({ ...prev, [r.row_index]: e.target.value }));
+                              setSelectedRows((prev) => ({ ...prev, [r.row_index]: false }));
+                            }}
+                            className="field -my-1.5 w-24! text-right"
+                          />
+                        ) : (
+                          r.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
+                        )}
+                      </td>
+                      <td className="num max-md:hidden">{r.tx_type !== 'split' && formatBRL(r.unit_price)}</td>
+                      <td className="num font-medium">{r.tx_type !== 'split' && formatBRL(r.total_brl)}</td>
+                      <td className={`max-w-60 text-note max-md:hidden ${r.needs_review ? 'text-warn' : 'text-muted'}`}>{notice}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </>
+        )}
       </div>
-    </div>
+    </Dialog>
   );
 }

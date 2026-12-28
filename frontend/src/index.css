@@ -362,81 +362,6 @@
   --text-head--line-height: 1.75rem;
   --text-figure: 2.125rem;
   --text-figure--line-height: 2.5rem;
-
-  /* Screens not yet moved to the names above: same inks, corners and sizes through the old ones */
-  --color-slate-50: var(--panel);
-  --color-slate-100: color-mix(in oklab, var(--panel) 50%, var(--line));
-  --color-slate-200: var(--line);
-  --color-slate-300: color-mix(in oklab, var(--line) 50%, var(--line-strong));
-  --color-slate-400: color-mix(in oklab, var(--line-strong) 50%, var(--muted));
-  --color-slate-500: var(--muted);
-  --color-slate-600: color-mix(in oklab, var(--muted) 75%, var(--ink));
-  --color-slate-700: color-mix(in oklab, var(--muted) 45%, var(--ink));
-  --color-slate-800: color-mix(in oklab, var(--muted) 20%, var(--ink));
-  --color-slate-900: var(--ink);
-  --color-slate-950: var(--ink);
-  --color-blue-50: var(--accent-soft);
-  --color-blue-100: var(--accent-soft);
-  --color-blue-200: color-mix(in oklab, var(--accent) 25%, var(--accent-soft));
-  --color-blue-300: color-mix(in oklab, var(--accent) 50%, var(--accent-soft));
-  --color-blue-400: color-mix(in oklab, var(--accent) 75%, var(--accent-soft));
-  --color-blue-500: var(--accent);
-  --color-blue-600: var(--accent);
-  --color-blue-700: var(--accent);
-  --color-blue-800: var(--accent-strong);
-  --color-blue-900: var(--accent-strong);
-  --color-blue-950: var(--accent-strong);
-  --color-indigo-50: var(--accent-soft);
-  --color-indigo-100: var(--accent-soft);
-  --color-indigo-200: color-mix(in oklab, var(--accent) 25%, var(--accent-soft));
-  --color-indigo-300: color-mix(in oklab, var(--accent) 50%, var(--accent-soft));
-  --color-indigo-400: color-mix(in oklab, var(--accent) 75%, var(--accent-soft));
-  --color-indigo-500: var(--accent);
-  --color-indigo-600: var(--accent);
-  --color-indigo-700: var(--accent);
-  --color-indigo-800: var(--accent-strong);
-  --color-indigo-900: var(--accent-strong);
-  --color-indigo-950: var(--accent-strong);
-  --text-xs: 0.8125rem;
-  --text-xs--line-height: 1.1875rem;
-  --radius-md: var(--corner);
-  --radius-lg: var(--corner);
-  --radius-xl: var(--corner);
-  --radius-2xl: var(--corner-lg);
-  --shadow-xs: 0 0 #0000;
-}
-
-/* The Terminal has a look of its own */
-.terminal-dark,
-.terminal-light {
-  --color-slate-50: oklch(98.4% 0.003 247.858);
-  --color-slate-100: oklch(96.8% 0.007 247.896);
-  --color-slate-200: oklch(92.9% 0.013 255.508);
-  --color-slate-300: oklch(86.9% 0.022 252.894);
-  --color-slate-400: oklch(70.4% 0.04 256.788);
-  --color-slate-500: oklch(55.4% 0.046 257.417);
-  --color-slate-600: oklch(44.6% 0.043 257.281);
-  --color-slate-700: oklch(37.2% 0.044 257.287);
-  --color-slate-800: oklch(27.9% 0.041 260.031);
-  --color-slate-900: oklch(20.8% 0.042 265.755);
-  --color-slate-950: oklch(12.9% 0.042 264.695);
-  --color-blue-50: oklch(97% 0.014 254.604);
-  --color-blue-100: oklch(93.2% 0.032 255.585);
-  --color-blue-200: oklch(88.2% 0.059 254.128);
-  --color-blue-300: oklch(80.9% 0.105 251.813);
-  --color-blue-400: oklch(70.7% 0.165 254.624);
-  --color-blue-500: oklch(62.3% 0.214 259.815);
-  --color-blue-600: oklch(54.6% 0.245 262.881);
-  --color-blue-700: oklch(48.8% 0.243 264.376);
-  --color-blue-800: oklch(42.4% 0.199 265.638);
-  --color-blue-900: oklch(37.9% 0.146 265.522);
-  --color-blue-950: oklch(28.2% 0.091 267.935);
-  --text-xs: 0.75rem;
-  --text-xs--line-height: calc(1 / 0.75);
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
-  --radius-2xl: 1rem;
 }
 
 @layer base {
@@ -444,6 +369,23 @@
     font-family: var(--font-sans);
     background-color: var(--ground);
     color: var(--ink);
+  }
+}
+
+/* Short links are thinner than a finger: on a phone they answer a little beyond their text */
+@layer base {
+  @media (max-width: 63.99rem), (pointer: coarse) {
+    :where(main, dialog) :where(a[href], button):where(:not(.btn, .absolute)) {
+      position: relative;
+    }
+    :where(main, dialog) :where(a[href], button):where(:not(.btn, .absolute))::after {
+      content: "";
+      position: absolute;
+      inset: -5px -4px;
+    }
+    label:has(> :is([type="checkbox"], [type="radio"])) {
+      min-height: 1.75rem;
+    }
   }
 }
 
@@ -597,361 +539,24 @@
   outline-offset: 1px;
 }
 
-/* ---- Screens not yet moved ---- */
-html :is(.text-\[9px\], .text-\[10px\], .text-\[11px\]):not(:is(.terminal-dark, .terminal-light) *) {
-  font-size: var(--text-note);
-}
-html .uppercase:not(input):not(:is(.terminal-dark, .terminal-light) *) {
-  text-transform: none;
-  letter-spacing: normal;
-}
-html :is(.bg-slate-900, .bg-emerald-700, .bg-emerald-600, .bg-blue-600, .bg-blue-700, .bg-indigo-600):not(:is(.terminal-dark, .terminal-light) *) {
-  background-color: var(--action);
-  color: var(--on-action);
-}
-html :is(.bg-slate-900, .bg-emerald-700, .bg-blue-600, .bg-blue-700) :is(.text-white, .text-slate-300, .text-slate-400):not(:is(.terminal-dark, .terminal-light) *) {
-  color: var(--on-action);
-}
-html [role="dialog"].fixed,
-html :is([class*="bg-slate-900/"], [class*="bg-slate-950/"]).fixed {
-  background-color: rgb(0 0 0 / 0.5);
-}
-
-/* Violet and cyan only told one class from another */
-html :is([class*="text-violet-"], [class*="text-cyan-"], [class*="text-indigo-"]):not(:is(.terminal-dark, .terminal-light) *):not(button):not(a) {
-  color: var(--ink);
-}
-html :is([class*="bg-violet-50"], [class*="bg-violet-100"], [class*="bg-cyan-50"], [class*="bg-indigo-50"]):not(:is(.terminal-dark, .terminal-light) *) {
-  background-color: var(--panel);
-  border-color: var(--line);
-}
-html .hover\:bg-slate-800:hover:not(:is(.terminal-dark, .terminal-light) *) {
-  background-color: var(--action-strong);
-  color: var(--on-action);
-}
-
-/* ============================================================
-   CarteiraLab Dark Theme (Financial Terminal Slate Palette)
-   ============================================================ */
 html.dark {
   color-scheme: dark;
-  background-color: var(--ground);
 }
 
-html.dark body {
-  background-color: var(--ground);
-  color: var(--ink);
+/* ---- The Terminal has a look of its own, whatever the theme of the app ---- */
+.terminal-dark {
+  color-scheme: dark;
 }
-
-/* Surfaces */
-.dark .bg-slate-50 {
-  background-color: var(--ground);
+.terminal-light {
+  color-scheme: light;
 }
-.dark .bg-slate-50\/70,
-.dark .bg-slate-50\/80 {
-  background-color: var(--panel);
-}
-.dark .bg-white {
-  background-color: var(--ground);
-}
-.dark .bg-white\/95,
-.dark .bg-white\/90 {
-  background-color: var(--ground);
-}
-.dark .bg-slate-100,
-.dark .bg-slate-100\/90 {
-  background-color: color-mix(in oklab, var(--panel) 50%, var(--line));
-}
-.dark .bg-slate-200,
-.dark .bg-slate-200\/80 {
-  background-color: color-mix(in oklab, var(--line) 50%, var(--line-strong));
-}
-.dark .bg-slate-900 {
-  background-color: var(--accent);
-}
-.dark .hover\:bg-slate-800:hover {
-  background-color: var(--accent-strong);
-}
-.dark .hover\:bg-slate-50:hover,
-.dark .hover\:bg-slate-50\/70:hover,
-.dark .hover\:bg-slate-50\/80:hover {
-  background-color: var(--panel);
-}
-.dark .hover\:bg-slate-100:hover,
-.dark .hover\:bg-slate-200:hover,
-.dark .hover\:bg-white\/70:hover {
-  background-color: var(--line);
-}
-.dark .disabled\:bg-slate-100:disabled {
-  background-color: color-mix(in oklab, var(--panel) 50%, var(--line));
-}
-
-/* Borders & Dividers */
-.dark .border-slate-100 {
-  border-color: color-mix(in oklab, var(--panel) 50%, var(--line));
-}
-.dark .border-slate-200,
-.dark .border-slate-200\/80 {
-  border-color: var(--line);
-}
-.dark .border-slate-300 {
-  border-color: color-mix(in oklab, var(--line) 50%, var(--line-strong));
-}
-.dark .border-slate-900 {
-  border-color: var(--accent);
-}
-.dark .divide-slate-100 > :not(:last-child) {
-  border-color: color-mix(in oklab, var(--panel) 50%, var(--line));
-}
-.dark .focus\:border-slate-900:focus {
-  border-color: var(--accent);
-}
-.dark .hover\:border-slate-200:hover,
-.dark .hover\:border-slate-300:hover,
-.dark .hover\:border-slate-400:hover {
-  border-color: var(--line-strong);
-}
-
-/* Typography */
-.dark .text-slate-900 {
-  color: var(--ink);
-}
-.dark .text-slate-800 {
-  color: var(--ink);
-}
-.dark .text-slate-700 {
-  color: color-mix(in oklab, var(--muted) 45%, var(--ink));
-}
-.dark .text-slate-600 {
-  color: var(--muted);
-}
-.dark .text-slate-500 {
-  color: var(--muted);
-}
-.dark .text-slate-300:not(:is(.terminal-dark, .terminal-light) *),
-.dark .text-slate-400 {
-  color: var(--muted);
-}
-.dark .hover\:text-slate-900:hover,
-.dark .hover\:text-slate-800:hover,
-.dark .hover\:text-slate-700:hover {
-  color: var(--ink);
-}
-
-/* Inputs & Form controls inside dark mode */
-.dark input,
-.dark select,
-.dark textarea {
-  background-color: var(--ground);
-  color: var(--ink);
-}
-.dark input::placeholder,
-.dark textarea::placeholder {
-  color: var(--muted);
-}
-
-/* Semantic Tinted Badges & Alert Cards */
-.dark .bg-blue-50,
-.dark .bg-blue-50\/40,
-.dark .bg-blue-50\/50,
-.dark .bg-blue-50\/60,
-.dark .bg-blue-50\/70 {
-  background-color: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.dark .border-blue-100,
-.dark .border-blue-200 {
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-}
-.dark .text-blue-600,
-.dark .text-blue-700,
-.dark .text-blue-800,
-.dark .text-blue-950 {
-  color: var(--accent);
-}
-.dark .hover\:bg-blue-100:hover,
-.dark .hover\:bg-blue-50:hover {
-  background-color: color-mix(in srgb, var(--accent) 28%, transparent);
-}
-
-.dark .bg-emerald-50,
-.dark .bg-emerald-50\/40,
-.dark .bg-emerald-50\/50,
-.dark .bg-emerald-100,
-.dark .bg-emerald-100\/70 {
-  background-color: rgba(16, 185, 129, 0.15);
-}
-.dark .border-emerald-200,
-.dark .border-emerald-200\/80,
-.dark .border-emerald-300 {
-  border-color: rgba(16, 185, 129, 0.35);
-}
-.dark .text-emerald-600,
-.dark .text-emerald-700,
-.dark .text-emerald-800,
-.dark .text-emerald-900,
-.dark .text-emerald-950,
-.dark .text-emerald-950\/85 {
-  color: #6ee7b7;
-}
-
-.dark .bg-cyan-50 {
-  background-color: rgba(6, 182, 212, 0.15);
-}
-.dark .border-cyan-200 {
-  border-color: rgba(6, 182, 212, 0.35);
-}
-.dark .text-cyan-700 {
-  color: #67e8f9;
-}
-
-.dark .bg-violet-50 {
-  background-color: rgba(139, 92, 246, 0.16);
-}
-.dark .border-violet-200 {
-  border-color: rgba(139, 92, 246, 0.35);
-}
-.dark .text-violet-600,
-.dark .text-violet-700 {
-  color: #c4b5fd;
-}
-
-.dark .bg-amber-50,
-.dark .bg-amber-50\/40,
-.dark .bg-amber-50\/60,
-.dark .bg-amber-50\/70 {
-  background-color: rgba(245, 158, 11, 0.15);
-}
-.dark .bg-amber-200 {
-  background-color: rgba(245, 158, 11, 0.32);
-}
-.dark .border-amber-200,
-.dark .border-amber-200\/80 {
-  border-color: rgba(245, 158, 11, 0.35);
-}
-.dark .text-amber-600,
-.dark .text-amber-700,
-.dark .text-amber-800,
-.dark .text-amber-900,
-.dark .text-amber-950,
-.dark .text-amber-950\/85 {
-  color: #fcd34d;
-}
-
-.dark .bg-rose-50,
-.dark .bg-rose-50\/40 {
-  background-color: rgba(244, 63, 94, 0.16);
-}
-.dark .border-rose-200,
-.dark .border-rose-200\/80 {
-  border-color: rgba(244, 63, 94, 0.35);
-}
-.dark .text-rose-600,
-.dark .text-rose-700,
-.dark .text-rose-800 {
-  color: #fda4af;
-}
-.dark .hover\:bg-rose-50:hover {
-  background-color: rgba(244, 63, 94, 0.25);
-}
-
-/* Tints with any opacity (bg-rose-50/60, bg-emerald-100/70...). "hover:" variants never match: they start with it. */
-.dark :is([class^="bg-emerald-50/"], [class*=" bg-emerald-50/"]) {
-  background-color: rgba(16, 185, 129, 0.12);
-}
-.dark :is([class^="bg-amber-50/"], [class*=" bg-amber-50/"]) {
-  background-color: rgba(245, 158, 11, 0.12);
-}
-.dark :is([class^="bg-rose-50/"], [class*=" bg-rose-50/"]) {
-  background-color: rgba(244, 63, 94, 0.12);
-}
-.dark :is(.bg-indigo-50, [class^="bg-indigo-50/"], [class*=" bg-indigo-50/"]) {
-  background-color: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.dark .bg-amber-100 {
-  background-color: rgba(245, 158, 11, 0.2);
-}
-.dark .bg-rose-100 {
-  background-color: rgba(244, 63, 94, 0.2);
-}
-.dark .bg-violet-100 {
-  background-color: rgba(139, 92, 246, 0.24);
-}
-.dark .hover\:bg-indigo-100:hover {
-  background-color: color-mix(in srgb, var(--accent) 28%, transparent);
-}
-.dark :is(.border-amber-300, [class*=" border-amber-200/"]) {
-  border-color: rgba(245, 158, 11, 0.35);
-}
-.dark [class*=" border-blue-200/"] {
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-}
-.dark .border-indigo-200 {
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-}
-.dark :is(.text-indigo-600, .text-indigo-700, .text-indigo-900) {
-  color: var(--accent);
-}
-.dark .text-emerald-600\/80 {
-  color: #6ee7b7;
-}
-.dark .text-rose-600\/80 {
-  color: #fda4af;
-}
-
-/* Muted text on solid accents */
-.dark .bg-slate-900 :is(.text-slate-300, .text-slate-400) {
-  color: var(--on-action);
-}
-.dark .bg-amber-500 :is(.text-slate-800, .text-slate-900, .text-slate-950) {
-  color: var(--ground);
-}
-.dark :is(.bg-slate-200, .bg-slate-200\/80) .text-slate-600,
-.dark .text-slate-600:is(.bg-slate-200, .bg-slate-200\/80) {
-  color: color-mix(in oklab, var(--muted) 45%, var(--ink));
-}
-
-/* ============================================================
-   Contrast: every text at 4.5:1 or more (WCAG AA)
-   ============================================================ */
-html:not(.dark) :is(.text-slate-300, .text-slate-400, .text-slate-500) {
-  color: var(--muted);
-}
-html:not(.dark) :is(.text-emerald-600, .text-emerald-600\/80) {
-  color: #047857;
-}
-/* The colored mark already identifies the series */
-html:not(.dark) .recharts-legend-item-text {
-  color: #475569 !important;
-}
-html:not(.dark) .terminal-dark .recharts-legend-item-text {
-  color: #cbd5e1 !important;
-}
-html:not(.dark) .text-amber-600 {
-  color: #b45309;
-}
-html:not(.dark) .bg-slate-900 :is(.text-slate-300, .text-slate-400) {
-  color: var(--on-action);
-}
+/* The inks of the Terminal were chosen for a black background; these keep them readable on each one */
 .terminal-dark :is(.text-slate-400, .text-slate-500, .text-slate-600) {
   color: #94a3b8 !important;
 }
 .terminal-dark .text-slate-300 {
   color: #cbd5e1 !important;
 }
-
-.dark .terminal-dark .recharts-cartesian-grid line {
-  stroke: #1e293b !important;
-}
-.dark .terminal-dark .recharts-cartesian-axis-tick-value {
-  fill: #94a3b8 !important;
-}
-.dark .terminal-dark .recharts-default-tooltip {
-  background-color: #0f172a !important;
-  border-color: #334155 !important;
-  color: #f8fafc !important;
-}
-
-/* Light theme of the Terminal: the bright inks were chosen for a black background */
 .terminal-light :is(.text-amber-300, .text-amber-400, .text-amber-500):not(pre):not([aria-selected='true']) {
   color: #92400e !important;
 }
@@ -970,111 +575,13 @@ html:not(.dark) .bg-slate-900 :is(.text-slate-300, .text-slate-400) {
 .terminal-light :is(.text-slate-400, .text-slate-500, .text-slate-600) {
   color: #475569 !important;
 }
-.dark .terminal-light .recharts-cartesian-grid line {
-  stroke: #e2e8f0 !important;
-}
-.dark .terminal-light .bg-emerald-100 {
-  background-color: #d1fae5;
-}
-.dark .terminal-light .bg-rose-100 {
-  background-color: #ffe4e6;
-}
-.dark .terminal-light .text-emerald-900 {
-  color: #064e3b;
-}
-.dark .terminal-light .text-rose-900 {
-  color: #881337;
-}
 .terminal-light .bg-slate-950\/70 {
   color: #fcd34d !important;
 }
-
-/* Recharts Dark Theme Support */
-.dark .recharts-default-tooltip {
-  background-color: var(--ground) !important;
-  border-color: var(--line-strong) !important;
-  color: var(--ink) !important;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+/* The coloured mark already identifies the series */
+.terminal-dark .recharts-legend-item-text {
+  color: #cbd5e1 !important;
 }
-.dark .recharts-tooltip-label {
-  color: var(--ink) !important;
-  font-weight: 600;
-}
-.dark .recharts-cartesian-grid line {
-  stroke: var(--line) !important;
-}
-.dark .recharts-cartesian-axis-tick-value {
-  fill: var(--muted) !important;
-}
-.dark .recharts-legend-item-text {
-  color: var(--ink) !important;
-}
-
-/* ============================================================
-   Terminal Light Mode Isolation (overrides global html.dark)
-   ============================================================ */
-.dark .terminal-light {
-  color-scheme: light;
-  background-color: #f1f5f9;
-  color: #0f172a;
-}
-.dark .terminal-light .bg-white,
-.dark .terminal-light .bg-white\/95 {
-  background-color: #ffffff;
-}
-.dark .terminal-light .bg-slate-50 {
-  background-color: #f8fafc;
-}
-.dark .terminal-light .bg-slate-100 {
-  background-color: #f1f5f9;
-}
-.dark .terminal-light .bg-slate-200 {
-  background-color: #e2e8f0;
-}
-.dark .terminal-light .border-slate-200 {
-  border-color: #e2e8f0;
-}
-.dark .terminal-light .border-slate-300 {
-  border-color: #cbd5e1;
-}
-.dark .terminal-light .text-slate-900 {
-  color: #0f172a;
-}
-.dark .terminal-light .text-slate-800 {
-  color: #1e293b;
-}
-.dark .terminal-light .text-slate-700 {
-  color: #334155;
-}
-.dark .terminal-light .text-slate-600 {
-  color: #475569;
-}
-.dark .terminal-light .text-slate-500 {
-  color: #64748b;
-}
-.dark .terminal-light input,
-.dark .terminal-light select,
-.dark .terminal-light textarea {
-  background-color: #ffffff;
-  color: #0f172a;
-}
-.dark .terminal-light .hover\:bg-slate-50:hover {
-  background-color: #f8fafc;
-}
-.dark .terminal-light .hover\:bg-slate-100:hover {
-  background-color: #f1f5f9;
-}
-.dark .terminal-light .hover\:bg-slate-200:hover {
-  background-color: #e2e8f0;
-}
-.dark .terminal-light .recharts-default-tooltip {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-  color: #0f172a !important;
-}
-.dark .terminal-light .recharts-tooltip-label {
-  color: #0f172a !important;
-}
-.dark .terminal-light .recharts-legend-item-text {
-  color: #334155 !important;
+.terminal-light .recharts-legend-item-text {
+  color: #475569 !important;
 }

@@ -14,7 +14,7 @@ interface DialogProps {
 
 const WIDTH = { md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl' };
 
-/** Window over the page. The browser keeps the focus inside it, closes it with Esc and gives the focus back at the end. */
+/** Window over the page. The browser keeps the focus inside it and closes it with Esc; at the end the focus goes back to what opened it. */
 export function Dialog({ title, onClose, children, footer, onSubmit, size = 'md' }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -23,10 +23,14 @@ export function Dialog({ title, onClose, children, footer, onSubmit, size = 'md'
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
+    const opener = document.activeElement as HTMLElement | null;
     if (!dialog.open) dialog.showModal();
     // Straight to the first field, not to the button that closes
     bodyRef.current?.querySelector<HTMLElement>('input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea, button')?.focus();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      opener?.focus(); // the window is already out of the page, so the browser would not do it
+    };
   }, []);
 
   const content = (

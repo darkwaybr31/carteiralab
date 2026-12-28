@@ -330,7 +330,7 @@ function Movers({ rows }: { rows: AttributionRow[] }) {
           const size = (Math.abs(r.total_pnl_brl) / span) * 100;
           return (
             <li key={r.key} className="grid grid-cols-[7.5rem_minmax(0,1fr)_7rem] items-center gap-3 py-1.5 text-body">
-              <TickerLink ticker={r.key} className="truncate font-medium text-ink" />
+              <TickerLink ticker={r.key} className="truncate py-1 font-medium text-ink" />
               <span aria-hidden="true" className="relative h-5">
                 <span className="absolute inset-y-0 w-px bg-line-strong" style={{ left: `${zero}%` }} />
                 <span

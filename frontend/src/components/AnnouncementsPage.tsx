@@ -23,7 +23,7 @@ export function AnnouncementLink({ item }: { item: Announcement }) {
       href={safeExternalHref(item.url)}
       target="_blank"
       rel="noopener noreferrer"
-      className="font-medium text-ink underline-offset-2 hover:underline"
+      className="inline-block font-medium text-ink underline-offset-2 hover:underline"
     >
       {item.subject}
       <ExternalLink className="ml-1 inline h-3 w-3 align-baseline text-muted" aria-hidden="true" />

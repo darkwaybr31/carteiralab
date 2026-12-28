@@ -87,7 +87,7 @@ export function ExplorePage({ portfolioVersion, onNotify }: ExplorePageProps) {
     const Arrow = filters.descending ? ArrowDown : ArrowUp;
     return (
       <th key={key} scope="col" aria-sort={active ? (filters.descending ? 'descending' : 'ascending') : 'none'} className={left ? '' : 'num'}>
-        <button type="button" title={hint} onClick={() => sortBy(key)} className={`-my-1 inline-flex min-h-6 cursor-pointer items-center gap-1 whitespace-nowrap hover:text-ink ${active ? 'font-semibold text-ink' : ''}`}>
+        <button type="button" title={hint} onClick={() => sortBy(key)} className={`-my-1 inline-flex min-h-6 min-w-6 cursor-pointer justify-end items-center gap-1 whitespace-nowrap hover:text-ink ${active ? 'font-semibold text-ink' : ''}`}>
           {label}
           {active && <Arrow className="h-3 w-3" aria-hidden="true" />}
         </button>

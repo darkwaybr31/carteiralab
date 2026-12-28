@@ -121,7 +121,7 @@ function Article({ item, onKeep, lead = false }: { item: NewsArticleItem; onKeep
           {CATEGORY[item.category]}, {item.source}, {ago(item.published_at)}
         </p>
         <h2 className={`mt-0.5 font-semibold text-ink ${lead ? 'max-w-3xl text-head' : 'text-lead'}`}>
-          <a href={safeExternalHref(item.url)} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
+          <a href={safeExternalHref(item.url)} target="_blank" rel="noopener noreferrer" className="inline-block underline-offset-2 hover:underline">
             {item.title}
           </a>
         </h2>

@@ -13,6 +13,8 @@ export interface PaletteAction {
   keywords: string;
   icon: ReactNode;
   run: () => void;
+  /** Shown only while searching, to keep the list short. */
+  quiet?: boolean;
 }
 
 interface CommandPaletteProps {
@@ -23,9 +25,9 @@ interface CommandPaletteProps {
 }
 
 const ITEM =
-  'flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 data-[selected=true]:bg-blue-700 data-[selected=true]:text-white';
+  'flex cursor-pointer items-center gap-2.5 rounded-box px-3 py-2 text-body text-ink data-[selected=true]:bg-action data-[selected=true]:text-on-action';
 const heading = (text: string) => (
-  <span className="block px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">{text}</span>
+  <span className="block px-3 pt-3 pb-1 text-note font-medium text-muted">{text}</span>
 );
 
 export function CommandPalette({ holdings, actions, onNavigate, onClose }: CommandPaletteProps) {
@@ -44,23 +46,23 @@ export function CommandPalette({ holdings, actions, onNavigate, onClose }: Comma
       label="Buscar ativo, tela ou ação"
       loop
       filter={matchScore}
-      overlayClassName="fixed inset-0 z-50 bg-slate-950/50"
-      contentClassName="fixed top-[12vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg"
+      overlayClassName="fixed inset-0 z-50 bg-black/50"
+      contentClassName="fixed top-[12vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-block border border-line-strong bg-ground shadow-md"
     >
-      <div className="flex items-center gap-2.5 border-b border-slate-100 px-4">
-        <Search className="h-4 w-4 shrink-0 text-slate-500" />
+      <div className="flex items-center gap-2.5 border-b border-line px-4">
+        <Search className="h-4 w-4 shrink-0 text-muted" />
         <Command.Input
           value={search}
           onValueChange={setSearch}
           placeholder="Buscar ativo, tela ou ação..."
-          className="w-full bg-transparent! py-3.5 text-sm text-slate-900 outline-none placeholder:text-slate-500"
+          className="w-full bg-transparent! py-3.5 text-lead text-ink outline-none! placeholder:text-muted"
         />
       </div>
       <Command.List className="max-h-[55vh] overflow-y-auto p-2">
-        <Command.Empty className="py-8 text-center text-xs text-slate-500">Nada encontrado para “{search}”.</Command.Empty>
+        <Command.Empty className="py-8 text-center text-body text-muted">Nada encontrado para “{search}”.</Command.Empty>
 
         <Command.Group heading={heading('Ações')}>
-          {actions.map((action) => (
+          {actions.filter((action) => !action.quiet || search.trim()).map((action) => (
             <Command.Item
               key={action.label}
               value={action.label}
@@ -83,7 +85,7 @@ export function CommandPalette({ holdings, actions, onNavigate, onClose }: Comma
               onSelect={choose(() => onNavigate(assetHref(h.ticker)))}
               className={ITEM}
             >
-              <span className="w-16 shrink-0 font-bold">{h.ticker}</span>
+              <span className="w-16 shrink-0 font-semibold">{h.ticker}</span>
               <span className="truncate">{h.name}</span>
             </Command.Item>
           ))}
@@ -99,9 +101,9 @@ export function CommandPalette({ holdings, actions, onNavigate, onClose }: Comma
                 onSelect={choose(() => onNavigate(assetHref(item.ticker)))}
                 className={ITEM}
               >
-                <span className="w-16 shrink-0 font-bold">{item.ticker}</span>
+                <span className="w-16 shrink-0 font-semibold">{item.ticker}</span>
                 <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                <span className="shrink-0 text-[10px] opacity-80">{describeListed(item)}</span>
+                <span className="shrink-0 text-note">{describeListed(item)}</span>
               </Command.Item>
             ))}
           </Command.Group>
@@ -147,7 +149,7 @@ export function CommandPalette({ holdings, actions, onNavigate, onClose }: Comma
           </Command.Group>
         )}
       </Command.List>
-      <div className="hidden gap-4 border-t border-slate-100 px-4 py-2 text-[10px] text-slate-500 sm:flex">
+      <div className="hidden gap-4 border-t border-line px-4 py-2 text-note text-muted sm:flex">
         <span>↑↓ escolher</span>
         <span>Enter abrir</span>
         <span>Esc fechar</span>

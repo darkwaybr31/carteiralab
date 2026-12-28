@@ -12,11 +12,13 @@ import {
   FileText,
   Filter,
   FlaskConical,
+  Globe,
   House,
   Landmark,
   Newspaper,
   Percent,
   Scale,
+  ScanSearch,
   Settings,
   ShieldCheck,
   Target,
@@ -25,7 +27,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { NAV_AREAS, pageHref, terminalHref, type AreaKey, type NavArea, type PageKey } from '../utils/navigation';
+import { NAV_AREAS, pageHref, terminalHref, type AreaKey, type NavArea, type NavContext, type PageKey } from '../utils/navigation';
 
 export const PAGE_ICONS: Record<PageKey, typeof Wallet> = {
   home: House,
@@ -38,7 +40,9 @@ export const PAGE_ICONS: Record<PageKey, typeof Wallet> = {
   dividends: Coins,
   risk: ShieldCheck,
   taxes: Landmark,
-  screener: Filter,
+  market: Globe,
+  explore: Filter,
+  screener: ScanSearch,
   valuation: Scale,
   checklists: ClipboardCheck,
   announcements: FileText,
@@ -56,7 +60,7 @@ const AREA_ICONS: Record<AreaKey, typeof Wallet> = {
   carteira: Wallet,
   resultados: Activity,
   impostos: Landmark,
-  pesquisa: Filter,
+  mercado: Globe,
   planejamento: Compass,
   configuracoes: Settings,
 };
@@ -98,9 +102,18 @@ function PageLink({ pageKey, label, activePage, badges }: NavProps & { pageKey: 
   );
 }
 
-/** Computer: every page in one place. */
-export function Sidebar({ activePage, badges }: NavProps) {
-  const areas = NAV_AREAS.filter((a) => a.key !== 'configuracoes');
+const CONTEXTS: Array<{ key: NavContext; label: string; home: PageKey }> = [
+  { key: 'carteira', label: 'Carteira', home: 'home' },
+  { key: 'mercado', label: 'Mercado', home: 'market' },
+];
+
+/** Computer: the pages of the side of the app in use, and the way to the other one. */
+export function Sidebar({ activePage, badges, context }: NavProps & { context: NavContext }) {
+  const areas = NAV_AREAS.filter((a) => a.context === context);
+  const pendingIn = (key: NavContext) =>
+    NAV_AREAS.filter((a) => a.context === key)
+      .flatMap((a) => a.pages)
+      .reduce((sum, p) => sum + (badges[p.key]?.count ?? 0), 0);
   return (
     <aside className="sticky top-0 hidden h-screen w-52 shrink-0 flex-col border-r border-slate-200/80 bg-white lg:flex">
       <a href={pageHref('home')} className="flex h-14 shrink-0 items-center gap-2.5 px-4">
@@ -109,6 +122,30 @@ export function Sidebar({ activePage, badges }: NavProps) {
         </span>
         <span className="text-sm font-bold tracking-tight text-slate-900">CarteiraLab</span>
       </a>
+      <nav aria-label="Carteira ou mercado" className="mx-2.5 mb-3 flex shrink-0 rounded-xl bg-slate-100 p-1">
+        {CONTEXTS.map((c) => {
+          const active = c.key === context;
+          const pending = active ? 0 : pendingIn(c.key);
+          return (
+            <a
+              key={c.key}
+              href={pageHref(c.home)}
+              aria-current={active ? 'true' : undefined}
+              className={`relative flex-1 rounded-lg py-1.5 text-center text-xs font-bold transition ${
+                active ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {c.label}
+              {pending > 0 && (
+                <span className="absolute -top-1 right-0.5 rounded-full bg-rose-700 px-1 text-[10px] font-bold text-white">
+                  {pending}
+                  <span className="sr-only"> itens para ver</span>
+                </span>
+              )}
+            </a>
+          );
+        })}
+      </nav>
       <nav aria-label="Menu principal" className="flex-1 space-y-3 overflow-y-auto px-2.5 pb-3">
         {areas.map((area) => (
           <div key={area.key} role="group" aria-label={area.label}>

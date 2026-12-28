@@ -11,12 +11,13 @@ import math
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.market_db import b3_kind
 from app.models import Asset, CvmQuarterCache, CvmStatementCache, HistoricalPrice, SplitEvent
 from app.schemas import CvmFiiOfficialOut
 from app.services.cvm_data import get_cached_cvm_fiis_map
 from app.services.market_data import CATALOG_DATE, infer_yahoo_symbol
 
-SHARES_PER_UNIT = {"TAEE11": 3, "SANB11": 2, "KLBN11": 5, "BPAC11": 3}
+SHARES_PER_UNIT = {"TAEE11": 3, "SANB11": 2, "KLBN11": 5, "BPAC11": 3, "ENGI11": 5, "ALUP11": 3, "SAPR11": 5, "BRBI11": 3}
 CATALOG_SOURCE = "Catálogo"
 
 Splits = Iterable[tuple[date, float]]
@@ -67,11 +68,13 @@ class Fundamentals:
         return self._prices.get(ticker) or self._closes.get(infer_yahoo_symbol(ticker, row["asset_class"]) or "")
 
     def row_for(self, ticker: str, catalog_row: dict | None) -> dict | None:
-        """The catalog row, or a bare one for a company that only CVM knows."""
+        """The catalog row, or a bare one for a company or fund that only CVM knows."""
         if catalog_row is not None:
             return catalog_row
         clean = _clean(ticker)
-        return {"ticker": clean, "asset_class": "acoes_br"} if clean in self.statements else None
+        if clean in self.statements:
+            return {"ticker": clean, "asset_class": "acoes_br"}
+        return {"ticker": clean, "asset_class": "fiis"} if clean in self.fiis else None
 
     def _from_cvm(self, row: dict, price: float, ticker: str, splits: dict[date, float]) -> dict | None:
         annual, quarter = self.statements.get(ticker), self.quarters.get(ticker)
@@ -133,10 +136,11 @@ def _from_statement(
     splits: dict[date, float],
 ) -> dict | None:
     """Replace the catalog figures with the reported ones; None when the report has no share count."""
-    if not stmt.shares or stmt.equity_parent is None:
+    ticker = _clean(row["ticker"])
+    if not stmt.shares or stmt.equity_parent is None or (b3_kind(ticker) == "unit" and ticker not in SHARES_PER_UNIT):
         return None
     later = _new_shares(splits, closed_on)
-    shares_bn = stmt.shares * later / SHARES_PER_UNIT.get(_clean(row["ticker"]), 1) / 1e9
+    shares_bn = stmt.shares * later / SHARES_PER_UNIT.get(ticker, 1) / 1e9
     income = stmt.net_income_parent or stmt.net_income  # zero: the split was not filled in
     market_cap = price * shares_bn
     has_ebitda = stmt.ebitda is not None and stmt.ebitda > 0

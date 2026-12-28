@@ -41,7 +41,7 @@ from app.services.br_official_data import (
     restore_tesouro_curve,
     save_tesouro_curve,
 )
-from app.services.cvm_data import B3_CVM_COMPANY_MAP, _clean_b3_ticker, get_cached_cvm_financials
+from app.services.cvm_data import _clean_b3_ticker, company_map, get_cached_cvm_financials
 from app.services.cvm_quarterly import list_quarters
 from app.services.fundamental_pro import build_fundamental_pro_diagnostics
 from app.services.fundamentals import CATALOG_SOURCE, Fundamentals
@@ -420,8 +420,8 @@ def fetch_financial_statements(
     # Never model statements from catalog ratios: they would look like the company's real history
     if not sym.endswith(".SA"):
         source = "Conecte o OpenBB v5 (SEC EDGAR, Nasdaq ou TMX) para obter os dados reais."
-    elif _clean_b3_ticker(sym) in B3_CVM_COMPANY_MAP:
-        source = "Clique em Sincronizar CVM, na aba Screener, para baixar os balanços oficiais."
+    elif _clean_b3_ticker(sym) in company_map():
+        source = "Clique em Atualizar balanços (CVM), em Mercado → Explorar ativos, para baixar os dados oficiais."
     else:
         source = _not_covered(sym, "Fundos imobiliários não publicam balanço como as empresas. Veja P/VP e rendimentos em GP e DES.")
     out = FinancialStatementsOut(
@@ -1440,14 +1440,14 @@ def fetch_market_movers(
 def _not_covered(sym: str, about_funds: str) -> str:
     if infer_market_asset_class(sym) == "fiis":
         return about_funds
-    return f"O app lê os balanços de {len(B3_CVM_COMPANY_MAP)} ações na CVM, e {_clean_b3_ticker(sym)} não está entre elas."
+    return f"O app lê os balanços de {len(company_map())} ações na CVM, e {_clean_b3_ticker(sym)} não está entre elas."
 
 
 def _official_earnings(db: Session, sym: str) -> EarningsAnalysisOut:
     """B3: no free source publishes estimates, but the companies file every quarter at CVM."""
     ticker = _clean_b3_ticker(sym)
     quarters = list_quarters(db, sym)
-    covered = ticker in B3_CVM_COMPANY_MAP
+    covered = ticker in company_map()
     if quarters:
         note = None
     elif covered:

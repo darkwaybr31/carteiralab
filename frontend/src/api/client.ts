@@ -32,6 +32,9 @@ import type {
   ListedAsset,
   MacroTapeResponse,
   MarketMovers,
+  MarketOverview,
+  MarketPageResult,
+  MarketRow,
   NewsHubResponse,
   NewsRefreshResponse,
   OpenBBFundamentals,
@@ -181,7 +184,18 @@ export const api = {
   searchMarket: (q: string, limit = 8, signal?: AbortSignal) =>
     request<ListedAsset[]>(`/market/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
 
-  getListedAsset: (ticker: string) => request<ListedAsset>(`/market/assets/${encodeURIComponent(ticker)}`),
+  exploreMarket: (query: string, signal?: AbortSignal) => request<MarketPageResult>(`/market/explore?${query}`, { signal }),
+
+  getMarketOverview: () => request<MarketOverview>('/market/overview'),
+
+  getMarketRow: (ticker: string) => request<MarketRow>(`/market/rows/${encodeURIComponent(ticker)}`),
+
+  refreshMarketQuotes: (symbols: string[]) =>
+    request<{ updated: number }>('/market/quotes', { method: 'POST', body: JSON.stringify(symbols) }),
+
+  followAsset: (ticker: string) => request<MarketRow>(`/market/follow/${encodeURIComponent(ticker)}`, { method: 'PUT' }),
+
+  unfollowAsset: (symbol: string) => request<void>(`/market/follow/${encodeURIComponent(symbol)}`, { method: 'DELETE' }),
 
   getCatalogStatus: () => request<CatalogStatus>('/market/status'),
 
@@ -281,7 +295,7 @@ export const api = {
     request<CvmSyncResponse>('/study/cvm/sync', {
       method: 'POST',
       body: JSON.stringify(payload ?? {}),
-      timeoutMs: 45_000,
+      timeoutMs: 150_000, // every company of B3
     }),
 
   getNews: (params?: {

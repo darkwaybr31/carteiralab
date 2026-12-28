@@ -257,7 +257,7 @@ def test_results_explain_why_they_are_empty(client, symbol, sync, text):
 
 def test_statements_ask_for_a_sync_only_when_it_helps():
     note = lambda s: extras.fetch_financial_statements(s).note  # noqa: E731
-    assert "Sincronizar CVM" in note("WEGE3.SA") and "Sincronizar CVM" in note("ELET3.SA")  # now AXIA3
+    assert "Atualizar balanços (CVM)" in note("WEGE3.SA") and "Atualizar balanços (CVM)" in note("ELET3.SA")  # now AXIA3
     assert "Fundos imobiliários" in note("HGLG11.SA") and "não está entre elas" in note("BOVA11.SA")
 
 

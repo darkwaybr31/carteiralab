@@ -8,9 +8,9 @@ import httpx
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models import Asset, CvmAnnouncement
+from app.models import Asset, CvmAnnouncement, TerminalWatchlistItem
 from app.schemas import AnnouncementOut, AnnouncementsOut
-from app.services.cvm_data import B3_CVM_COMPANY_MAP, CVM_HEADERS, _clean_b3_ticker, _clean_cnpj, _open_zip
+from app.services.cvm_data import B3_CVM_COMPANY_MAP, company_map, CVM_HEADERS, _clean_b3_ticker, _clean_cnpj, _open_zip
 
 CVM_IPE_URL = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/IPE/DADOS/ipe_cia_aberta_{year}.zip"
 DOCUMENT_HOST = "https://www.rad.cvm.gov.br/"
@@ -67,10 +67,17 @@ def save_announcements(db: Session, items: list[dict], year: int) -> int:
     return len(new)
 
 
+def followed_tickers(db: Session) -> set[str]:
+    return {_clean_b3_ticker(symbol) for symbol, in db.query(TerminalWatchlistItem.symbol)}
+
+
 def sync_announcements(db: Session, today: date | None = None) -> int:
     """Download the documents of the year, plus the previous one in the first months. Raises when CVM does not answer."""
     today = today or date.today()
-    cnpjs = {meta["cnpj"] for meta in B3_CVM_COMPANY_MAP.values()}
+    companies = company_map()
+    # Everything that B3 companies file would be thousands of documents: keep the main ones and the ones the user follows
+    wanted = set(B3_CVM_COMPANY_MAP) | {_clean_b3_ticker(a.ticker) for a in db.query(Asset).all()} | followed_tickers(db)
+    cnpjs = {companies[t]["cnpj"] for t in wanted if t in companies}
     new = 0
     with httpx.Client(timeout=25.0, headers=CVM_HEADERS, follow_redirects=True) as client:
         for year in [today.year - 1, today.year] if today.month <= 3 else [today.year]:
@@ -88,11 +95,12 @@ def list_announcements(
     db: Session, ticker: str | None = None, category: str | None = None, only_portfolio: bool = False, limit: int = 50
 ) -> AnnouncementsOut:
     tickers: dict[str, list[str]] = {}
-    for tk, meta in B3_CVM_COMPANY_MAP.items():
+    companies = company_map()
+    for tk, meta in companies.items():
         tickers.setdefault(meta["cnpj"], []).append(tk)
     query = db.query(CvmAnnouncement)
     if ticker:
-        meta = B3_CVM_COMPANY_MAP.get(_clean_b3_ticker(ticker))
+        meta = companies.get(_clean_b3_ticker(ticker))
         query = query.filter(CvmAnnouncement.cnpj == (meta["cnpj"] if meta else ""))
     owned = {_clean_b3_ticker(a.ticker) for a in db.query(Asset).filter(Asset.asset_class == "acoes_br").all()}
     if only_portfolio:
@@ -106,7 +114,7 @@ def list_announcements(
                 id=r.id, category=r.category, subject=r.subject, delivered_on=r.delivered_on, url=r.url,  # type: ignore[arg-type]
                 # With several share classes, the ones in the portfolio are enough
                 tickers=[t for t in tickers.get(r.cnpj, []) if t in owned] or tickers.get(r.cnpj, []),
-                company=next((B3_CVM_COMPANY_MAP[t]["name"] for t in tickers.get(r.cnpj, [])), ""),
+                company=next((companies[t]["name"] for t in tickers.get(r.cnpj, [])), ""),
             )
             for r in rows
         ],

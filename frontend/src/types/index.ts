@@ -20,6 +20,10 @@ export interface ClassBreakdownItem {
   cost_basis_brl: number;
   pnl_brl: number;
   pnl_pct: number;
+  dividends_brl: number;
+  realized_brl: number;
+  result_brl: number;
+  result_pct: number;
   current_weight_pct: number;
   target_pct: number;
   diff_pct: number;
@@ -51,6 +55,13 @@ export interface HoldingPosition {
   pnl_brl: number;
   pnl_pct: number;
   dividends_brl: number;
+  /** Result of what was already sold. */
+  realized_brl: number;
+  /** Everything ever put in. */
+  invested_brl: number;
+  /** What is held, what was sold and the income, together. */
+  result_brl: number;
+  result_pct: number;
   current_weight_pct: number;
   target_weight_pct: number;
   weight_diff_pct: number;
@@ -62,6 +73,12 @@ export interface PortfolioSummary {
   total_pnl_brl: number;
   total_pnl_pct: number;
   total_dividends_brl: number;
+  total_realized_brl: number;
+  total_invested_brl: number;
+  /** What is held, what was sold and the income, together. */
+  total_result_brl: number;
+  /** Over total_invested_brl. */
+  total_result_pct: number;
   usd_exposure_pct: number;
   brl_exposure_pct: number;
   asset_count: number;

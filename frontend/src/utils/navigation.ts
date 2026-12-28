@@ -11,6 +11,8 @@ export type PageKey =
   | 'dividends'
   | 'risk'
   | 'taxes'
+  | 'tax_results'
+  | 'tax_return'
   | 'market'
   | 'explore'
   | 'screener'
@@ -98,7 +100,9 @@ export const NAV_AREAS: NavArea[] = [
     label: 'Impostos',
     shortLabel: 'Impostos',
     pages: [
-      { key: 'taxes', path: '/impostos', label: 'Impostos', keywords: 'irpf darf imposto de renda bens e direitos prejuízo fechamento mensal' },
+      { key: 'taxes', path: '/impostos', label: 'Pagar impostos', item: 'Impostos', tab: 'Pagar', keywords: 'darf imposto fechamento mensal vencido isenção 20 mil ir retido' },
+      { key: 'tax_results', path: '/impostos/apuracao', label: 'Apuração de impostos', item: 'Impostos', tab: 'Apuração', keywords: 'lucro prejuízo vendas day trade exterior compensar mês' },
+      { key: 'tax_return', path: '/impostos/declaracao', label: 'Declaração do IRPF', item: 'Impostos', tab: 'Declaração', keywords: 'irpf imposto de renda bens e direitos rendimentos isentos jcp' },
     ],
   },
   {

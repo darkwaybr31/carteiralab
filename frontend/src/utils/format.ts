@@ -12,6 +12,12 @@ export function formatBRL(value: number): string {
   return maskBRL(brl(value));
 }
 
+/** The same, with the plus sign of a gain. */
+export const signedBRL = (value: number): string => `${value > 0 ? '+' : ''}${formatBRL(value)}`;
+
+/** Colour of a result. The sign is always written as well. */
+export const toneOf = (value: number): string => (value > 0 ? 'text-gain' : value < 0 ? 'text-loss' : 'text-ink');
+
 /** Chart axis: 850, 12k, 1,5M. */
 export function formatAxisBRL(value: number): string {
   const size = Math.abs(value);

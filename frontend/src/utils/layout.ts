@@ -150,3 +150,21 @@ export const POSITIONS_LAYOUT: PageLayout = {
     { label: 'Gráficos e tabela', blocks: [['resumo', 'inteira'], ['mapa', 'inteira'], ['rosca', 'esquerda'], ['barras', 'direita'], ['tabela', 'inteira']] },
   ],
 };
+
+export const PERFORMANCE_LAYOUT: PageLayout = {
+  key: 'rentabilidade',
+  blocks: [
+    { id: 'comparacao', label: 'Retorno e comparação', place: 'inteira' },
+    { id: 'meses', label: 'Mês a mês', place: 'inteira' },
+    { id: 'origem', label: 'De onde veio o resultado', place: 'esquerda' },
+    { id: 'ativos', label: 'Quem mais pesou', place: 'direita' },
+    { id: 'aportes', label: 'O efeito das datas dos aportes', place: 'inteira' },
+    { id: 'classes', label: 'Resultado por classe', place: 'inteira' },
+    { id: 'evolucao', label: 'Gráfico: patrimônio e dinheiro aplicado', place: 'inteira', optional: true },
+  ],
+  presets: [
+    { label: 'Completo', blocks: [['comparacao', 'inteira'], ['meses', 'inteira'], ['origem', 'esquerda'], ['ativos', 'direita'], ['aportes', 'inteira'], ['classes', 'inteira']] },
+    { label: 'Só o retorno', blocks: [['comparacao', 'inteira'], ['meses', 'inteira']] },
+    { label: 'Só o resultado em reais', blocks: [['evolucao', 'inteira'], ['origem', 'esquerda'], ['ativos', 'direita'], ['classes', 'inteira']] },
+  ],
+};

@@ -1,20 +1,22 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { PerformancePeriod, PerformancePoint, PortfolioSummary, Pulse } from '../types';
-import { formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
+import { formatBRL, formatDateBR, formatDecimal, formatPct, signedBRL, toneOf } from '../utils/format';
 import { Choice } from './Ui';
 
 const EvolutionChart = lazy(() => import('./EvolutionChart'));
 
-const signed = (value: number) => `${value > 0 ? '+' : ''}${formatBRL(value)}`;
-const tone = (value: number) => (value > 0 ? 'text-gain' : value < 0 ? 'text-loss' : 'text-ink');
 
 /** The answer to "how am I doing?": the value, the day, and the way until here. */
 export function HomeHero({ summary, pulse }: { summary: PortfolioSummary; pulse: Pulse | null }) {
   const [period, setPeriod] = useState<PerformancePeriod>('1y');
   const [series, setSeries] = useState<PerformancePoint[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const total = summary.total_pnl_brl + summary.total_dividends_brl;
+  const parts: Array<[label: string, value: number]> = [
+    ['Do que você tem', summary.total_pnl_brl],
+    ['Das vendas já feitas', summary.total_realized_brl],
+    ['Proventos', summary.total_dividends_brl],
+  ];
   const reference = (key: string) => (summary.indicators.sources[key] === 'fallback' ? ' (referência)' : '');
 
   useEffect(() => {
@@ -36,25 +38,26 @@ export function HomeHero({ summary, pulse }: { summary: PortfolioSummary; pulse:
         <p className="text-figure font-semibold tracking-tight text-ink tabular-nums">{formatBRL(summary.total_value_brl)}</p>
         {pulse?.effect_brl != null && pulse.effect_pct != null && pulse.day && (
           <p className="mt-1 text-lead font-medium tabular-nums" title={`Dados até ${formatDateBR(pulse.day)}, sem renda fixa`}>
-            <span className={tone(pulse.effect_brl)}>
+            <span className={toneOf(pulse.effect_brl)}>
               {pulse.effect_brl > 0 ? '▲' : pulse.effect_brl < 0 ? '▼' : ''} {formatBRL(Math.abs(pulse.effect_brl))} ({formatPct(pulse.effect_pct, true)})
             </span>{' '}
             <span className="block text-note font-normal text-muted">no último fechamento de cada ativo</span>
           </p>
         )}
         <dl className="mt-4 space-y-1 text-body tabular-nums">
-          {(
-            [
-              ['Valorização', signed(summary.total_pnl_brl), summary.total_pnl_brl],
-              ['Proventos', signed(summary.total_dividends_brl), summary.total_dividends_brl],
-              ['Resultado', signed(total), total],
-            ] as const
-          ).map(([label, text, value]) => (
+          {parts.map(([label, value]) => (
             <div key={label} className="flex justify-between gap-3">
               <dt className="text-muted">{label}</dt>
-              <dd className={`font-medium ${tone(value)}`}>{text}</dd>
+              <dd className={`font-medium ${toneOf(value)}`}>{signedBRL(value)}</dd>
             </div>
           ))}
+          <div className="flex justify-between gap-3 border-t border-line-strong pt-1 font-semibold">
+            <dt className="text-ink">Resultado</dt>
+            <dd className={`text-right ${toneOf(summary.total_result_brl)}`}>
+              {signedBRL(summary.total_result_brl)}
+              <span className="block text-note font-normal">{formatPct(summary.total_result_pct, true)} do que foi investido</span>
+            </dd>
+          </div>
         </dl>
         <p className="mt-auto pt-4 text-note text-muted tabular-nums">
           Dólar {formatDecimal(summary.indicators.usd_brl)}
@@ -69,7 +72,7 @@ export function HomeHero({ summary, pulse }: { summary: PortfolioSummary; pulse:
               <span aria-hidden="true" className="h-0.5 w-4 bg-accent" /> patrimônio
             </span>
             <span className="flex items-center gap-1.5">
-              <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-muted" /> dinheiro aplicado
+              <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-muted" /> dinheiro aplicado, menos o que saiu
             </span>
           </p>
           <Choice

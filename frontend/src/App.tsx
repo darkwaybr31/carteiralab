@@ -50,8 +50,8 @@ const NewsPanel = lazy(() =>
 const OpenBBTestPanel = lazy(() =>
   import('./components/OpenBBTestPanel').then((m) => ({ default: m.OpenBBTestPanel }))
 );
-const PerformancePanel = lazy(() =>
-  import('./components/PerformancePanel').then((m) => ({ default: m.PerformancePanel }))
+const PerformancePage = lazy(() =>
+  import('./components/PerformancePage').then((m) => ({ default: m.PerformancePage }))
 );
 const RebalancerPanel = lazy(() =>
   import('./components/RebalancerPanel').then((m) => ({ default: m.RebalancerPanel }))
@@ -65,8 +65,8 @@ const ScreenerPanel = lazy(() =>
 const SimulatorPanel = lazy(() =>
   import('./components/SimulatorPanel').then((m) => ({ default: m.SimulatorPanel }))
 );
-const TaxesPanel = lazy(() =>
-  import('./components/TaxesPanel').then((m) => ({ default: m.TaxesPanel }))
+const TaxesPage = lazy(() =>
+  import('./components/TaxesPage').then((m) => ({ default: m.TaxesPage }))
 );
 const TerminalWorkspace = lazy(() =>
   import('./components/TerminalWorkspace').then((m) => ({ default: m.TerminalWorkspace }))
@@ -558,12 +558,13 @@ export default function App() {
               </div>
             }
           >
-            <div key={activePage ?? (route.kind === 'asset' ? route.ticker : '')} className="arrive space-y-(--gap)">
+            {/* The tabs of the taxes share the year, so they stay mounted */}
+            <div key={activePage?.startsWith('tax') ? 'taxes' : (activePage ?? (route.kind === 'asset' ? route.ticker : ''))} className="arrive space-y-(--gap)">
             {activePage && (
               <PageHead
                 page={activePage}
                 customizing={customizing}
-                onCustomize={activePage === 'home' || activePage === 'overview' ? () => setCustomizing(!customizing) : undefined}
+                onCustomize={activePage === 'home' || activePage === 'overview' || activePage === 'performance' ? () => setCustomizing(!customizing) : undefined}
               />
             )}
             {(route.kind === 'asset' || activePage === 'overview' || activePage === 'transactions' || activePage === 'performance') && (
@@ -679,8 +680,8 @@ export default function App() {
               />
             )}
 
-            {activePage === 'taxes' && (
-              <TaxesPanel portfolioVersion={version} onNotify={showToast} />
+            {(activePage === 'taxes' || activePage === 'tax_results' || activePage === 'tax_return') && (
+              <TaxesPage tab={activePage} portfolioVersion={version} onNotify={showToast} />
             )}
 
             {(activePage === 'ips' || activePage === 'journal' || activePage === 'alerts') && (
@@ -695,9 +696,12 @@ export default function App() {
             )}
 
             {activePage === 'performance' && (
-              <PerformancePanel
+              <PerformancePage
                 portfolioVersion={version}
+                refreshing={refreshing}
                 onRefreshQuotes={handleRefreshQuotes}
+                customizing={customizing}
+                onCustomized={() => setCustomizing(false)}
               />
             )}
 

@@ -84,7 +84,7 @@ export function HomePage({ summary, pulse, data, failed, refreshing, onRefreshQu
                 {urgent.map((task, i) => {
                   const link = taskLink(task);
                   return (
-                    <li key={`${task.title}-${i}`} className="flex flex-col rounded-block bg-[color-mix(in_oklab,var(--warn)_12%,var(--ground))] p-4 text-body">
+                    <li key={`${task.title}-${i}`} className="flex flex-col rounded-block bg-warn-soft p-4 text-body">
                       <p className="font-semibold text-warn">{maskText(task.title)}</p>
                       {task.amount_brl != null && <p className="mt-1 text-head font-semibold text-ink tabular-nums">{formatBRL(task.amount_brl)}</p>}
                       <p className="mt-1 mb-3 text-ink">{maskText(task.detail)}</p>

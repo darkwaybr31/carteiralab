@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HoldingPosition, Pulse } from '../types';
 import { formatBRL, formatPct } from '../utils/format';
 import { assetHref } from '../utils/navigation';
+import { tint } from '../utils/tint';
 import { squarify } from '../utils/treemap';
 import { Choice, Section } from './Ui';
 
@@ -9,13 +10,6 @@ type Measure = 'dia' | 'total';
 
 /** Change at which the colour is at its strongest. */
 const FULL: Record<Measure, number> = { dia: 2, total: 30 };
-
-/** Neutral in the middle: red for a fall, green for a rise. The sign is always written as well. */
-function tint(change: number | null, measure: Measure): string {
-  if (change === null || change === 0) return 'var(--line)';
-  const strength = Math.max(18, Math.min(100, (Math.abs(change) / FULL[measure]) * 100));
-  return `color-mix(in oklab, var(${change > 0 ? '--map-up' : '--map-down'}) ${strength.toFixed(0)}%, var(--panel))`;
-}
 
 const arrow = (change: number) => (change > 0 ? '▲ ' : change < 0 ? '▼ ' : '');
 
@@ -37,7 +31,7 @@ export function PortfolioMap({ holdings, pulse }: { holdings: HoldingPosition[];
   const byId = useMemo(() => new Map(holdings.map((h) => [h.asset_id, h])), [holdings]);
   const tiles = useMemo(() => squarify(holdings.map((h) => ({ id: h.asset_id, value: h.current_value_brl })), size.w, size.h), [holdings, size]);
   const day = new Map(pulse?.assets.map((a) => [a.asset_id, a]));
-  const changeOf = (h: HoldingPosition) => (measure === 'total' ? h.pnl_pct : (day.get(h.asset_id)?.change_pct ?? null));
+  const changeOf = (h: HoldingPosition) => (measure === 'total' ? h.result_pct : (day.get(h.asset_id)?.change_pct ?? null));
   const shown = focused !== null ? byId.get(focused) : undefined;
   if (holdings.length === 0) return null;
 
@@ -71,7 +65,7 @@ export function PortfolioMap({ holdings, pulse }: { holdings: HoldingPosition[];
               onBlur={() => setFocused(null)}
               aria-label={`${h.ticker}, ${formatPct(h.current_weight_pct)} da carteira${change !== null ? `, ${formatPct(change, true)}` : ''}`}
               className={`arrive absolute overflow-hidden border-2 border-ground ${small ? 'p-1' : 'p-2'} text-ink outline-offset-[-3px] transition-[left,top,width,height,background-color] duration-300 hover:brightness-95 dark:hover:brightness-125`}
-              style={{ left: t.x, top: t.y, width: t.w, height: t.h, backgroundColor: tint(change, measure) }}
+              style={{ left: t.x, top: t.y, width: t.w, height: t.h, backgroundColor: tint(change, FULL[measure]) }}
             >
               {named && (
                 <span className={`block truncate font-semibold ${t.w > 150 && t.h > 100 ? 'text-lead' : 'text-note'}`}>{h.ticker}</span>
@@ -91,7 +85,7 @@ export function PortfolioMap({ holdings, pulse }: { holdings: HoldingPosition[];
           {shown ? (
             <>
               <strong className="font-semibold text-ink">{shown.ticker}</strong> · {formatBRL(shown.current_value_brl)} · {formatPct(shown.current_weight_pct)} da carteira
-              {day.has(shown.asset_id) && ` · ${formatPct(day.get(shown.asset_id)?.change_pct ?? 0, true)} no último dia`} · {formatPct(shown.pnl_pct, true)} desde a compra
+              {day.has(shown.asset_id) && ` · ${formatPct(day.get(shown.asset_id)?.change_pct ?? 0, true)} no último dia`} · {formatPct(shown.result_pct, true)} desde a compra, com vendas e proventos
             </>
           ) : (
             'O tamanho é o peso na carteira. Passe o mouse ou toque para ver os números.'
@@ -102,7 +96,7 @@ export function PortfolioMap({ holdings, pulse }: { holdings: HoldingPosition[];
           <span
             aria-hidden="true"
             className="h-2 w-24"
-            style={{ background: `linear-gradient(to right in oklab, ${tint(-FULL[measure], measure)}, var(--line), ${tint(FULL[measure], measure)})` }}
+            style={{ background: `linear-gradient(to right in oklab, ${tint(-FULL[measure], FULL[measure])}, var(--line), ${tint(FULL[measure], FULL[measure])})` }}
           />
           +{FULL[measure]}%{measure === 'dia' && ' no último fechamento'}
         </span>

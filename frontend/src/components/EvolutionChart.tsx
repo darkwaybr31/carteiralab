@@ -4,7 +4,7 @@ import { formatAxisBRL, formatBRL, formatDateBR } from '../utils/format';
 
 const TICK = { fontSize: 12, fill: 'var(--muted)' };
 
-/** Value of the portfolio over time, with the money put into it as a dashed line. */
+/** Value of the portfolio over time, with the money put into it, less what came out, as a dashed line: the distance is the result. */
 export default function EvolutionChart({ series }: { series: PerformancePoint[] }) {
   return (
     <ResponsiveContainer width="100%" height="100%">
@@ -26,7 +26,7 @@ export default function EvolutionChart({ series }: { series: PerformancePoint[] 
           itemStyle={{ color: 'var(--ink)' }}
         />
         <Area type="monotone" dataKey="portfolio_value_brl" name="Patrimônio" stroke="var(--accent)" strokeWidth={2} fill="var(--accent)" fillOpacity={0.14} dot={false} activeDot={{ r: 4 }} animationDuration={500} />
-        <Line type="stepAfter" dataKey="invested_brl" name="Aplicado" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 4" dot={false} activeDot={false} isAnimationActive={false} />
+        <Line type="stepAfter" dataKey="invested_brl" name="Aplicado, menos o que saiu" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 4" dot={false} activeDot={false} isAnimationActive={false} />
       </ComposedChart>
     </ResponsiveContainer>
   );

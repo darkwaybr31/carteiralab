@@ -329,6 +329,7 @@
   --color-gain: var(--gain);
   --color-loss: var(--loss);
   --color-warn: var(--warn);
+  --color-warn-soft: color-mix(in oklab, var(--chart-4) 18%, var(--ground));
   --color-action: var(--action);
   --color-action-strong: var(--action-strong);
   --color-on-action: var(--on-action);

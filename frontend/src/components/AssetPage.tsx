@@ -18,7 +18,7 @@ import type {
   StudyChecklistItem,
   TransactionItem,
 } from '../types';
-import { CLASS_META, formatBRL, formatCompact, formatDateBR, formatDecimal, formatNative, formatPct, formatQty, safeExternalHref } from '../utils/format';
+import { CLASS_META, formatBRL, formatCompact, formatDateBR, formatDecimal, formatNative, formatPct, formatQty, safeExternalHref, signedBRL } from '../utils/format';
 import { rateLabel } from '../utils/fixedIncome';
 import { assetFromScreener } from '../utils/assets';
 import { Change, FollowButton, priceText } from './MarketBits';
@@ -323,9 +323,16 @@ export function AssetPage({
           />
           <Kpi
             label="Resultado"
-            text={`${holding.pnl_brl > 0 ? '+' : ''}${formatBRL(holding.pnl_brl)}`}
-            detail={`${formatPct(holding.pnl_pct, true)} sobre o custo, sem proventos`}
-            tone={holding.pnl_brl >= 0 ? 'text-emerald-600' : 'text-rose-600'}
+            text={signedBRL(holding.result_brl)}
+            detail={[
+              `${formatPct(holding.result_pct, true)} do que foi investido`,
+              holding.quantity > 0 && `posição ${signedBRL(holding.pnl_brl)}`,
+              holding.realized_brl !== 0 && `vendas ${signedBRL(holding.realized_brl)}`,
+              holding.dividends_brl > 0 && `proventos ${signedBRL(holding.dividends_brl)}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            tone={holding.result_brl >= 0 ? 'text-emerald-600' : 'text-rose-600'}
           />
           <Kpi
             label="Proventos recebidos"

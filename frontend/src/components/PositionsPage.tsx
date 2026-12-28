@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { AllocationTargetItem, AssetClass, ClassBreakdownItem, HoldingPosition, PortfolioSummary, Pulse } from '../types';
-import { formatBRL, formatDecimal, formatNative, formatPct, formatQty } from '../utils/format';
+import { formatBRL, formatDecimal, formatNative, formatPct, formatQty, signedBRL, toneOf } from '../utils/format';
 import { pageHref } from '../utils/navigation';
 import { TickerLink } from './TickerLink';
 import { POSITIONS_LAYOUT } from '../utils/layout';
@@ -29,8 +29,6 @@ interface PositionsPageProps {
 const TOLERANCE_PCT = 0.5;
 
 const className = (label: string) => label.replace(' (B3)', '');
-const signed = (value: number) => `${value > 0 ? '+' : ''}${formatBRL(value)}`;
-const tone = (value: number) => (value > 0 ? 'text-gain' : value < 0 ? 'text-loss' : 'text-ink');
 
 function rate(h: HoldingPosition): string | null {
   if (!h.rf_indexer || h.rf_rate === null) return null;
@@ -160,11 +158,12 @@ export function PositionsPage({
       </td>
       <td className="num">
         {formatBRL(h.current_value_brl)}
-        <div className={`text-note sm:hidden ${tone(h.pnl_brl)}`}>{signed(h.pnl_brl)}</div>
+        <div className={`text-note sm:hidden ${toneOf(h.result_brl)}`}>{signedBRL(h.result_brl)}</div>
       </td>
-      <td className={`num max-sm:hidden ${tone(h.pnl_brl)}`}>
-        {signed(h.pnl_brl)}
-        <div className="text-note">{formatPct(h.pnl_pct, true)}</div>
+      <td className={`num max-sm:hidden ${toneOf(h.result_brl)}`}>
+        {signedBRL(h.result_brl)}
+        <div className="text-note">{formatPct(h.result_pct, true)}</div>
+        {h.realized_brl !== 0 && !h.is_closed && <div className="text-note text-muted">vendas: {signedBRL(h.realized_brl)}</div>}
       </td>
       <td className="num max-md:hidden">
         {!h.is_closed && (
@@ -216,15 +215,15 @@ export function PositionsPage({
         items={[
           { label: 'Valor atual', value: formatBRL(summary.total_value_brl), note: `custo de ${formatBRL(cost)}` },
           {
-            label: 'Resultado sem proventos',
-            value: <span className={tone(summary.total_pnl_brl)}>{signed(summary.total_pnl_brl)}</span>,
-            note: `${formatPct(summary.total_pnl_pct, true)} sobre o custo`,
+            label: 'Resultado',
+            value: <span className={toneOf(summary.total_result_brl)}>{signedBRL(summary.total_result_brl)}</span>,
+            note: `${formatPct(summary.total_result_pct, true)} do que foi investido`,
           },
           ...(pulse && pulse.effect_brl !== null
             ? [
                 {
                   label: 'Último fechamento',
-                  value: <span className={tone(pulse.effect_brl)}>{signed(pulse.effect_brl)}</span>,
+                  value: <span className={toneOf(pulse.effect_brl)}>{signedBRL(pulse.effect_brl)}</span>,
                   note: pulse.effect_pct !== null ? formatPct(pulse.effect_pct, true) : undefined,
                 },
               ]
@@ -313,7 +312,7 @@ export function PositionsPage({
                         {draft ? targetField(info) : `${formatPct(info.current_weight_pct)} de ${formatDecimal(info.target_pct, 0)}%`}
                       </div>
                     </td>
-                    <td className={`num max-sm:hidden ${tone(info.pnl_brl)}`}>{signed(info.pnl_brl)}</td>
+                    <td className={`num max-sm:hidden ${toneOf(info.result_brl)}`}>{signedBRL(info.result_brl)}</td>
                     <td className="num max-md:hidden">
                       {draft ? (
                         targetField(info)
@@ -356,7 +355,7 @@ export function PositionsPage({
                     <td className="max-xl:hidden" />
                     <td className="max-lg:hidden" />
                     <td className="num">{formatBRL(summary.total_value_brl)}</td>
-                    <td className={`num max-sm:hidden ${tone(summary.total_pnl_brl)}`}>{signed(summary.total_pnl_brl)}</td>
+                    <td className={`num max-sm:hidden ${toneOf(summary.total_result_brl)}`}>{signedBRL(summary.total_result_brl)}</td>
                     <td className="num max-md:hidden">100%</td>
                     <td className="max-md:hidden" />
                     <td />
@@ -375,7 +374,7 @@ export function PositionsPage({
           )}
         </div>
         <p className="max-w-prose text-note text-muted">
-          A nota, de 0 a 10, define quanto cada ativo deve pesar dentro da sua classe. Nota 0 pausa os aportes. Na barra de cada classe, o traço
+          O resultado soma a valorização do que você tem, as vendas já feitas e os proventos. Os totais incluem os ativos encerrados. A nota, de 0 a 10, define quanto cada ativo deve pesar dentro da sua classe. Nota 0 pausa os aportes. Na barra de cada classe, o traço
           vertical é a meta.
         </p>
       </div>

@@ -1418,14 +1418,14 @@ export function TerminalPortView({
           </div>
         </div>
         <div className={`rounded-xl border p-3.5 ${t.panel}`}>
-          <div className="text-[10px] text-slate-500">GANHO / PERDA</div>
+          <div className="text-[10px] text-slate-500">RESULTADO (COM VENDAS E PROVENTOS)</div>
           <div
             className={`mt-1 text-lg font-black tabular-nums ${
-              summary.total_pnl_brl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+              summary.total_result_brl >= 0 ? 'text-emerald-400' : 'text-rose-400'
             }`}
           >
-            {summary.total_pnl_brl >= 0 ? '+' : ''}
-            {formatBRL(summary.total_pnl_brl)} ({formatPct(summary.total_pnl_pct, true)})
+            {summary.total_result_brl >= 0 ? '+' : ''}
+            {formatBRL(summary.total_result_brl)} ({formatPct(summary.total_result_pct, true)})
           </div>
         </div>
         <div className={`rounded-xl border p-3.5 ${t.panel}`}>
@@ -1486,10 +1486,10 @@ export function TerminalPortView({
                   <td className="py-2.5 text-right font-bold">{formatBRL(h.current_value_brl)}</td>
                   <td
                     className={`py-2.5 text-right font-bold ${
-                      h.pnl_brl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      h.result_brl >= 0 ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >
-                    {formatPct(h.pnl_pct, true)}
+                    {formatPct(h.result_pct, true)}
                   </td>
                   <td className="py-2.5 text-right">
                     <span>{formatPct(h.current_weight_pct)}</span>

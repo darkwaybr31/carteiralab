@@ -5,6 +5,7 @@ export type PageKey =
   | 'overview'
   | 'transactions'
   | 'rebalance'
+  | 'fixed_income'
   | 'performance'
   | 'dividends'
   | 'risk'
@@ -47,6 +48,12 @@ export const NAV_AREAS: NavArea[] = [
       { key: 'home', path: '/inicio', label: 'Início', keywords: 'pendências calendário agenda resumo tarefas' },
       { key: 'overview', path: '/carteira', label: 'Visão geral', keywords: 'posições patrimônio alocação metas' },
       { key: 'transactions', path: '/carteira/extrato', label: 'Extrato', keywords: 'transações compras vendas importar b3 conferir conciliação' },
+      {
+        key: 'fixed_income',
+        path: '/carteira/renda-fixa',
+        label: 'Renda fixa',
+        keywords: 'cdb lci lca cri cra tesouro líquido ir iof comparar isento',
+      },
       { key: 'rebalance', path: '/carteira/aporte', label: 'Aporte', keywords: 'rebalanceamento comprar sugestão' },
     ],
   },

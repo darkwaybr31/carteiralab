@@ -11,7 +11,7 @@ from app.models import Asset, Transaction
 from app.schemas import DarfMonthOut, HomeEventOut, HomeOut, HomeTaskOut, PortfolioSummaryOut
 from app.services.corporate_events import list_missing_events
 from app.services.dividends import build_dividends_summary
-from app.services.fixed_income import _parse_maturity
+from app.services.fixed_income_tax import build_fixed_income_report
 from app.services.governance import evaluate_alert_rules, list_decision_logs
 from app.services.portfolio import build_portfolio_summary
 from app.services.taxes_br import build_tax_report
@@ -41,7 +41,7 @@ def build_home(db: Session) -> HomeOut:
     events: list[HomeEventOut] = []
 
     _add_darfs(db, today, tasks, events)
-    _add_fixed_income(summary, today, tasks, events)
+    _add_fixed_income(db, today, tasks, events)
     _add_reviews(db, today, tasks, events)
     _add_dividends(db, events)
     _add_portfolio_checks(db, summary, tasks)
@@ -86,20 +86,20 @@ def _add_darfs(db: Session, today: date, tasks: list[HomeTaskOut], events: list[
         ))
 
 
-def _add_fixed_income(summary: PortfolioSummaryOut, today: date, tasks: list[HomeTaskOut], events: list[HomeEventOut]) -> None:
-    for h in summary.holdings:
-        maturity = _parse_maturity(h.rf_maturity_date) if h.asset_class == "renda_fixa" else None
-        if maturity is None or h.is_closed or h.current_value_brl <= 1.0:
+def _add_fixed_income(db: Session, today: date, tasks: list[HomeTaskOut], events: list[HomeEventOut]) -> None:
+    for h in build_fixed_income_report(db, today).items:
+        maturity = h.rf_maturity_date
+        if maturity is None or h.today.gross_brl <= 1.0:
             continue
         if maturity <= today:
             tasks.append(HomeTaskOut(
                 kind="vencimento", severity="atencao", title=f"{h.ticker} venceu", date=maturity, ticker=h.ticker,
-                amount_brl=h.current_value_brl, detail=f"Vencimento em {_br(maturity)}. Lance o resgate para atualizar a carteira.",
+                amount_brl=h.today.net_brl, detail=f"Vencimento em {_br(maturity)}. Lance o resgate pelo valor bruto; aqui está o líquido de imposto.",
             ))
         else:
             events.append(HomeEventOut(
-                kind="vencimento", date=maturity, title=f"Vencimento de {h.ticker}", amount_brl=h.current_value_brl,
-                ticker=h.ticker, estimated=True,  # the value is today's
+                kind="vencimento", date=maturity, title=f"Vencimento de {h.ticker}", amount_brl=(h.at_maturity or h.today).net_brl,
+                ticker=h.ticker, estimated=True,
             ))
 
 

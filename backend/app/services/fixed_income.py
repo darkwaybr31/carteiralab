@@ -96,13 +96,69 @@ def _accrual_factor(
     return 1.0
 
 
-def _parse_maturity(raw: str | None) -> date | None:
+def parse_maturity(raw: str | None) -> date | None:
     if not raw:
         return None
     try:
         return date.fromisoformat(raw.strip()[:10])
     except ValueError:
         return None
+
+
+def rate_terms(asset: Asset) -> tuple[str, float]:
+    indexer = (asset.rf_indexer or "CDI").upper()
+    # Without a rate: 100% of CDI, or the index alone (a missing spread must not become 100% a year)
+    default_rate = 100.0 if indexer == "CDI" else 0.0
+    return indexer, default_rate if asset.rf_rate is None else float(asset.rf_rate)
+
+
+def accrue(
+    asset: Asset, start: date, end: date, cdi_annual: float, ipca_annual: float, rates: "RateHistory | None" = None
+) -> float:
+    """Growth factor of the asset between two dates."""
+    return _accrual_factor(start, end, *rate_terms(asset), cdi_annual, ipca_annual, rates)
+
+
+def open_lots(
+    asset: Asset,
+    transactions: list[Transaction],
+    cdi_annual: float,
+    ipca_annual: float,
+    ref_date: date,
+    rates: "RateHistory | None" = None,
+) -> list[list]:
+    """Purchases still held on ``ref_date`` as [trade_date, units, unit_cost_brl], after FIFO redemptions."""
+    maturity_date = parse_maturity(asset.rf_maturity_date)
+    lots: list[list] = []
+    for tx in sorted(transactions, key=lambda t: (t.trade_date, t.id or 0)):
+        if tx.trade_date > ref_date:
+            continue
+        if tx.tx_type == "buy":
+            total_cost = (tx.quantity * tx.unit_price + tx.fees) * tx.fx_rate
+            unit_cost = total_cost / tx.quantity if tx.quantity > 0 else 0.0
+            lots.append([tx.trade_date, float(tx.quantity), unit_cost])
+        elif tx.tx_type == "sell":
+            # Redeem proportionally against each lot's ACCRUED value at the redemption date (FIFO)
+            sell_date = min(tx.trade_date, maturity_date) if maturity_date else tx.trade_date
+            redeem_brl = (tx.quantity * tx.unit_price) * tx.fx_rate
+            for lot in lots:
+                if redeem_brl <= 1e-9:
+                    break
+                if lot[1] <= 1e-9:
+                    continue
+                lot_principal = lot[1] * lot[2]
+                lot_factor = accrue(asset, lot[0], sell_date, cdi_annual, ipca_annual, rates)
+                lot_accrued = lot_principal * lot_factor
+                if lot_accrued <= 1e-9:
+                    continue
+                if redeem_brl >= lot_accrued - 1e-9:
+                    redeem_brl -= lot_accrued
+                    lot[1] = 0.0
+                else:
+                    frac_removed = redeem_brl / lot_accrued
+                    lot[1] *= (1.0 - frac_removed)
+                    redeem_brl = 0.0
+    return [lot for lot in lots if lot[1] > 1e-9]
 
 
 def calculate_fixed_income_position(
@@ -124,54 +180,17 @@ def calculate_fixed_income_position(
     Respects ANBIMA 252 business days, rf_rate=0.0, maturity cap, and FIFO redemption on accrued value.
     """
     ref_date = as_of or date.today()
-    maturity_date = _parse_maturity(asset.rf_maturity_date)
+    maturity_date = parse_maturity(asset.rf_maturity_date)
     eff_ref_date = min(ref_date, maturity_date) if maturity_date else ref_date
 
-    indexer = (asset.rf_indexer or "CDI").upper()
-    # Without a rate: 100% of CDI, or the index alone (a missing spread must not become 100% a year)
-    default_rate = 100.0 if indexer == "CDI" else 0.0
-    rate = default_rate if asset.rf_rate is None else float(asset.rf_rate)
-
-    # Track active lots as [trade_date, units, unit_cost_brl]
-    lots: list[list] = []
-    for tx in sorted(transactions, key=lambda t: (t.trade_date, t.id or 0)):
-        if tx.trade_date > ref_date:
-            continue
-        if tx.tx_type == "buy":
-            total_cost = (tx.quantity * tx.unit_price + tx.fees) * tx.fx_rate
-            unit_cost = total_cost / tx.quantity if tx.quantity > 0 else 0.0
-            lots.append([tx.trade_date, float(tx.quantity), unit_cost])
-        elif tx.tx_type == "sell":
-            # Redeem proportionally against each lot's ACCRUED value at the redemption date (FIFO)
-            sell_date = min(tx.trade_date, maturity_date) if maturity_date else tx.trade_date
-            redeem_brl = (tx.quantity * tx.unit_price) * tx.fx_rate
-            for lot in lots:
-                if redeem_brl <= 1e-9:
-                    break
-                if lot[1] <= 1e-9:
-                    continue
-                lot_principal = lot[1] * lot[2]
-                lot_factor = _accrual_factor(lot[0], sell_date, indexer, rate, cdi_annual, ipca_annual, rates)
-                lot_accrued = lot_principal * lot_factor
-                if lot_accrued <= 1e-9:
-                    continue
-                if redeem_brl >= lot_accrued - 1e-9:
-                    redeem_brl -= lot_accrued
-                    lot[1] = 0.0
-                else:
-                    frac_removed = redeem_brl / lot_accrued
-                    lot[1] *= (1.0 - frac_removed)
-                    redeem_brl = 0.0
-
+    lots = open_lots(asset, transactions, cdi_annual, ipca_annual, ref_date, rates)
     total_qty = 0.0
     total_cost = 0.0
     total_current = 0.0
 
     for lot_date, qty, unit_cost in lots:
-        if qty <= 1e-9:
-            continue
         principal = qty * unit_cost
-        factor = _accrual_factor(lot_date, eff_ref_date, indexer, rate, cdi_annual, ipca_annual, rates)
+        factor = accrue(asset, lot_date, eff_ref_date, cdi_annual, ipca_annual, rates)
         total_qty += qty
         total_cost += principal
         total_current += principal * factor

@@ -30,9 +30,14 @@ def _add_cvm_per_share_columns(conn: sqlite3.Connection) -> None:
         conn.execute(f"ALTER TABLE cvm_statement_cache ADD COLUMN {column} FLOAT")
 
 
+def _add_fixed_income_tax(conn: sqlite3.Connection) -> None:
+    conn.execute("ALTER TABLE assets ADD COLUMN rf_tax VARCHAR(16)")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline"),  # schema of the first public release
     Migration(2, "cvm per-share figures", _add_cvm_per_share_columns),
+    Migration(3, "fixed income taxation", _add_fixed_income_tax),
 )
 
 

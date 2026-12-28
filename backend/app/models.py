@@ -44,6 +44,7 @@ class Asset(Base):
     rf_indexer: Mapped[str | None] = mapped_column(String(16), nullable=True)  # PRE, CDI, IPCA
     rf_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
     rf_maturity_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    rf_tax: Mapped[str | None] = mapped_column(String(16), nullable=True)  # regressivo, letra, isento; NULL: by the name
 
     # Cached price in native currency
     last_price: Mapped[float | None] = mapped_column(Float, nullable=True)

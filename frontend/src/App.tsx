@@ -23,6 +23,9 @@ const CommandPalette = lazy(() =>
 const DividendsPanel = lazy(() =>
   import('./components/DividendsPanel').then((m) => ({ default: m.DividendsPanel }))
 );
+const FixedIncomePage = lazy(() =>
+  import('./components/FixedIncomePage').then((m) => ({ default: m.FixedIncomePage }))
+);
 const GovernancePanel = lazy(() =>
   import('./components/GovernancePanel').then((m) => ({ default: m.GovernancePanel }))
 );
@@ -663,6 +666,8 @@ export default function App() {
                 />
               </>
             )}
+
+            {activePage === 'fixed_income' && <FixedIncomePage portfolioVersion={version} />}
 
             {activePage === 'rebalance' && (
               <RebalancerPanel

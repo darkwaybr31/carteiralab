@@ -46,6 +46,7 @@ A configuração local do OpenBB v5 fica em `openbb.toml`. Provedores v5 suporta
 
 ## Navegação
 - **Início** reúne pendências (DARFs, eventos não lançados, alertas, vencimentos, cotações antigas) e os próximos 30 dias.
+- **Renda fixa** mostra o valor líquido de IR e IOF de cada título e compara duas ofertas, como CDB e LCI, já com a Lei 15.588/2026.
 - **Ocultar valores** esconde valores e quantidades da carteira; preços de mercado e percentuais continuam visíveis.
 - O menu lateral mostra todas as telas; no celular, as áreas ficam na barra inferior.
 - Clicar no código de um ativo abre a página dele: posição, preço, extrato, indicadores, tese, alertas, diário e notícias.

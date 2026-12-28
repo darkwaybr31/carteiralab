@@ -54,6 +54,7 @@ def create_asset(payload: AssetCreate, db: Session = Depends(get_db)):
         rf_indexer=payload.rf_indexer if payload.asset_class == "renda_fixa" else None,
         rf_rate=payload.rf_rate if payload.asset_class == "renda_fixa" else None,
         rf_maturity_date=payload.rf_maturity_date if payload.asset_class == "renda_fixa" else None,
+        rf_tax=payload.rf_tax if payload.asset_class == "renda_fixa" else None,
         last_price=payload.last_price if payload.last_price is not None else (1.0 if payload.asset_class == "renda_fixa" else None),
         price_updated_at=now if payload.last_price is not None else None,
         price_source="calculated" if payload.asset_class == "renda_fixa" else ("manual" if payload.last_price is not None else "seed"),
@@ -83,7 +84,7 @@ def update_asset(asset_id: int, payload: AssetUpdate, db: Session = Depends(get_
     if "sector" in data:
         data["sector"] = data["sector"].strip() or "Geral"
     if asset_class != "renda_fixa":
-        data.update(rf_indexer=None, rf_rate=None, rf_maturity_date=None)
+        data.update(rf_indexer=None, rf_rate=None, rf_maturity_date=None, rf_tax=None)
     if data.get("yahoo_symbol"):
         data["yahoo_symbol"] = data["yahoo_symbol"].strip().upper()
     elif asset.yahoo_symbol == infer_yahoo_symbol(asset.ticker, asset.asset_class, asset.currency) or "yahoo_symbol" in data:

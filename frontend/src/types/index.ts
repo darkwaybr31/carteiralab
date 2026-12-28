@@ -1,6 +1,7 @@
 export type AssetClass = 'acoes_br' | 'fiis' | 'renda_fixa' | 'internacional' | 'cripto';
 export type Currency = 'BRL' | 'USD';
 export type RfIndexer = 'PRE' | 'CDI' | 'IPCA';
+export type RfTax = 'regressivo' | 'letra' | 'isento';
 export type TxType = 'buy' | 'sell' | 'dividend' | 'jcp' | 'split' | 'bonus';
 
 export interface MarketIndicators {
@@ -38,6 +39,7 @@ export interface HoldingPosition {
   rf_indexer: RfIndexer | null;
   rf_rate: number | null;
   rf_maturity_date: string | null;
+  rf_tax: RfTax | null;
   is_closed: boolean;
   quantity: number;
   avg_price_native: number;
@@ -153,6 +155,7 @@ export interface AssetCreatePayload {
   rf_indexer?: RfIndexer | null;
   rf_rate?: number | null;
   rf_maturity_date?: string | null;
+  rf_tax?: RfTax | null;
   last_price?: number | null;
 }
 
@@ -164,6 +167,7 @@ export interface AssetUpdatePayload {
   rf_indexer?: RfIndexer | null;
   rf_rate?: number | null;
   rf_maturity_date?: string | null;
+  rf_tax?: RfTax | null;
   last_price?: number | null;
 }
 
@@ -1590,6 +1594,64 @@ export interface AlertRuleCreate {
   rule_type: AlertRuleType;
   threshold: number;
   label: string;
+}
+
+export interface Redemption {
+  date: string;
+  gross_brl: number;
+  iof_brl: number;
+  tax_brl: number;
+  net_brl: number;
+}
+
+export interface FixedIncomeItem {
+  asset_id: number;
+  ticker: string;
+  name: string;
+  rf_indexer: RfIndexer;
+  rf_rate: number;
+  rf_maturity_date: string | null;
+  tax_kind: RfTax;
+  tax_informed: boolean;
+  cost_brl: number;
+  today: Redemption;
+  tax_rate_pct: number;
+  next_rate_on: string | null;
+  next_rate_pct: number | null;
+  at_maturity: Redemption | null;
+}
+
+export interface FixedIncomeReport {
+  items: FixedIncomeItem[];
+  gross_brl: number;
+  taxes_brl: number;
+  net_brl: number;
+  cdi_annual_pct: number;
+  ipca_annual_pct: number;
+}
+
+export interface FixedIncomeOffer {
+  rf_indexer: RfIndexer;
+  rf_rate: number;
+  tax_kind: RfTax;
+}
+
+export interface FixedIncomeComparison {
+  days: number;
+  offers: Array<
+    FixedIncomeOffer & {
+      gross_brl: number;
+      iof_brl: number;
+      tax_brl: number;
+      net_brl: number;
+      tax_rate_pct: number;
+      net_annual_pct: number;
+      equivalent_cdb_pct: number | null;
+    }
+  >;
+  best_index: number | null;
+  cdi_annual_pct: number;
+  ipca_annual_pct: number;
 }
 
 export interface HomeTask {

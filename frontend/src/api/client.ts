@@ -17,6 +17,9 @@ import type {
   DecisionLog,
   DecisionLogCreate,
   DividendsSummaryResponse,
+  FixedIncomeComparison,
+  FixedIncomeOffer,
+  FixedIncomeReport,
   HomeData,
   EarningsAnalysis,
   FinancialStatements,
@@ -160,6 +163,11 @@ export const api = {
     request<PerformanceResponse>(`/portfolio/performance?period=${period}`),
 
   getHome: () => request<HomeData>('/portfolio/home'),
+
+  getFixedIncome: () => request<FixedIncomeReport>('/fixed-income'),
+
+  compareFixedIncome: (payload: { amount_brl: number; start_date: string; end_date: string; offers: FixedIncomeOffer[] }) =>
+    request<FixedIncomeComparison>('/fixed-income/compare', { method: 'POST', body: JSON.stringify(payload) }),
 
   getDividends: () => request<DividendsSummaryResponse>('/portfolio/dividends'),
 

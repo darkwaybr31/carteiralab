@@ -202,6 +202,7 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
                 rf_indexer=asset.rf_indexer,
                 rf_rate=asset.rf_rate,
                 rf_maturity_date=asset.rf_maturity_date,
+                rf_tax=asset.rf_tax,
                 is_closed=asset.id in closed_ids,
                 quantity=round(pos["quantity"], 8),
                 avg_price_native=round(pos["avg_price_native"], 6),

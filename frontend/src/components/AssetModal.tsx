@@ -7,7 +7,9 @@ import type {
   Currency,
   HoldingPosition,
   RfIndexer,
+  RfTax,
 } from '../types';
+import { TAX_LABELS } from '../utils/fixedIncome';
 
 interface AssetModalProps {
   editingHolding?: HoldingPosition | null;
@@ -33,6 +35,7 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
     editingHolding?.rf_rate != null ? String(editingHolding.rf_rate) : '100'
   );
   const [rfMaturity, setRfMaturity] = useState(editingHolding?.rf_maturity_date ?? '');
+  const [rfTax, setRfTax] = useState<RfTax | ''>(editingHolding?.rf_tax ?? '');
   const [manualPrice, setManualPrice] = useState<string>(
     editingHolding && editingHolding.asset_class !== 'renda_fixa'
       ? String(editingHolding.current_price_native)
@@ -77,6 +80,7 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
           rf_indexer: assetClass === 'renda_fixa' ? rfIndexer : null,
           rf_rate: parsedRate,
           rf_maturity_date: assetClass === 'renda_fixa' && rfMaturity ? rfMaturity : null,
+          rf_tax: assetClass === 'renda_fixa' && rfTax ? rfTax : null,
           last_price:
             assetClass !== 'renda_fixa' && priceChanged && parsedPrice && parsedPrice > 0 ? parsedPrice : undefined,
         });
@@ -92,6 +96,7 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
           rf_indexer: assetClass === 'renda_fixa' ? rfIndexer : null,
           rf_rate: parsedRate,
           rf_maturity_date: assetClass === 'renda_fixa' && rfMaturity ? rfMaturity : null,
+          rf_tax: assetClass === 'renda_fixa' && rfTax ? rfTax : null,
           last_price: assetClass !== 'renda_fixa' && parsedPrice && parsedPrice > 0 ? parsedPrice : null,
         });
       }
@@ -251,6 +256,19 @@ export function AssetModal({ editingHolding, onClose, onCreate, onUpdate }: Asse
                   onChange={(e) => setRfMaturity(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-sm"
                 />
+              </div>
+              <div className="sm:col-span-3">
+                <label htmlFor="asset-modal-12" className="block text-xs font-semibold text-emerald-900">Imposto</label>
+                <select id="asset-modal-12"
+                  value={rfTax}
+                  onChange={(e) => setRfTax(e.target.value as RfTax | '')}
+                  className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-sm"
+                >
+                  <option value="">Deduzir pelo nome do título</option>
+                  {(Object.keys(TAX_LABELS) as RfTax[]).map((k) => (
+                    <option key={k} value={k}>{TAX_LABELS[k]}</option>
+                  ))}
+                </select>
               </div>
             </div>
           ) : (

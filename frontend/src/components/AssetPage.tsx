@@ -6,6 +6,7 @@ import type {
   AssetClass,
   AssetDividendItem,
   DecisionLog,
+  FixedIncomeItem,
   HoldingPosition,
   NewsArticleItem,
   OpenBBFundamentals,
@@ -14,6 +15,7 @@ import type {
   TransactionItem,
 } from '../types';
 import { CLASS_META, formatBRL, formatDateBR, formatDecimal, formatNative, formatPct, formatQty, safeExternalHref } from '../utils/format';
+import { rateLabel } from '../utils/fixedIncome';
 import { marketSymbol, pageHref, terminalHref } from '../utils/navigation';
 import { resolveTerminalSymbol } from '../utils/terminalCommands';
 import { AssetPriceChart } from './AssetPriceChart';
@@ -41,6 +43,7 @@ interface Details {
   alerts?: AlertRuleEvaluated[] | null;
   journal?: DecisionLog[] | null;
   news?: NewsArticleItem[] | null;
+  fixedIncome?: FixedIncomeItem | null;
 }
 
 const BUTTON =
@@ -76,12 +79,6 @@ function Kpi({ label, text, detail, tone = 'text-slate-900' }: { label: string; 
 const Muted = ({ children }: { children: ReactNode }) => <p className="text-slate-500">{children}</p>;
 const Status = ({ value }: { value: null | undefined }) => <Muted>{value === null ? 'Não foi possível carregar.' : 'Carregando...'}</Muted>;
 
-function rateLabel(h: HoldingPosition): string {
-  if (h.rf_rate === null) return '—';
-  const rate = h.rf_rate.toLocaleString('pt-BR');
-  return h.rf_indexer === 'CDI' ? `${rate}% do CDI` : h.rf_indexer === 'IPCA' ? `IPCA + ${rate}%` : `${rate}% a.a.`;
-}
-
 export function AssetPage({
   ticker,
   holding,
@@ -113,6 +110,7 @@ export function AssetPage({
     void load('screener', api.getScreener().then((rows) => rows.find(mine)));
     void load('checklist', api.getChecklists().then((rows) => rows.find(mine)));
     void load('income', api.getDividends().then((res) => res.by_asset.find(mine)));
+    void load('fixedIncome', api.getFixedIncome().then((res) => res.items.find(mine)));
     void load('alerts', api.getAlerts().then((rows) => rows.filter(mine)));
     void load('journal', api.getJournal().then((rows) => rows.filter(mine)));
     // The app ships sample articles for offline use: they are not news about the asset
@@ -290,11 +288,11 @@ export function AssetPage({
             />
           )}
           {isFixedIncome && holding && (
-            <Card title="Título">
+            <Card title="Título" link={{ href: pageHref('fixed_income'), label: 'Ver renda fixa' }}>
               <dl className="grid grid-cols-2 gap-3">
                 <div>
                   <dt className="text-slate-500">Rentabilidade</dt>
-                  <dd className="mt-0.5 font-semibold text-slate-900">{rateLabel(holding)}</dd>
+                  <dd className="mt-0.5 font-semibold text-slate-900">{rateLabel(holding.rf_indexer, holding.rf_rate)}</dd>
                 </div>
                 <div>
                   <dt className="text-slate-500">Vencimento</dt>
@@ -302,6 +300,20 @@ export function AssetPage({
                     {holding.rf_maturity_date ? formatDateBR(holding.rf_maturity_date) : 'Não informado'}
                   </dd>
                 </div>
+                {details.fixedIncome && (
+                  <>
+                    <div>
+                      <dt className="text-slate-500">Líquido se resgatar hoje</dt>
+                      <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">{formatBRL(details.fixedIncome.today.net_brl)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">IR e IOF estimados</dt>
+                      <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+                        {formatBRL(details.fixedIncome.today.tax_brl + details.fixedIncome.today.iof_brl)}
+                      </dd>
+                    </div>
+                  </>
+                )}
               </dl>
             </Card>
           )}

@@ -119,6 +119,13 @@ test('Amounts are always written by the formatters', async () => {
   }
 });
 
+test('Amounts can be typed in the Brazilian or in the plain format', async () => {
+  const { parseAmount } = await import('../src/utils/fixedIncome.ts');
+  const cases: Array<[string, number]> = [['10.000', 10000], ['10.000,50', 10000.5], ['10000.50', 10000.5], ['R$ 1.234.567', 1234567], ['0,5', 0.5]];
+  for (const [text, value] of cases) assert.equal(parseAmount(text), value, text);
+  for (const bad of ['', 'abc', '1,2,3']) assert.ok(Number.isNaN(parseAmount(bad)), bad);
+});
+
 test('Localized text never feeds a number or an input', async () => {
   const { readdirSync, readFileSync } = await import('node:fs');
   const dir = new URL('../src/components/', import.meta.url);

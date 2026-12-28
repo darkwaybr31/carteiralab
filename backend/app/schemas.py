@@ -1,12 +1,14 @@
 from datetime import date, datetime
 from datetime import date as DateType  # for fields called "date"
 from typing import Annotated, Literal
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 
 AssetClassLiteral = Literal["acoes_br", "fiis", "renda_fixa", "internacional", "cripto"]
 CurrencyLiteral = Literal["BRL", "USD"]
 RfIndexerLiteral = Literal["PRE", "CDI", "IPCA"]
+# "letra": LCI, LCA, CRI, CRA and LIG, which pay income tax when issued from 2027 on
+RfTaxLiteral = Literal["regressivo", "letra", "isento"]
 # For "jcp", quantity x unit_price is the gross amount and fees is the income tax withheld at source.
 TxTypeLiteral = Literal["buy", "sell", "dividend", "jcp", "split", "bonus"]
 
@@ -40,6 +42,7 @@ class AssetCreate(BaseModel):
     rf_indexer: RfIndexerLiteral | None = None
     rf_rate: float | None = Field(default=None, ge=0.0, le=500.0)
     rf_maturity_date: MaturityDate = None
+    rf_tax: RfTaxLiteral | None = None
     last_price: float | None = Field(default=None, gt=0.0)
 
 
@@ -56,6 +59,7 @@ class AssetUpdate(BaseModel):
     rf_indexer: RfIndexerLiteral | None = None
     rf_rate: float | None = Field(default=None, ge=0.0, le=500.0)
     rf_maturity_date: MaturityDate = None
+    rf_tax: RfTaxLiteral | None = None
     last_price: float | None = Field(default=None, gt=0.0)
 
 
@@ -74,6 +78,7 @@ class AssetOut(BaseModel):
     rf_indexer: str | None
     rf_rate: float | None
     rf_maturity_date: str | None
+    rf_tax: str | None = None
     last_price: float | None
     price_updated_at: datetime | None
     price_source: str
@@ -146,6 +151,7 @@ class HoldingPosition(BaseModel):
     rf_indexer: str | None
     rf_rate: float | None
     rf_maturity_date: str | None
+    rf_tax: str | None = None
     is_closed: bool = False  # bought and fully sold
     quantity: float
     avg_price_native: float
@@ -1710,6 +1716,78 @@ class AlertRuleEvaluatedOut(BaseModel):
     current_value_label: str
     message: str
     created_at: datetime | None = None
+
+
+class RedemptionOut(BaseModel):
+    date: DateType
+    gross_brl: float
+    iof_brl: float
+    tax_brl: float
+    net_brl: float
+
+
+class FixedIncomeItemOut(BaseModel):
+    asset_id: int
+    ticker: str
+    name: str
+    rf_indexer: str
+    rf_rate: float
+    rf_maturity_date: date | None
+    tax_kind: RfTaxLiteral
+    tax_informed: bool  # False: deduced from the name
+    cost_brl: float
+    today: RedemptionOut
+    tax_rate_pct: float  # average of the lots, on the gain
+    next_rate_on: date | None
+    next_rate_pct: float | None
+    at_maturity: RedemptionOut | None  # with today's CDI and IPCA
+
+
+class FixedIncomeReportOut(BaseModel):
+    items: list[FixedIncomeItemOut]
+    gross_brl: float
+    taxes_brl: float
+    net_brl: float
+    cdi_annual_pct: float
+    ipca_annual_pct: float
+
+
+class FixedIncomeOffer(BaseModel):
+    rf_indexer: RfIndexerLiteral
+    rf_rate: float = Field(..., ge=0.0, le=500.0)
+    tax_kind: RfTaxLiteral
+
+
+class FixedIncomeCompareRequest(BaseModel):
+    amount_brl: float = Field(..., gt=0.0, le=1e9)
+    start_date: date = Field(default_factory=date.today)
+    end_date: date
+    offers: list[FixedIncomeOffer] = Field(..., min_length=2, max_length=4)
+
+    @model_validator(mode="after")
+    def _check_term(self):
+        days = (self.end_date - self.start_date).days
+        if not 1 <= days <= 366 * 40:
+            raise ValueError("O vencimento deve ser depois da compra, em até 40 anos.")
+        return self
+
+
+class FixedIncomeOfferOut(FixedIncomeOffer):
+    gross_brl: float
+    iof_brl: float
+    tax_brl: float
+    net_brl: float
+    tax_rate_pct: float
+    net_annual_pct: float
+    equivalent_cdb_pct: float | None  # % of CDI of a CDB with the same net result
+
+
+class FixedIncomeCompareResponse(BaseModel):
+    days: int
+    offers: list[FixedIncomeOfferOut]
+    best_index: int | None  # None: same result
+    cdi_annual_pct: float
+    ipca_annual_pct: float
 
 
 class HomeTaskOut(BaseModel):

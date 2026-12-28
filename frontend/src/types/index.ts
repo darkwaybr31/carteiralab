@@ -1703,8 +1703,39 @@ export interface FixedIncomeComparison {
   ipca_annual_pct: number;
 }
 
+export interface Goal {
+  id: number;
+  name: string;
+  target_brl: number;
+  target_date: string;
+  real_return_pct: number;
+  outside_brl: number;
+  assets: Array<{ asset_id: number; ticker: string; value_brl: number }>;
+  saved_brl: number;
+  progress_pct: number;
+  months_left: number;
+  monthly_needed_brl: number;
+  monthly_pace_brl: number;
+  expected_on: string | null;
+  status: 'alcancada' | 'no_ritmo' | 'abaixo' | 'vencida';
+}
+
+export interface Goals {
+  goals: Goal[];
+  monthly_needed_brl: number;
+}
+
+export interface GoalPayload {
+  name: string;
+  target_brl: number;
+  target_date: string;
+  real_return_pct: number;
+  outside_brl: number;
+  asset_ids: number[];
+}
+
 export interface HomeTask {
-  kind: 'darf' | 'evento' | 'alerta' | 'revisao' | 'vencimento' | 'cotacao' | 'custo';
+  kind: 'darf' | 'evento' | 'alerta' | 'revisao' | 'vencimento' | 'cotacao' | 'custo' | 'meta';
   severity: 'urgente' | 'atencao' | 'info';
   title: string;
   detail: string;
@@ -1726,6 +1757,7 @@ export interface HomeData {
   tasks: HomeTask[];
   events: HomeEvent[];
   calendar_days: number;
+  goals: Goal[];
 }
 
 export interface AlertRuleEvaluated {

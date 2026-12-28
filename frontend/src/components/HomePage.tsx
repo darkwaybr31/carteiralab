@@ -10,11 +10,13 @@ import {
   Landmark,
   Receipt,
   RefreshCw,
+  Target,
 } from 'lucide-react';
 import type { HomeData, HomeEvent, HomeTask, PortfolioSummary } from '../types';
 import { formatBRL, formatDateBR, formatPct } from '../utils/format';
 import { assetHref, pageHref } from '../utils/navigation';
 import { maskText } from '../utils/privacy';
+import { GOAL_STATUS, GoalProgress } from './GoalProgress';
 
 interface HomePageProps {
   summary: PortfolioSummary;
@@ -36,6 +38,7 @@ const TASK_ICONS: Record<HomeTask['kind'], typeof Bell> = {
   vencimento: CalendarClock,
   cotacao: RefreshCw,
   custo: Receipt,
+  meta: Target,
 };
 const EVENT_ICONS: Record<HomeEvent['kind'], typeof Bell> = {
   darf: Landmark,
@@ -59,6 +62,8 @@ function taskLink(task: HomeTask): { href: string; label: string } {
       return { href: pageHref('alerts'), label: 'Ver alerta' };
     case 'revisao':
       return { href: pageHref('journal'), label: 'Revisar' };
+    case 'meta':
+      return { href: pageHref('goals'), label: 'Ver meta' };
     case 'evento':
       return { href: assetHref(task.ticker ?? ''), label: 'Lançar' };
     default:
@@ -189,7 +194,34 @@ export function HomePage({
           )}
         </section>
 
-        <section className="min-w-0 rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+        <div className="min-w-0 space-y-5">
+        {data && data.goals.length > 0 && (
+          <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+            <h2 className="flex items-center justify-between border-b border-slate-100 px-5 py-4 text-sm font-semibold text-slate-900">
+              Metas
+              <a href={pageHref('goals')} className="text-xs font-semibold text-blue-700 underline-offset-2 hover:underline">
+                Ver todas
+              </a>
+            </h2>
+            <ul className="space-y-4 px-5 py-4 text-xs">
+              {data.goals.slice(0, 4).map((goal) => (
+                <li key={goal.id}>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate font-semibold text-slate-900">{goal.name}</span>
+                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${GOAL_STATUS[goal.status].style}`}>
+                      {GOAL_STATUS[goal.status].label}
+                    </span>
+                  </div>
+                  <GoalProgress goal={goal} />
+                  <div className="mt-1 text-slate-500 tabular-nums">
+                    {formatBRL(goal.saved_brl)} de {formatBRL(goal.target_brl)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
           <h2 className="border-b border-slate-100 px-5 py-4 text-sm font-semibold text-slate-900">Próximos 30 dias</h2>
           {!data ? (
             pending
@@ -234,6 +266,7 @@ export function HomePage({
             </ol>
           )}
         </section>
+        </div>
       </div>
     </>
   );

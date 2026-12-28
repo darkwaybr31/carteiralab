@@ -16,6 +16,7 @@ export type PageKey =
   | 'checklists'
   | 'announcements'
   | 'news'
+  | 'goals'
   | 'ips'
   | 'journal'
   | 'alerts'
@@ -95,6 +96,7 @@ export const NAV_AREAS: NavArea[] = [
     label: 'Planejamento',
     shortLabel: 'Planejar',
     pages: [
+      { key: 'goals', path: '/planejamento/metas', label: 'Metas', keywords: 'objetivo reserva de emergência prazo aporte mensal casa' },
       { key: 'ips', path: '/planejamento/politica', label: 'Política (IPS)', keywords: 'governança regras aderência constituição tear-sheet' },
       { key: 'journal', path: '/planejamento/diario', label: 'Diário de decisões', keywords: 'governança pre-mortem revisão' },
       { key: 'alerts', path: '/planejamento/alertas', label: 'Alertas', keywords: 'governança aviso preço' },

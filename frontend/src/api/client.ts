@@ -19,6 +19,8 @@ import type {
   DividendsSummaryResponse,
   Announcements,
   BrokerReport,
+  GoalPayload,
+  Goals,
   QuarterResult,
   FixedIncomeComparison,
   FixedIncomeOffer,
@@ -176,6 +178,15 @@ export const api = {
   syncAnnouncements: () => request<{ new: number }>('/cvm/announcements/sync', { method: 'POST' }),
 
   getQuarter: (ticker: string) => request<QuarterResult | null>(`/cvm/quarter/${encodeURIComponent(ticker)}`),
+
+  getGoals: () => request<Goals>('/goals'),
+
+  createGoal: (payload: GoalPayload) => request<Goals>('/goals', { method: 'POST', body: JSON.stringify(payload) }),
+
+  updateGoal: (goalId: number, payload: GoalPayload) =>
+    request<Goals>(`/goals/${goalId}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  deleteGoal: (goalId: number) => request<void>(`/goals/${goalId}`, { method: 'DELETE' }),
 
   getBrokers: () => request<BrokerReport>('/brokers'),
 

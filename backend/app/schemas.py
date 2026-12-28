@@ -1876,8 +1876,45 @@ class FixedIncomeCompareResponse(BaseModel):
     ipca_annual_pct: float
 
 
+class GoalIn(BaseModel):
+    name: RequiredText = Field(..., max_length=80)
+    target_brl: float = Field(..., gt=0.0, le=1e10)
+    target_date: date
+    real_return_pct: float = Field(default=0.0, ge=0.0, le=20.0)
+    outside_brl: float = Field(default=0.0, ge=0.0, le=1e10)
+    asset_ids: list[int] = Field(default=[], max_length=1000)
+
+
+class GoalAssetOut(BaseModel):
+    asset_id: int
+    ticker: str
+    value_brl: float
+
+
+class GoalOut(BaseModel):
+    id: int
+    name: str
+    target_brl: float
+    target_date: date
+    real_return_pct: float
+    outside_brl: float
+    assets: list[GoalAssetOut]
+    saved_brl: float
+    progress_pct: float
+    months_left: int
+    monthly_needed_brl: float
+    monthly_pace_brl: float  # new money of the last months; negative when more came out than in
+    expected_on: date | None  # month of the target at the current pace
+    status: Literal["alcancada", "no_ritmo", "abaixo", "vencida"]
+
+
+class GoalsOut(BaseModel):
+    goals: list[GoalOut]
+    monthly_needed_brl: float  # all goals together
+
+
 class HomeTaskOut(BaseModel):
-    kind: Literal["darf", "evento", "alerta", "revisao", "vencimento", "cotacao", "custo"]
+    kind: Literal["darf", "evento", "alerta", "revisao", "vencimento", "cotacao", "custo", "meta"]
     severity: Literal["urgente", "atencao", "info"]
     title: str
     detail: str
@@ -1899,6 +1936,7 @@ class HomeOut(BaseModel):
     tasks: list[HomeTaskOut]
     events: list[HomeEventOut]
     calendar_days: int
+    goals: list[GoalOut] = []
 
 
 class BackupInfoOut(BaseModel):

@@ -4,9 +4,10 @@ import type { FixedIncomeComparison, FixedIncomeOffer, FixedIncomeReport, RfInde
 import { TAX_LABELS, TAX_SHORT, parseAmount, rateLabel } from '../utils/fixedIncome';
 import { formatBRL, formatDateBR, formatDecimal, formatPct } from '../utils/format';
 import { TickerLink } from './TickerLink';
+import { Figures, Section } from './Ui';
 
-const INPUT = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-slate-900 focus:outline-none';
-const LABEL = 'block text-xs font-semibold text-slate-700';
+const INPUT = 'field tabular-nums';
+const LABEL = 'field-label';
 
 const isoDate = (day: Date) => new Date(day.getTime() - day.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 const inYears = (years: number) => {
@@ -42,93 +43,81 @@ export function FixedIncomePage({ portfolioVersion }: { portfolioVersion: number
 
   return (
     <>
-      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-        <div className="border-b border-slate-100 p-5">
-          <h2 className="text-base font-semibold text-slate-900">Seus títulos, já sem imposto</h2>
-          <p className="mt-0.5 text-xs text-slate-500">Quanto cairia na conta se você resgatasse hoje pelo valor na curva</p>
-          {report && report.items.length > 0 && (
-            <dl className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-              {(
-                [
-                  ['Valor bruto', report.gross_brl],
-                  ['IR e IOF estimados', report.taxes_brl],
-                  ['Valor líquido', report.net_brl],
-                ] as const
-              ).map(([label, amount]) => (
-                <div key={label}>
-                  <dt className="text-slate-500">{label}</dt>
-                  <dd className="mt-0.5 text-lg font-bold text-slate-900 tabular-nums">{formatBRL(amount)}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </div>
+      <Section title="Quanto cairia na conta hoje" note="Resgate pelo valor na curva, já sem IR e IOF.">
         {!report ? (
-          <p className="px-5 py-6 text-xs text-slate-500">{failed ? 'Não foi possível carregar.' : 'Carregando...'}</p>
+          <p className="text-body text-muted">{failed ? 'Não foi possível carregar.' : 'Carregando...'}</p>
         ) : report.items.length === 0 ? (
-          <p className="px-5 py-6 text-xs text-slate-500">Nenhum título de renda fixa em aberto.</p>
+          <p className="text-body text-muted">Nenhum título de renda fixa em aberto.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                  <th className="py-3 pr-3 pl-5">Título</th>
-                  <th className="px-3 py-3 text-right">Aplicado</th>
-                  <th className="px-3 py-3 text-right">Bruto hoje</th>
-                  <th className="px-3 py-3 text-right">IR + IOF</th>
-                  <th className="px-3 py-3 text-right">Líquido hoje</th>
-                  <th className="px-3 py-3">Próxima alíquota</th>
-                  <th className="py-3 pr-5 pl-3 text-right">Líquido no vencimento</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {report.items.map((item) => (
-                  <tr key={item.asset_id} className="align-top">
-                    <td className="py-3 pr-3 pl-5">
-                      <TickerLink ticker={item.ticker} />
-                      <div className="text-[11px] text-slate-500">{rateLabel(item.rf_indexer, item.rf_rate)}</div>
-                      <div className="text-[11px] text-slate-500" title={TAX_LABELS[item.tax_kind]}>
-                        {TAX_SHORT[item.tax_kind]}
-                        {!item.tax_informed && ' (pelo nome: confira em Editar ativo)'}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3 text-right text-slate-700 tabular-nums">{formatBRL(item.cost_brl)}</td>
-                    <td className="px-3 py-3 text-right text-slate-700 tabular-nums">{formatBRL(item.today.gross_brl)}</td>
-                    <td className="px-3 py-3 text-right text-slate-700 tabular-nums">
-                      {formatBRL(item.today.tax_brl + item.today.iof_brl)}
-                      <div className="text-[11px] text-slate-500">
-                        IR de {formatPct(item.tax_rate_pct)}
-                        {item.today.iof_brl > 0 && ' e IOF'}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3 text-right font-semibold text-slate-900 tabular-nums">{formatBRL(item.today.net_brl)}</td>
-                    <td className="px-3 py-3 text-slate-700">
-                      {item.next_rate_on && item.next_rate_pct !== null
-                        ? `${formatPct(item.next_rate_pct)} a partir de ${formatDateBR(item.next_rate_on)}`
-                        : '—'}
-                    </td>
-                    <td className="py-3 pr-5 pl-3 text-right text-slate-700 tabular-nums">
-                      {item.at_maturity ? (
-                        <>
-                          {formatBRL(item.at_maturity.net_brl)}
-                          <div className="text-[11px] text-slate-500">em {formatDateBR(item.at_maturity.date)}</div>
-                        </>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
+          <>
+            <Figures
+              items={[
+                { label: 'Valor líquido', value: formatBRL(report.net_brl) },
+                { label: 'Valor bruto', value: formatBRL(report.gross_brl) },
+                { label: 'IR e IOF estimados', value: formatBRL(report.taxes_brl) },
+              ]}
+            />
+            <div className="mt-4 overflow-x-auto">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th scope="col">Título</th>
+                    <th scope="col" className="num max-md:hidden">Aplicado</th>
+                    <th scope="col" className="num max-md:hidden">Bruto hoje</th>
+                    <th scope="col" className="num max-sm:hidden">IR e IOF</th>
+                    <th scope="col" className="num">Líquido hoje</th>
+                    <th scope="col" className="max-lg:hidden">Próxima alíquota</th>
+                    <th scope="col" className="num">Líquido no vencimento</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {report.items.map((item) => (
+                    <tr key={item.asset_id}>
+                      <td>
+                        <TickerLink ticker={item.ticker} className="font-semibold text-ink" />
+                        <div className="text-note text-muted" title={TAX_LABELS[item.tax_kind]}>
+                          {rateLabel(item.rf_indexer, item.rf_rate)} · {TAX_SHORT[item.tax_kind]}
+                          {!item.tax_informed && ' (pelo nome: confira em Editar ativo)'}
+                        </div>
+                      </td>
+                      <td className="num max-md:hidden">{formatBRL(item.cost_brl)}</td>
+                      <td className="num max-md:hidden">{formatBRL(item.today.gross_brl)}</td>
+                      <td className="num max-sm:hidden">
+                        {formatBRL(item.today.tax_brl + item.today.iof_brl)}
+                        <div className="text-note text-muted">
+                          IR de {formatPct(item.tax_rate_pct)}
+                          {item.today.iof_brl > 0 && ' e IOF'}
+                        </div>
+                      </td>
+                      <td className="num font-semibold">{formatBRL(item.today.net_brl)}</td>
+                      <td className="max-lg:hidden">
+                        {item.next_rate_on && item.next_rate_pct !== null
+                          ? `${formatPct(item.next_rate_pct)} a partir de ${formatDateBR(item.next_rate_on)}`
+                          : '—'}
+                      </td>
+                      <td className="num">
+                        {item.at_maturity ? (
+                          <>
+                            {formatBRL(item.at_maturity.net_brl)}
+                            <div className="text-note text-muted">em {formatDateBR(item.at_maturity.date)}</div>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
-        <p className="border-t border-slate-100 px-5 py-3 text-[11px] text-slate-500">
+        <p className="mt-3 max-w-prose text-note text-muted">
           Estimativa pela data de cada compra.
           {report && ` O vencimento supõe CDI de ${formatDecimal(report.cdi_annual_pct)}% e IPCA de ${formatDecimal(report.ipca_annual_pct)}% ao ano até lá.`}{' '}
           Não inclui a taxa da B3 no Tesouro Direto nem o preço de mercado em vendas antecipadas. O imposto é retido na fonte, sem DARF.
         </p>
-      </section>
+      </Section>
       <OfferComparison />
     </>
   );
@@ -179,11 +168,8 @@ function OfferComparison() {
   }, [amount, start, end, offers]);
 
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-      <h2 className="text-base font-semibold text-slate-900">Comparar duas ofertas</h2>
-      <p className="mt-0.5 text-xs text-slate-500">Mesmo valor e mesmo prazo, já descontando o imposto de cada uma</p>
-
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <Section title="Comparar duas ofertas" note="Mesmo valor e mesmo prazo, já descontando o imposto de cada uma." className="border-t border-line pt-6">
+      <div className="grid max-w-2xl grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
           <label htmlFor="fi-amount" className={LABEL}>Valor (R$)</label>
           <input id="fi-amount" type="text" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={INPUT} />
@@ -198,16 +184,16 @@ function OfferComparison() {
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-x-12 gap-y-6 lg:grid-cols-2">
         {offers.map((offer, i) => {
           const name = `Oferta ${i === 0 ? 'A' : 'B'}`;
           const out = result?.offers[i];
           const best = result?.best_index === i;
           return (
-            <fieldset key={name} className={`min-w-0 rounded-xl border p-4 ${best ? 'border-emerald-300' : 'border-slate-200'}`}>
-              <legend className="px-1 text-xs font-semibold text-slate-900">
+            <fieldset key={name} className={`min-w-0 border-t-2 pt-3 ${best ? 'border-accent' : 'border-line'}`}>
+              <legend className="pr-3 text-body font-semibold text-ink">
                 {name}
-                {best && <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] text-emerald-700">Rende mais</span>}
+                {best && <span className="font-normal text-accent">, rende mais</span>}
               </legend>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -232,30 +218,30 @@ function OfferComparison() {
                 </div>
               </div>
               {out && (
-                <dl className="mt-4 space-y-1.5 text-xs">
+                <dl className="mt-4 space-y-1.5 text-body">
                   <div className="flex justify-between gap-3">
-                    <dt className="text-slate-500">Valor bruto</dt>
-                    <dd className="text-slate-700 tabular-nums">{formatBRL(out.gross_brl)}</dd>
+                    <dt className="text-muted">Valor bruto</dt>
+                    <dd className="text-ink tabular-nums">{formatBRL(out.gross_brl)}</dd>
                   </div>
                   <div className="flex justify-between gap-3">
-                    <dt className="text-slate-500">
+                    <dt className="text-muted">
                       IR de {formatPct(out.tax_rate_pct)}
                       {out.iof_brl > 0 && ' e IOF'}
                     </dt>
-                    <dd className="text-slate-700 tabular-nums">{formatBRL(out.tax_brl + out.iof_brl)}</dd>
+                    <dd className="text-ink tabular-nums">{formatBRL(out.tax_brl + out.iof_brl)}</dd>
                   </div>
                   <div className="flex justify-between gap-3">
-                    <dt className="font-semibold text-slate-900">Valor líquido</dt>
-                    <dd className="font-bold text-slate-900 tabular-nums">{formatBRL(out.net_brl)}</dd>
+                    <dt className="font-semibold text-ink">Valor líquido</dt>
+                    <dd className="font-semibold text-ink tabular-nums">{formatBRL(out.net_brl)}</dd>
                   </div>
                   <div className="flex justify-between gap-3">
-                    <dt className="text-slate-500">Rendimento líquido</dt>
-                    <dd className="text-slate-700 tabular-nums">{formatPct(out.net_annual_pct)} ao ano</dd>
+                    <dt className="text-muted">Rendimento líquido</dt>
+                    <dd className="text-ink tabular-nums">{formatPct(out.net_annual_pct)} ao ano</dd>
                   </div>
                   {out.equivalent_cdb_pct !== null && (
                     <div className="flex justify-between gap-3">
-                      <dt className="text-slate-500">Equivale a um CDB de</dt>
-                      <dd className="text-slate-700 tabular-nums">{formatDecimal(out.equivalent_cdb_pct, 1)}% do CDI</dd>
+                      <dt className="text-muted">Equivale a um CDB de</dt>
+                      <dd className="text-ink tabular-nums">{formatDecimal(out.equivalent_cdb_pct, 1)}% do CDI</dd>
                     </div>
                   )}
                 </dl>
@@ -265,12 +251,12 @@ function OfferComparison() {
         })}
       </div>
 
-      <div aria-live="polite" className="mt-3 text-xs">
+      <div aria-live="polite" className="mt-4 text-body">
         {error ? (
-          <p className="text-rose-600">{error}</p>
+          <p className="text-warn">{error}</p>
         ) : (
           result && (
-            <p className="text-slate-700">
+            <p className="font-medium text-ink">
               {result.best_index === null
                 ? 'As duas rendem o mesmo.'
                 : `A oferta ${result.best_index === 0 ? 'A' : 'B'} rende ${formatBRL(
@@ -280,19 +266,19 @@ function OfferComparison() {
           )
         )}
       </div>
-      <p className="mt-3 text-[11px] text-slate-500">
+      <p className="mt-3 max-w-prose text-note text-muted">
         LCI, LCA, CRI, CRA e LIG emitidas até 31/12/2026 são isentas até o vencimento; as emitidas a partir de 2027 pagam 5% sobre o rendimento{' '}
         <a
           href="https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/L15588.htm"
           target="_blank"
           rel="noopener noreferrer"
-          className="font-semibold text-blue-700 underline-offset-2 hover:underline"
+          className="link"
         >
           (Lei 15.588/2026)
         </a>
         . O app usa a data da compra como data de emissão: para um título antigo comprado de outro investidor, escolha Isento. Prazo de resgate, risco
         do emissor e cobertura do FGC não entram na conta.
       </p>
-    </section>
+    </Section>
   );
 }

@@ -211,6 +211,11 @@ _COMMON_SHORT_WORDS = {
 _B3_TICKER_RE = re.compile(r"^[A-Z]{4}\d{1,2}$")
 
 
+def _named(name: str, text: str) -> bool:
+    """The name as a proper noun: Vale is the company, and vale is a common word."""
+    return any(m.group()[0].isupper() for m in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.IGNORECASE))
+
+
 def _match_portfolio_tickers(text: str, portfolio_assets: list[Asset]) -> list[str]:
     low = text.lower()
     matched: list[str] = []
@@ -238,12 +243,12 @@ def _match_portfolio_tickers(text: str, portfolio_assets: list[Asset]) -> list[s
         if len(name_token) >= 4 and name_token not in (
             "banco", "fundo", "tesouro", "vanguard", "schwab", "kinea", "pátria", "realty", "invesco", "ishares",
         ):
-            if _word_match(name_token, low):
+            if _named(name_token, text):
                 matched.append(ticker)
                 continue
         elif len(words) >= 2:
             two_words = f"{words[0]} {words[1]}".lower()
-            if len(two_words) >= 7 and _word_match(two_words, low):
+            if len(two_words) >= 7 and _named(two_words, text):
                 matched.append(ticker)
                 continue
 
@@ -253,100 +258,6 @@ def _match_portfolio_tickers(text: str, portfolio_assets: list[Asset]) -> list[s
             elif "tesouro ipca" in low and "IPCA" in ticker:
                 matched.append(ticker)
     return sorted(set(matched))
-
-
-def _seed_fallback_news(db: Session, portfolio_assets: list[Asset]) -> None:
-    """Insert curated reference headlines when the news table is empty (offline-ready)."""
-    if db.query(NewsArticle).count() > 0:
-        return
-
-    now = datetime.now(timezone.utc)
-    samples = [
-        {
-            "title": "Copom mantém foco na ancoragem da inflação e mercado recalibra projeções para Selic e CDI",
-            "summary": "Boletim Focus e curvas de juros futuros refletem expectativa de juros reais elevados, mantendo títulos pós-fixados e Tesouro IPCA+ atrativos para proteção patrimonial.",
-            "url": "https://www.bcb.gov.br/controleinflacao/historicotaxasjuros",
-            "source": "Resumo Macro (Referência)",
-            "category": "macro",
-            "hours_ago": 2,
-            "tickers": ["TESOURO-SELIC", "TESOURO-IPCA-2035"],
-        },
-        {
-            "title": "WEGE3 amplia receita internacional e reforça tese de crescimento com caixa líquido",
-            "summary": "Demanda global por equipamentos industriais e transição energética sustenta margens operacionais e retorno sobre capital investido acima da média da B3.",
-            "url": "https://ri.weg.net/",
-            "source": "Radar Ações BR (Referência)",
-            "category": "acoes_br",
-            "hours_ago": 5,
-            "tickers": ["WEGE3"],
-        },
-        {
-            "title": "Bancos líderes mantêm ROE acima de 20% e reforçam distribuição de dividendos e JCP",
-            "summary": "Qualidade da carteira de crédito e controle de inadimplência mantêm ITUB4 como destaque defensivo no setor financeiro brasileiro.",
-            "url": "https://www.itau.com.br/relacoes-com-investidores/",
-            "source": "Radar Ações BR (Referência)",
-            "category": "acoes_br",
-            "hours_ago": 8,
-            "tickers": ["ITUB4"],
-        },
-        {
-            "title": "FIIs de logística e papel CDI sustentam rendimentos consistentes diante de juros altos",
-            "summary": "Baixa vacância em galpões AAA favorece fundos como HGLG11, enquanto carteiras high grade atreladas ao CDI como KNCR11 seguem entregando fluxo mensal previsível.",
-            "url": "https://www.b3.com.br/pt_br/produtos-e-servicos/negociacao/renda-variavel/fundos-de-investimentos/fii/",
-            "source": "Radar FIIs (Referência)",
-            "category": "fiis",
-            "hours_ago": 11,
-            "tickers": ["HGLG11", "KNCR11"],
-        },
-        {
-            "title": "S&P 500 e ETFs de dividendos nos EUA seguem como pilar de dolarização para investidores globais",
-            "summary": "Exposição combinada a índices amplos como VOO e estratégias de qualidade como SCHD ajuda a reduzir risco local e diversificar moedas.",
-            "url": "https://investor.vanguard.com/",
-            "source": "Radar Global (Referência)",
-            "category": "internacional",
-            "hours_ago": 15,
-            "tickers": ["VOO", "SCHD"],
-        },
-        {
-            "title": "Setor elétrico brasileiro segue no radar por previsibilidade e proteção contra inflação",
-            "summary": "Empresas de geração e transmissão como EGIE3 mantêm contratos de longo prazo reajustados pelo IPCA e disciplina na alocação de capital.",
-            "url": "https://www.engie.com.br/investidores/",
-            "source": "Radar Ações BR (Referência)",
-            "category": "acoes_br",
-            "hours_ago": 20,
-            "tickers": ["EGIE3"],
-        },
-        {
-            "title": "Bitcoin consolida participação em carteiras institucionais, mas volatilidade exige gestão de risco",
-            "summary": "Fluxo de ETFs globais sustenta liquidez do BTC, reforçando a importância de rebalanceamento disciplinado e peso controlado na carteira.",
-            "url": "https://finance.yahoo.com/quote/BTC-USD/",
-            "source": "Radar Cripto (Referência)",
-            "category": "cripto",
-            "hours_ago": 24,
-            "tickers": ["BTC"],
-        },
-    ]
-
-    owned_set = {a.ticker.upper() for a in portfolio_assets}
-    for s in samples:
-        matched = [t for t in s["tickers"] if t in owned_set]
-        sentiment = _classify_sentiment(f"{s['title']} {s['summary']}")
-        db.add(
-            NewsArticle(
-                url_hash=_url_hash(s["url"], s["title"]),
-                title=s["title"],
-                summary=s["summary"],
-                url=s["url"],
-                source=s["source"],
-                category=s["category"],
-                sentiment=sentiment,
-                related_tickers=",".join(matched),
-                published_at=now - timedelta(hours=s["hours_ago"]),
-                is_bookmarked=False,
-                is_live=False,
-            )
-        )
-    db.commit()
 
 
 def _parse_rss_xml(xml_text: str, source_name: str, default_category: str, max_items: int = 12) -> list[dict]:
@@ -494,7 +405,6 @@ def refresh_market_news(db: Session) -> NewsRefreshResponse:
             sources_ok.append("Yahoo Finance (Ativos)")
 
     if not collected:
-        _seed_fallback_news(db, portfolio_assets)
         return NewsRefreshResponse(
             fetched_count=0,
             new_articles=0,
@@ -502,11 +412,8 @@ def refresh_market_news(db: Session) -> NewsRefreshResponse:
             sources_failed=sources_failed,
         )
 
-    # Clear non-bookmarked offline placeholder items once real live articles arrive
-    db.query(NewsArticle).filter(
-        NewsArticle.is_live.is_(False),
-        NewsArticle.is_bookmarked.is_(False),
-    ).delete()
+    # Sample articles that earlier versions of the app wrote
+    db.query(NewsArticle).filter(NewsArticle.is_live.is_(False)).delete()
 
     existing_rows = db.query(NewsArticle.url_hash, NewsArticle.title).all()
     existing_hashes = {row[0] for row in existing_rows}
@@ -570,10 +477,10 @@ def list_news_hub(
     limit: int = 60,
 ) -> NewsHubResponse:
     portfolio_assets = db.query(Asset).all()
-    _seed_fallback_news(db, portfolio_assets)
 
     all_rows = (
         db.query(NewsArticle)
+        .filter(NewsArticle.is_live.is_(True))  # earlier versions wrote sample articles
         .order_by(NewsArticle.published_at.desc(), NewsArticle.id.desc())
         .all()
     )

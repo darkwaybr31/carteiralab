@@ -27,6 +27,25 @@ def _is_closed(asset: Asset, cdi_annual: float, ipca_annual: float, rates: RateH
     return quantity <= 1e-9
 
 
+def realized_and_invested(asset: Asset, remaining_cost_brl: float) -> tuple[float, float]:
+    """Result of what was sold (net proceeds minus its average cost) and everything ever put in, attributed bonus cost included."""
+    invested = proceeds = 0.0
+    sold = False
+    for tx in asset.transactions:
+        if tx.tx_type == "buy":
+            invested += (tx.quantity * tx.unit_price + tx.fees) * tx.fx_rate
+        elif tx.tx_type == "bonus":
+            invested += tx.quantity * max(0.0, tx.unit_price) * tx.fx_rate
+        elif tx.tx_type == "sell":
+            sold = True
+            proceeds += (tx.quantity * tx.unit_price - tx.fees) * tx.fx_rate
+    return (proceeds - (invested - remaining_cost_brl) if sold else 0.0), invested
+
+
+def _pct(part: float, base: float) -> float:
+    return part / base * 100.0 if base > 1e-9 else 0.0
+
+
 def ensure_default_targets(db: Session) -> dict[str, AllocationTarget]:
     targets: dict[str, AllocationTarget] = {}
     changed = False
@@ -73,6 +92,8 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
     total_value_brl = 0.0
     total_cost_brl = 0.0
     total_dividends_brl = 0.0
+    total_realized_brl = 0.0
+    total_invested_brl = 0.0
     usd_value_brl = 0.0
 
     for asset in assets:
@@ -139,7 +160,8 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
             price_source = asset.price_source
 
         pnl_brl = current_val_brl - cost_brl
-        pnl_pct = (pnl_brl / cost_brl * 100.0) if cost_brl > 1e-9 else 0.0
+        pnl_pct = _pct(pnl_brl, cost_brl)
+        realized_brl, invested_brl = realized_and_invested(asset, cost_brl)
 
         class_target_obj = targets_map.get(asset.asset_class)
         class_target_pct = float(class_target_obj.target_pct) if class_target_obj else 0.0
@@ -149,6 +171,8 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
 
         total_value_brl += current_val_brl
         total_cost_brl += cost_brl
+        total_realized_brl += realized_brl
+        total_invested_brl += invested_brl
         if asset.currency == "USD":
             usd_value_brl += current_val_brl
 
@@ -164,6 +188,9 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
                 "pnl_brl": pnl_brl,
                 "pnl_pct": pnl_pct,
                 "dividends_brl": dividends_brl,
+                "realized_brl": realized_brl,
+                "invested_brl": invested_brl,
+                "result_brl": pnl_brl + realized_brl + dividends_brl,
                 "target_weight_pct": target_weight_pct,
             }
         )
@@ -173,6 +200,9 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
         code: {
             "current_value_brl": 0.0,
             "cost_basis_brl": 0.0,
+            "dividends_brl": 0.0,
+            "realized_brl": 0.0,
+            "invested_brl": 0.0,
             "asset_count": 0,
         }
         for code in ASSET_CLASSES
@@ -184,8 +214,8 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
         target_w = pos["target_weight_pct"]
 
         if asset.asset_class in class_acc:
-            class_acc[asset.asset_class]["current_value_brl"] += pos["current_value_brl"]
-            class_acc[asset.asset_class]["cost_basis_brl"] += pos["cost_basis_brl"]
+            for key in ("current_value_brl", "cost_basis_brl", "dividends_brl", "realized_brl", "invested_brl"):
+                class_acc[asset.asset_class][key] += pos[key]
             class_acc[asset.asset_class]["asset_count"] += 1
 
         holdings.append(
@@ -214,6 +244,10 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
                 pnl_brl=round(pos["pnl_brl"], 2),
                 pnl_pct=round(pos["pnl_pct"], 2),
                 dividends_brl=round(pos["dividends_brl"], 2),
+                realized_brl=round(pos["realized_brl"], 2),
+                invested_brl=round(pos["invested_brl"], 2),
+                result_brl=round(pos["result_brl"], 2),
+                result_pct=round(_pct(pos["result_brl"], pos["invested_brl"]), 2),
                 current_weight_pct=round(cur_w, 2),
                 target_weight_pct=round(target_w, 2),
                 weight_diff_pct=round(cur_w - target_w, 2),
@@ -228,7 +262,7 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
         val = stats["current_value_brl"]
         cost = stats["cost_basis_brl"]
         pnl = val - cost
-        pnl_pct = (pnl / cost * 100.0) if cost > 1e-9 else 0.0
+        result = pnl + stats["realized_brl"] + stats["dividends_brl"]
         cur_w = (val / total_value_brl * 100.0) if total_value_brl > 1e-9 else 0.0
         by_class.append(
             ClassBreakdownItem(
@@ -238,7 +272,11 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
                 current_value_brl=round(val, 2),
                 cost_basis_brl=round(cost, 2),
                 pnl_brl=round(pnl, 2),
-                pnl_pct=round(pnl_pct, 2),
+                pnl_pct=round(_pct(pnl, cost), 2),
+                dividends_brl=round(stats["dividends_brl"], 2),
+                realized_brl=round(stats["realized_brl"], 2),
+                result_brl=round(result, 2),
+                result_pct=round(_pct(result, stats["invested_brl"]), 2),
                 current_weight_pct=round(cur_w, 2),
                 target_pct=round(float(target_row.target_pct), 2),
                 diff_pct=round(cur_w - float(target_row.target_pct), 2),
@@ -247,15 +285,19 @@ def build_portfolio_summary(db: Session) -> PortfolioSummaryOut:
         )
 
     total_pnl_brl = total_value_brl - total_cost_brl
-    total_pnl_pct = (total_pnl_brl / total_cost_brl * 100.0) if total_cost_brl > 1e-9 else 0.0
+    total_result_brl = total_pnl_brl + total_realized_brl + total_dividends_brl
     usd_exp = (usd_value_brl / total_value_brl * 100.0) if total_value_brl > 1e-9 else 0.0
 
     return PortfolioSummaryOut(
         total_value_brl=round(total_value_brl, 2),
         total_cost_brl=round(total_cost_brl, 2),
         total_pnl_brl=round(total_pnl_brl, 2),
-        total_pnl_pct=round(total_pnl_pct, 2),
+        total_pnl_pct=round(_pct(total_pnl_brl, total_cost_brl), 2),
         total_dividends_brl=round(total_dividends_brl, 2),
+        total_realized_brl=round(total_realized_brl, 2),
+        total_invested_brl=round(total_invested_brl, 2),
+        total_result_brl=round(total_result_brl, 2),
+        total_result_pct=round(_pct(total_result_brl, total_invested_brl), 2),
         usd_exposure_pct=round(usd_exp, 2),
         brl_exposure_pct=round(100.0 - usd_exp if total_value_brl > 1e-9 else 0.0, 2),
         asset_count=len(holdings),

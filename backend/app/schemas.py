@@ -170,6 +170,10 @@ class HoldingPosition(BaseModel):
     pnl_brl: float
     pnl_pct: float
     dividends_brl: float
+    realized_brl: float = 0.0  # result of what was already sold
+    invested_brl: float = 0.0  # everything ever put in
+    result_brl: float = 0.0  # pnl + realized + income
+    result_pct: float = 0.0  # over invested_brl
     current_weight_pct: float
     target_weight_pct: float
     weight_diff_pct: float
@@ -183,6 +187,10 @@ class ClassBreakdownItem(BaseModel):
     cost_basis_brl: float
     pnl_brl: float
     pnl_pct: float
+    dividends_brl: float = 0.0
+    realized_brl: float = 0.0
+    result_brl: float = 0.0
+    result_pct: float = 0.0
     current_weight_pct: float
     target_pct: float
     diff_pct: float
@@ -195,6 +203,10 @@ class PortfolioSummaryOut(BaseModel):
     total_pnl_brl: float
     total_pnl_pct: float
     total_dividends_brl: float
+    total_realized_brl: float = 0.0
+    total_invested_brl: float = 0.0
+    total_result_brl: float = 0.0  # pnl + realized + income
+    total_result_pct: float = 0.0  # over total_invested_brl
     usd_exposure_pct: float
     brl_exposure_pct: float
     asset_count: int
@@ -336,6 +348,22 @@ class PerformanceResponse(BaseModel):
     series: list[PerformancePoint]
     monthly_returns: list[MonthlyReturnItem]
     attribution: PerformanceAttributionOut | None = None
+
+
+class AssetPulseOut(BaseModel):
+    asset_id: int
+    ticker: str
+    day: date  # last close known
+    change_pct: float  # against the close before
+    line: list[float]  # last 90 days, at most 30 closes
+    line_change_pct: float
+
+
+class PulseOut(BaseModel):
+    day: date | None = None
+    effect_brl: float | None = None  # what the last session added to the portfolio, without fixed income
+    effect_pct: float | None = None
+    assets: list[AssetPulseOut] = []
 
 
 class MonthlyDividendItem(BaseModel):
@@ -1044,10 +1072,64 @@ class StudyChecklistItemOut(BaseModel):
     governance_ok: bool
     fit_ok: bool
     checklist_score: int
+    reviewed: bool = True  # False: the user never answered it
     fair_price: float | None
     margin_of_safety_pct: float | None
     thesis_notes: str | None
     risks_notes: str | None
+
+
+class OfficialQuarterRow(BaseModel):
+    """One quarter alone, in R$ billions, as filed at CVM."""
+
+    reference_date: date
+    revenue: float | None = None
+    net_income: float | None = None
+    net_margin_pct: float | None = None
+    revenue_growth_pct: float | None = None
+    net_income_growth_pct: float | None = None
+
+
+class StudyPeersOut(BaseModel):
+    """The same figure in the other assets of the exchange with enough trading."""
+
+    count: int
+    low: float  # 10% are below
+    first_quarter: float
+    median: float
+    third_quarter: float
+    high: float  # 10% are above
+    better_than_pct: int
+
+
+class StudyIndicatorOut(BaseModel):
+    key: str
+    label: str
+    unit: str
+    value: float
+    better: Literal["low", "high"] | None
+    from_catalog: bool  # fixed text of the app, from January 2025
+    peers: StudyPeersOut | None = None
+
+
+class AssetStudyOut(BaseModel):
+    ticker: str
+    asset_class: str | None = None
+    currency: str = "BRL"
+    price: float | None = None
+    price_from_catalog: bool = False
+    source: str | None = None
+    from_catalog: bool = False
+    indicators: list[StudyIndicatorOut] = []
+    earnings_per_share: float | None = None
+    book_per_share: float | None = None
+    dividends_per_share: float | None = None
+    growth_hint_pct: float | None = None
+    quarters: list[OfficialQuarterRow] = []
+    fund_report: CvmFiiOfficialOut | None = None
+    summary: str | None = None
+    strengths: list[str] = []
+    risks: list[str] = []
 
 
 class SimulationRequest(BaseModel):
@@ -1594,17 +1676,6 @@ class AnalystRevisionRow(BaseModel):
     rating_current: str | None = None
     price_target: float | None = None
     price_target_previous: float | None = None
-
-
-class OfficialQuarterRow(BaseModel):
-    """One quarter alone, in R$ billions, as filed at CVM."""
-
-    reference_date: date
-    revenue: float | None = None
-    net_income: float | None = None
-    net_margin_pct: float | None = None
-    revenue_growth_pct: float | None = None
-    net_income_growth_pct: float | None = None
 
 
 class EarningsAnalysisOut(BaseModel):

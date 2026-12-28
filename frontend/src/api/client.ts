@@ -50,6 +50,7 @@ import type {
   PolicyStatement,
   PolicyStatementUpdate,
   PortfolioSummary,
+  Pulse,
   QuantLabResponse,
   RebalanceRequest,
   RebalanceResponse,
@@ -59,6 +60,7 @@ import type {
   SecurityDescription,
   SimulationRequest,
   SimulationResponse,
+  AssetStudy,
   StudyChecklistItem,
   StudyChecklistUpdatePayload,
   LateCharges,
@@ -173,6 +175,8 @@ export const api = {
   getPerformance: (period: PerformancePeriod) =>
     request<PerformanceResponse>(`/portfolio/performance?period=${period}`),
 
+  getPulse: () => request<Pulse>('/portfolio/pulse'),
+
   getHome: () => request<HomeData>('/portfolio/home'),
 
   getAnnouncements: (params: { ticker?: string; category?: string; only_portfolio?: boolean; limit?: number }) => {
@@ -280,6 +284,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ticker, asset_class }),
     }),
+
+  getAssetStudy: (ticker: string) => request<AssetStudy>(`/study/assets/${encodeURIComponent(ticker)}`),
 
   getChecklists: () => request<StudyChecklistItem[]>('/study/checklists'),
 

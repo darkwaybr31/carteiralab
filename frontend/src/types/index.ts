@@ -20,6 +20,10 @@ export interface ClassBreakdownItem {
   cost_basis_brl: number;
   pnl_brl: number;
   pnl_pct: number;
+  dividends_brl: number;
+  realized_brl: number;
+  result_brl: number;
+  result_pct: number;
   current_weight_pct: number;
   target_pct: number;
   diff_pct: number;
@@ -51,6 +55,13 @@ export interface HoldingPosition {
   pnl_brl: number;
   pnl_pct: number;
   dividends_brl: number;
+  /** Result of what was already sold. */
+  realized_brl: number;
+  /** Everything ever put in. */
+  invested_brl: number;
+  /** What is held, what was sold and the income, together. */
+  result_brl: number;
+  result_pct: number;
   current_weight_pct: number;
   target_weight_pct: number;
   weight_diff_pct: number;
@@ -62,6 +73,12 @@ export interface PortfolioSummary {
   total_pnl_brl: number;
   total_pnl_pct: number;
   total_dividends_brl: number;
+  total_realized_brl: number;
+  total_invested_brl: number;
+  /** What is held, what was sold and the income, together. */
+  total_result_brl: number;
+  /** Over total_invested_brl. */
+  total_result_pct: number;
   usd_exposure_pct: number;
   brl_exposure_pct: number;
   asset_count: number;
@@ -240,6 +257,24 @@ export interface PerformancePoint {
   ibov_pct: number;
   ipca_pct: number;
   sp500_brl_pct: number;
+}
+
+export interface AssetPulse {
+  asset_id: number;
+  ticker: string;
+  day: string;
+  change_pct: number;
+  /** Closes of the last 90 days. */
+  line: number[];
+  line_change_pct: number;
+}
+
+/** How the portfolio moved lately, without fixed income. */
+export interface Pulse {
+  day: string | null;
+  effect_brl: number | null;
+  effect_pct: number | null;
+  assets: AssetPulse[];
 }
 
 export interface MonthlyReturnItem {
@@ -790,6 +825,47 @@ export interface TickerLookupResponse {
   found: boolean;
 }
 
+/** The same figure in the other assets of the exchange with enough trading. */
+export interface StudyPeers {
+  count: number;
+  low: number;
+  first_quarter: number;
+  median: number;
+  third_quarter: number;
+  high: number;
+  better_than_pct: number;
+}
+
+export interface StudyIndicator {
+  key: string;
+  label: string;
+  unit: string;
+  value: number;
+  better: 'low' | 'high' | null;
+  from_catalog: boolean;
+  peers: StudyPeers | null;
+}
+
+export interface AssetStudy {
+  ticker: string;
+  asset_class: AssetClass | null;
+  currency: string;
+  price: number | null;
+  price_from_catalog: boolean;
+  source: string | null;
+  from_catalog: boolean;
+  indicators: StudyIndicator[];
+  earnings_per_share: number | null;
+  book_per_share: number | null;
+  dividends_per_share: number | null;
+  growth_hint_pct: number | null;
+  quarters: OfficialQuarterRow[];
+  fund_report: CvmFiiOfficial | null;
+  summary: string | null;
+  strengths: string[];
+  risks: string[];
+}
+
 export interface StudyChecklistItem {
   asset_id: number;
   ticker: string;
@@ -805,6 +881,8 @@ export interface StudyChecklistItem {
   governance_ok: boolean;
   fit_ok: boolean;
   checklist_score: number;
+  /** False until the user answers it. */
+  reviewed: boolean;
   fair_price: number | null;
   margin_of_safety_pct: number | null;
   thesis_notes: string | null;

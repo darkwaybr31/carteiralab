@@ -85,25 +85,6 @@ def compute_xirr(cashflows: list[tuple[date, float]]) -> float | None:
     return round(0.5 * (lo + hi) * 100.0, 2)
 
 
-def _realized_and_invested(db: Session, remaining_cost: dict[int, float]) -> tuple[dict[int, float], dict[int, float]]:
-    """Per asset: result of what was sold, and everything ever put in (purchases plus attributed bonus cost)."""
-    realized: dict[int, float] = {}
-    invested: dict[int, float] = {}
-    for asset in db.query(Asset).options(selectinload(Asset.transactions)).all():
-        proceeds = cost = 0.0
-        for tx in asset.transactions:
-            if tx.tx_type == "buy":
-                cost += (tx.quantity * tx.unit_price + tx.fees) * tx.fx_rate
-            elif tx.tx_type == "bonus":
-                cost += tx.quantity * max(0.0, tx.unit_price) * tx.fx_rate
-            elif tx.tx_type == "sell":
-                proceeds += (tx.quantity * tx.unit_price - tx.fees) * tx.fx_rate
-        invested[asset.id] = cost
-        if any(tx.tx_type == "sell" for tx in asset.transactions):
-            realized[asset.id] = proceeds - (cost - remaining_cost.get(asset.id, 0.0))
-    return realized, invested
-
-
 def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut | None:
     """Decompose portfolio PnL into Local Asset Price Return, Dividends, and USD/BRL FX Effect.
 
@@ -120,8 +101,7 @@ def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut |
         return None
 
     usd_now = summary.indicators.usd_brl
-    realized, invested = _realized_and_invested(db, {h.asset_id: h.cost_basis_brl for h in summary.holdings})
-    total_cost_base = max(sum(invested.values()), 1.0)
+    total_cost_base = max(summary.total_invested_brl, 1.0)
 
     by_class_acc: dict[str, dict[str, float]] = {}
     asset_rows: list[AttributionRowOut] = []
@@ -141,7 +121,7 @@ def _compute_performance_attribution(db: Session) -> PerformanceAttributionOut |
             fx_brl = 0.0
 
         div_brl = h.dividends_brl
-        realized_brl = realized.get(h.asset_id, 0.0)
+        realized_brl = h.realized_brl
         total_pnl = local_price_brl + div_brl + fx_brl + realized_brl
 
         tot_price += local_price_brl
@@ -468,11 +448,12 @@ def _compute_daily_performance_core(
 
     # Replay portfolio daily & compute TWR share price ("cota")
     qty_by_asset: dict[int, float] = {a.id: 0.0 for a in assets}
-    cost_brl_by_asset: dict[int, float] = {a.id: 0.0 for a in assets}
     rf_txs_so_far: dict[int, list[Transaction]] = {a.id: [] for a in assets if a.asset_class == "renda_fixa"}
 
     cota = 100.0
     prev_total_value = 0.0
+    # Money put in, minus what came out by sales and income: the distance to the value is the whole result
+    net_invested_brl = 0.0
 
     # Benchmark cumulative indices starting at 100.0
     cdi_idx = 100.0
@@ -496,17 +477,17 @@ def _compute_daily_performance_core(
             if tx.tx_type == "buy":
                 tx_cost_brl = (tx.quantity * tx.unit_price + tx.fees) * tx.fx_rate
                 net_flow_brl += tx_cost_brl
+                net_invested_brl += tx_cost_brl
                 bought_brl += tx_cost_brl
                 if asset.asset_class == "renda_fixa":
                     rf_txs_so_far[asset.id].append(tx)
                 else:
                     qty_by_asset[asset.id] += tx.quantity
-                    cost_brl_by_asset[asset.id] += tx_cost_brl
             elif tx.tx_type == "split" and asset.asset_class != "renda_fixa" and qty_by_asset[asset.id] > 1e-9 and tx.quantity > 0:
                 qty_by_asset[asset.id] *= tx.quantity
             elif tx.tx_type == "bonus" and asset.asset_class != "renda_fixa" and tx.quantity > 0:
                 qty_by_asset[asset.id] += tx.quantity
-                cost_brl_by_asset[asset.id] += tx.quantity * max(0.0, tx.unit_price) * tx.fx_rate
+                net_invested_brl += tx.quantity * max(0.0, tx.unit_price) * tx.fx_rate
             elif tx.tx_type == "sell":
                 if asset.asset_class == "renda_fixa":
                     _, _, rf_avail = calculate_fixed_income_position(
@@ -520,21 +501,21 @@ def _compute_daily_performance_core(
                     raw_proceeds = (tx.quantity * tx.unit_price - tx.fees) * tx.fx_rate
                     proceeds_brl = min(max(0.0, raw_proceeds), rf_avail)
                     net_flow_brl -= proceeds_brl
+                    net_invested_brl -= proceeds_brl
                     rf_txs_so_far[asset.id].append(tx)
                 elif qty_by_asset[asset.id] > 1e-9:
                     sold = min(tx.quantity, qty_by_asset[asset.id])
                     sell_fraction = sold / tx.quantity if tx.quantity > 1e-9 else 0.0
                     proceeds_brl = (sold * tx.unit_price - tx.fees * sell_fraction) * tx.fx_rate
                     net_flow_brl -= max(0.0, proceeds_brl)
-                    ratio = sold / qty_by_asset[asset.id]
-                    cost_brl_by_asset[asset.id] -= cost_brl_by_asset[asset.id] * ratio
+                    net_invested_brl -= proceeds_brl
                     qty_by_asset[asset.id] = max(0.0, qty_by_asset[asset.id] - sold)
             elif tx.tx_type in INCOME_TYPES:
                 dividends_today_brl += income_net_brl(tx)
+                net_invested_brl -= income_net_brl(tx)
 
         # 2. Value portfolio at end of day d
         total_value_brl = 0.0
-        total_invested_brl = 0.0
         fx_d = usd_by_date[d]
 
         for asset in assets:
@@ -542,7 +523,7 @@ def _compute_daily_performance_core(
                 txs_rf = rf_txs_so_far[asset.id]
                 if not txs_rf:
                     continue
-                _, cost_rf, cur_rf = calculate_fixed_income_position(
+                _, _, cur_rf = calculate_fixed_income_position(
                     asset=asset,
                     transactions=txs_rf,
                     cdi_annual=cdi_annual,
@@ -551,14 +532,12 @@ def _compute_daily_performance_core(
                     rates=rates,
                 )
                 total_value_brl += cur_rf
-                total_invested_brl += cost_rf
             else:
                 q = qty_by_asset[asset.id]
                 if q <= 1e-9:
                     continue
                 px = asset_price_series[asset.id][d]
                 total_value_brl += q * px * (fx_d if asset.currency == "USD" else 1.0)
-                total_invested_brl += cost_brl_by_asset[asset.id]
 
         # 3. Update TWR cota (total return including dividends received that day).
         # New money is invested from the start of the day; withdrawals leave at the end, after earning the day's return.
@@ -591,7 +570,7 @@ def _compute_daily_performance_core(
             {
                 "date": d,
                 "value": total_value_brl,
-                "invested": total_invested_brl,
+                "invested": net_invested_brl,
                 "net_flow": net_flow_brl,
                 "dividends": dividends_today_brl,
                 "cota": cota,

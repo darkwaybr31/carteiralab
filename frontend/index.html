@@ -7,16 +7,27 @@
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('carteiralab-theme');
+          var look = JSON.parse(localStorage.getItem('carteiralab_aparencia') || '{}') || {};
+          var old = localStorage.getItem('carteiralab-theme');
+          var mode = look.mode || (old === 'dark' ? 'escuro' : old === 'light' ? 'claro' : 'auto');
+          var root = document.documentElement;
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          if (saved === 'dark' || (!saved && prefersDark)) {
-            document.documentElement.classList.add('dark');
+          if (mode === 'escuro' || (mode === 'auto' && prefersDark)) root.classList.add('dark');
+          root.dataset.theme = look.theme || 'grafite';
+          root.dataset.corners = look.corners || 'suaves';
+          root.dataset.density = look.density || 'normal';
+          var css = localStorage.getItem('carteiralab_aparencia_css');
+          if (css && /^[\w\[\]="{}.,:;# -]+$/.test(css)) {
+            var style = document.createElement('style');
+            style.id = 'own-theme';
+            style.textContent = css;
+            document.head.append(style);
           }
         } catch (e) {}
       })();
     </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased transition-colors duration-200">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

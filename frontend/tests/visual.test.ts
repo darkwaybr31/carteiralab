@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+
+/** Every screen but the Terminal, which has a look of its own. */
+const DIR = new URL('../src/components/', import.meta.url);
+const SCREENS = readdirSync(DIR).filter((f) => f.endsWith('.tsx') && !f.startsWith('Terminal'));
+
+const RULES: Array<[RegExp, string]> = [
+  [/text-\[\d/, 'text size out of the scale (use text-note, body, lead, head or figure)'],
+  [/\btext-(xs|sm|base|lg|xl|\dxl)\b/, 'old text size'],
+  [/\b(?:bg|text|border|divide|ring|fill|stroke)-(?:slate|gray|zinc|neutral|stone|red|rose|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink)-\d/, 'colour without a meaning (use ink, muted, accent, gain, loss or warn)'],
+  [/\brounded-(?:xl|2xl|3xl|full)\b/, 'round box'],
+  [/\buppercase\b/, 'capital letters'],
+  [/bg-gradient|shadow-(?:xs|sm|lg|xl|2xl)|backdrop-blur/, 'decoration'],
+  [/#[0-9a-fA-F]{6}\b/, 'colour outside index.css'],
+];
+
+test('Screens only use the visual base', () => {
+  assert.ok(SCREENS.length > 50);
+  for (const name of SCREENS) {
+    const source = readFileSync(new URL(name, DIR), 'utf8');
+    for (const [rule, why] of RULES) assert.doesNotMatch(source, rule, `${name}: ${why}`);
+  }
+});

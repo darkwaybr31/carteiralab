@@ -167,4 +167,4 @@ def test_empty_portfolio_endpoints_and_clean_risk_alert(empty_env):
     risk = client.get("/api/portfolio/risk").json()
     assert len(risk["alerts"]) == 1
     assert risk["alerts"][0]["level"] == "info"
-    assert "sem posições" in risk["alerts"][0]["title"].lower()
+    assert "vazia" in risk["alerts"][0]["title"].lower()

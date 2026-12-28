@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
 import type { CatalogStatus } from '../types';
+import { SettingsRow } from './SettingsPage';
 
 const CHECK_MS = 1500;
 const count = (value: number) => value.toLocaleString('pt-BR');
@@ -20,7 +20,7 @@ function describe(status: CatalogStatus | null, failed: boolean): string {
   return parts.join(' ');
 }
 
-export function CatalogStatusRow({ buttonClass }: { buttonClass: string }) {
+export function CatalogStatusRow() {
   const [status, setStatus] = useState<CatalogStatus | null>(null);
   const [failed, setFailed] = useState(false);
   const updating = status?.updating ?? false;
@@ -44,22 +44,10 @@ export function CatalogStatusRow({ buttonClass }: { buttonClass: string }) {
   }, [updating, failed]);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-      <div className="max-w-xl">
-        <h3 className="text-sm font-semibold text-slate-900">Catálogo de ativos</h3>
-        <p role="status" className="mt-0.5 text-xs text-slate-500">
-          {describe(status, failed)}
-        </p>
-      </div>
-      <button
-        type="button"
-        disabled={updating}
-        onClick={() => void read(api.syncCatalog())}
-        className={`${buttonClass} disabled:opacity-50`}
-      >
-        <RefreshCw className={`h-3.5 w-3.5 ${updating ? 'animate-spin' : ''}`} />
-        Atualizar catálogo
+    <SettingsRow title="Catálogo de ativos" text={<p role="status">{describe(status, failed)}</p>}>
+      <button type="button" disabled={updating} onClick={() => void read(api.syncCatalog())} className="btn">
+        {updating ? 'Atualizando...' : 'Atualizar catálogo'}
       </button>
-    </div>
+    </SettingsRow>
   );
 }

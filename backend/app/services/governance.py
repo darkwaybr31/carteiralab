@@ -66,12 +66,12 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
         checks.append(
             IpsCheckItemOut(
                 rule_key="max_single_asset",
-                label="Limite Máximo por Ativo Individual",
+                label="Máximo em um ativo",
                 status=status_1,
                 current_value=f"{top.ticker}: {fmt_number(top.current_weight_pct, 1)}%",
-                limit_value=f"≤ {fmt_number(ips.max_single_asset_pct, 1)}%",
+                limit_value=f"até {fmt_number(ips.max_single_asset_pct, 1)}%",
                 detail=(
-                    f"{top.ticker} ultrapassou o teto individual definido no IPS."
+                    f"{top.ticker} passou do seu limite."
                     if status_1 == "breach"
                     else f"Maior posição individual ({top.ticker}) dentro da faixa definida."
                 ),
@@ -90,10 +90,10 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
         checks.append(
             IpsCheckItemOut(
                 rule_key="max_sector",
-                label="Limite Máximo por Setor (Renda Variável)",
+                label="Máximo em um setor",
                 status=status_2,
                 current_value=f"{top_sec}: {fmt_number(top_sec_w, 1)}%",
-                limit_value=f"≤ {fmt_number(ips.max_sector_pct, 1)}%",
+                limit_value=f"até {fmt_number(ips.max_sector_pct, 1)}%",
                 detail=(
                     f"Setor '{top_sec}' excede o limite setorial de {fmt_number(ips.max_sector_pct, 1)}%."
                     if status_2 == "breach"
@@ -112,12 +112,12 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
     checks.append(
         IpsCheckItemOut(
             rule_key="min_usd",
-            label="Proteção Cambial Mínima (USD)",
+            label="Mínimo em dólar",
             status=status_3,
-            current_value=f"{fmt_number(usd_w, 1)}% em USD",
-            limit_value=f"≥ {fmt_number(ips.min_usd_exposure_pct, 1)}%",
+            current_value=f"{fmt_number(usd_w, 1)}% em dólar",
+            limit_value=f"pelo menos {fmt_number(ips.min_usd_exposure_pct, 1)}%",
             detail=(
-                "Exposição cambial abaixo da meta mínima do IPS — priorize aportes internacionais."
+                "Os próximos aportes podem ir para ativos em dólar."
                 if status_3 != "ok"
                 else "Exposição em moeda forte alinhada à política de proteção cambial."
             ),
@@ -130,18 +130,18 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
     checks.append(
         IpsCheckItemOut(
             rule_key="min_quality_score",
-            label="Qualidade Fundamentalista Mínima (Nota)",
+            label="Nota mínima dos ativos",
             status=status_4,
             current_value=(
                 f"{len(low_score)} ativo(s) abaixo ({', '.join(h.ticker for h in low_score[:3])})"
                 if low_score
-                else "100% aprovados"
+                else "todos dentro"
             ),
-            limit_value=f"Nota ≥ {fmt_number(ips.min_quality_score, 1)}",
+            limit_value=f"nota {fmt_number(ips.min_quality_score, 1)} ou mais",
             detail=(
-                "Revise a tese dos ativos com nota inferior ao mínimo exigido no IPS."
+                "Revise a tese dos ativos com nota menor, ou mude a nota."
                 if low_score
-                else "Todos os ativos ativos atendem à nota mínima fundamentalista."
+                else "Todos os ativos têm a nota mínima."
             ),
         )
     )
@@ -152,16 +152,16 @@ def evaluate_ips_with_compliance(db: Session) -> PolicyStatementOut:
     checks.append(
         IpsCheckItemOut(
             rule_key="rebalance_band",
-            label="Banda de Tolerância por Classe (Rebalanceamento)",
+            label="Distância das metas de cada classe",
             status=status_5,
             current_value=(
-                ", ".join(f"{c.label} ({fmt_signed(c.diff_pct, 1)} p.p.)" for c in breached_classes[:2])
+                ", ".join(f"{c.label} ({fmt_signed(c.diff_pct, 1)} pontos)" for c in breached_classes[:2])
                 if breached_classes
-                else "Todas dentro da banda"
+                else "todas perto da meta"
             ),
-            limit_value=f"± {fmt_number(ips.rebalance_band_pp, 1)} p.p.",
+            limit_value=f"até {fmt_number(ips.rebalance_band_pp, 1)} pontos",
             detail=(
-                "Há classes fora da banda de tolerância: use a Calculadora de Rebalanceamento para convergir via aporte."
+                "Aporte mostra o que comprar para voltar às metas."
                 if breached_classes
                 else "Alocação macro disciplinada dentro das bandas estratégicas."
             ),
@@ -465,7 +465,7 @@ def build_tearsheet_html(db: Session) -> str:
           <td class="num">{fmt_number(h.current_weight_pct, 1)}% <span class="muted">(meta {fmt_number(h.target_weight_pct, 1)}%)</span></td>
           <td class="num">{_fmt_brl(h.cost_basis_brl)}</td>
           <td class="num"><strong>{_fmt_brl(h.current_value_brl)}</strong></td>
-          <td class="num {'pos' if h.pnl_brl >= 0 else 'neg'}">{fmt_signed(h.pnl_pct, 2)}%</td>
+          <td class="num {'pos' if h.result_brl >= 0 else 'neg'}">{fmt_signed(h.result_pct, 2)}%</td>
         </tr>
         """
         for h in summary.holdings
@@ -568,8 +568,8 @@ def build_tearsheet_html(db: Session) -> str:
       </div>
       <div class="card">
         <div class="card-k">Resultado Acumulado</div>
-        <div class="card-v {'pos' if summary.total_pnl_brl >= 0 else 'neg'}">{fmt_signed(summary.total_pnl_pct, 2)}%</div>
-        <div class="muted">{_fmt_brl(summary.total_pnl_brl)} · Proventos {_fmt_brl(summary.total_dividends_brl)}</div>
+        <div class="card-v {'pos' if summary.total_result_brl >= 0 else 'neg'}">{fmt_signed(summary.total_result_pct, 2)}%</div>
+        <div class="muted">{_fmt_brl(summary.total_result_brl)}, com vendas ({_fmt_brl(summary.total_realized_brl)}) e proventos ({_fmt_brl(summary.total_dividends_brl)})</div>
       </div>
       <div class="card">
         <div class="card-k">TWR vs. XIRR (Anualizado)</div>

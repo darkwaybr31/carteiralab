@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { api } from '../api/client';
 import { useUsQuotes } from '../hooks/useUsQuotes';
 import type { MarketPageResult, MarketRow } from '../types';
@@ -9,6 +9,7 @@ import { DEFAULT_FILTERS, PRESETS, filtersToQuery, readFilters, saveFilters, typ
 import { Change, FollowButton, RelationBadge, priceText } from './MarketBits';
 import { CvmSyncButton } from './CvmSyncButton';
 import { TickerLink } from './TickerLink';
+import { Choice } from './Ui';
 
 interface ExplorePageProps {
   portfolioVersion: number;
@@ -16,16 +17,15 @@ interface ExplorePageProps {
 }
 
 const PAUSE_MS = 200;
-const FIELD = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none';
 
 /** A multiple of a loss or of a negative equity says nothing about being cheap. */
-const multiple = (v: number | null) => (v == null ? '—' : v <= 0 ? 'negativo' : formatDecimal(v, v < 100 ? 2 : 0));
-const percent = (v: number | null) => (v == null ? '—' : formatPct(v));
+const multiple = (v: number | null) => (v == null ? '–' : v <= 0 ? 'negativo' : formatDecimal(v, v < 100 ? 2 : 0));
+const percent = (v: number | null) => (v == null ? '–' : formatPct(v));
 
 const COLUMNS: Array<{ key: SortKey; label: string; hint?: string; b3Only?: boolean; cell: (r: MarketRow) => React.ReactNode }> = [
   { key: 'price', label: 'Preço', cell: priceText },
   { key: 'change_pct', label: 'No dia', hint: 'Variação do último pregão', cell: (r) => <Change row={r} /> },
-  { key: 'liquidity', label: 'Liquidez', hint: 'Média negociada por dia, em reais', b3Only: true, cell: (r) => (r.liquidity ? formatCompact(r.liquidity) : '—') },
+  { key: 'liquidity', label: 'Liquidez', hint: 'Média negociada por dia, em reais', b3Only: true, cell: (r) => (r.liquidity ? formatCompact(r.liquidity) : '–') },
   { key: 'pe_ratio', label: 'P/L', b3Only: true, cell: (r) => multiple(r.pe_ratio) },
   { key: 'pb_ratio', label: 'P/VP', b3Only: true, cell: (r) => multiple(r.pb_ratio) },
   { key: 'dividend_yield_pct', label: 'Yield', hint: 'Dividendos dos últimos 12 meses sobre o preço', b3Only: true, cell: (r) => percent(r.dividend_yield_pct) },
@@ -86,77 +86,49 @@ export function ExplorePage({ portfolioVersion, onNotify }: ExplorePageProps) {
     const active = filters.sort === key;
     const Arrow = filters.descending ? ArrowDown : ArrowUp;
     return (
-      <th key={key} scope="col" aria-sort={active ? (filters.descending ? 'descending' : 'ascending') : 'none'} className={`px-3 py-2.5 ${left ? 'text-left' : 'text-right'}`}>
-        <button
-          type="button"
-          title={hint}
-          onClick={() => sortBy(key)}
-          className={`inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap cursor-pointer hover:text-slate-900 ${active ? 'text-slate-900' : 'text-slate-500'}`}
-        >
+      <th key={key} scope="col" aria-sort={active ? (filters.descending ? 'descending' : 'ascending') : 'none'} className={left ? '' : 'num'}>
+        <button type="button" title={hint} onClick={() => sortBy(key)} className={`-my-1 inline-flex min-h-6 min-w-6 cursor-pointer justify-end items-center gap-1 whitespace-nowrap hover:text-ink ${active ? 'font-semibold text-ink' : ''}`}>
           {label}
-          {active && <Arrow className="h-3 w-3" />}
+          {active && <Arrow className="h-3 w-3" aria-hidden="true" />}
         </button>
       </th>
     );
   };
 
   const numberField = (key: 'minDy' | 'maxPe' | 'maxPb' | 'minRoe', label: string) => (
-    <label className="text-[11px] font-semibold text-slate-600">
-      {label}
-      <input type="number" min={0} step="any" value={filters[key]} onChange={(e) => change({ [key]: e.target.value })} className={FIELD} />
+    <label>
+      <span className="field-label">{label}</span>
+      <input type="number" min={0} step="any" value={filters[key]} onChange={(e) => change({ [key]: e.target.value })} className="field tabular-nums" />
     </label>
   );
 
   return (
-    <div className="space-y-4" ref={topRef}>
-      <section aria-label="Filtros" className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+    <div className="space-y-(--gap)" ref={topRef}>
+      <section aria-label="Filtros" className="space-y-4 rounded-block bg-hero p-5">
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Mercado" className="flex rounded-xl bg-slate-100 p-1">
-            {(
-              [
-                ['b3', 'B3'],
-                ['us', 'EUA'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={filters.market === key}
-                onClick={() => setFilters({ ...DEFAULT_FILTERS, market: key, q: filters.q, relation: filters.relation, sort: key === 'us' ? 'ticker' : 'liquidity', descending: key !== 'us' })}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${filters.market === key ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="relative min-w-48 flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-            <input
-              type="search"
-              aria-label="Filtrar por código ou nome"
-              value={filters.q}
-              onChange={(e) => change({ q: e.target.value })}
-              placeholder="Código ou nome"
-              className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
-            />
-          </div>
+          <Choice
+            label="Mercado"
+            value={isUs ? 'us' : 'b3'}
+            onChange={(market) =>
+              setFilters({ ...DEFAULT_FILTERS, market, q: filters.q, relation: filters.relation, sort: market === 'us' ? 'ticker' : 'liquidity', descending: market !== 'us' })
+            }
+            options={[
+              ['b3', 'B3'],
+              ['us', 'EUA'],
+            ]}
+          />
+          <input type="search" aria-label="Filtrar por código ou nome" value={filters.q} onChange={(e) => change({ q: e.target.value })} placeholder="Código ou nome" className="field min-w-48 flex-1" />
           {!isUs &&
             PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                title={preset.hint}
-                onClick={() => setFilters({ ...DEFAULT_FILTERS, ...preset.filters })}
-                className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
+              <button key={preset.label} type="button" title={preset.hint} onClick={() => setFilters({ ...DEFAULT_FILTERS, ...preset.filters })} className="btn">
                 {preset.label}
               </button>
             ))}
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          <label className="text-[11px] font-semibold text-slate-600">
-            Tipo
-            <select value={filters.kind} onChange={(e) => change({ kind: e.target.value as ExploreFilters['kind'] })} className={FIELD}>
+          <label>
+            <span className="field-label">Tipo</span>
+            <select value={filters.kind} onChange={(e) => change({ kind: e.target.value as ExploreFilters['kind'] })} className="field">
               <option value="">Todos</option>
               <option value="acao">Ações{isUs ? '' : ' e units'}</option>
               <option value="etf">ETFs</option>
@@ -165,9 +137,9 @@ export function ExplorePage({ portfolioVersion, onNotify }: ExplorePageProps) {
               {!isUs && <option value="fundo">Outros fundos</option>}
             </select>
           </label>
-          <label className="text-[11px] font-semibold text-slate-600">
-            Relação comigo
-            <select value={filters.relation} onChange={(e) => change({ relation: e.target.value as ExploreFilters['relation'] })} className={FIELD}>
+          <label>
+            <span className="field-label">Relação comigo</span>
+            <select value={filters.relation} onChange={(e) => change({ relation: e.target.value as ExploreFilters['relation'] })} className="field">
               <option value="">Qualquer</option>
               <option value="held">Na carteira</option>
               <option value="followed">Acompanhando</option>
@@ -176,9 +148,9 @@ export function ExplorePage({ portfolioVersion, onNotify }: ExplorePageProps) {
           </label>
           {!isUs && (
             <>
-              <label className="text-[11px] font-semibold text-slate-600">
-                Liquidez mínima
-                <select value={filters.minLiquidity} onChange={(e) => change({ minLiquidity: e.target.value })} className={FIELD}>
+              <label>
+                <span className="field-label">Liquidez mínima</span>
+                <select value={filters.minLiquidity} onChange={(e) => change({ minLiquidity: e.target.value })} className="field">
                   <option value="">Qualquer</option>
                   <option value="100000">R$ 100 mil/dia</option>
                   <option value="1000000">R$ 1 mi/dia</option>
@@ -187,23 +159,23 @@ export function ExplorePage({ portfolioVersion, onNotify }: ExplorePageProps) {
               </label>
               {numberField('maxPe', 'P/L até')}
               {numberField('maxPb', 'P/VP até')}
-              {numberField('minDy', 'Yield mín. (%)')}
-              {numberField('minRoe', 'ROE mín. (%)')}
+              {numberField('minDy', 'Yield mínimo (%)')}
+              {numberField('minRoe', 'ROE mínimo (%)')}
             </>
           )}
         </div>
       </section>
 
       {!isUs && data && data.total > 0 && data.with_indicators === 0 && filters.kind !== 'etf' && filters.kind !== 'bdr' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-xs text-amber-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-block bg-warn-soft p-4 text-body text-ink">
           Os balanços ainda não foram baixados, então P/L, P/VP, yield e ROE estão vazios.
           <CvmSyncButton onDone={reload} onNotify={onNotify} />
         </div>
       )}
 
-      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 text-xs text-slate-600">
-          <p role="status">
+      <section aria-label="Ativos">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-body text-muted tabular-nums">
             {failed
               ? 'Não foi possível carregar os ativos.'
               : data
@@ -213,65 +185,58 @@ export function ExplorePage({ portfolioVersion, onNotify }: ExplorePageProps) {
           {!isUs && <CvmSyncButton onDone={reload} onNotify={onNotify} />}
         </div>
         <div className="overflow-x-auto" aria-busy={loading}>
-          <table className={`w-full border-collapse text-xs ${loading && data ? 'opacity-60' : ''}`}>
+          <table className={`tbl ${loading && data ? 'opacity-60' : ''}`}>
             <thead>
-              <tr className="border-b border-slate-100">
+              <tr>
                 {header('ticker', 'Ativo', undefined, true)}
                 {columns.map((c) => header(c.key, c.label, c.hint))}
-                <th scope="col" className="px-3 py-2.5 text-right text-[11px] font-semibold text-slate-500">
+                <th scope="col" className="num">
                   Comigo
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {data?.rows.map((row) => (
-                <tr key={row.symbol} className="hover:bg-slate-50">
-                  <td className="max-w-56 min-w-36 px-3 py-2">
-                    <TickerLink ticker={row.ticker} />
-                    <span className="ml-1.5 text-[10px] text-slate-500">
+                <tr key={row.symbol}>
+                  <td className="max-w-64 min-w-36">
+                    <TickerLink ticker={row.ticker} className="font-medium text-ink" />
+                    <p className="truncate text-note text-muted">
                       {KIND_LABELS[row.kind]}
-                      {isUs && ` · ${row.exchange}`}
-                    </span>
-                    <div className="truncate text-[11px] text-slate-500">{row.name}</div>
+                      {isUs && ` · ${row.exchange}`} · {row.name}
+                    </p>
                   </td>
                   {columns.map((c) => (
-                    <td key={c.key} className="px-3 py-2 text-right whitespace-nowrap text-slate-700 tabular-nums">
+                    <td key={c.key} className="num">
                       {c.cell(row)}
                     </td>
                   ))}
-                  <td className="px-3 py-2">
-                    <div className="flex items-center justify-end gap-1">
+                  <td>
+                    <div className="-my-1.5 flex items-center justify-end gap-1">
                       <RelationBadge row={row} />
-                      <FollowButton
-                        row={row}
-                        onNotify={onNotify}
-                        onChanged={(next) =>
-                          setData((cur) => cur && { ...cur, rows: cur.rows.map((r) => (r.symbol === next.symbol ? next : r)) })
-                        }
-                      />
+                      <FollowButton row={row} onNotify={onNotify} onChanged={(next) => setData((cur) => cur && { ...cur, rows: cur.rows.map((r) => (r.symbol === next.symbol ? next : r)) })} />
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {data?.total === 0 && <p className="py-10 text-center text-xs text-slate-500">Nenhum ativo com esses filtros.</p>}
+          {data?.total === 0 && <p className="py-6 text-body text-muted">Nenhum ativo com esses filtros.</p>}
         </div>
         {data && data.total > data.size && (
-          <nav aria-label="Páginas de resultados" className="flex items-center justify-center gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-600">
-            <button type="button" aria-label="Página anterior" disabled={filters.page <= 1} onClick={() => goTo(filters.page - 1)} className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-40 cursor-pointer">
-              <ChevronLeft className="h-4 w-4" />
+          <nav aria-label="Páginas de resultados" className="mt-4 flex items-center justify-center gap-3 text-body text-muted">
+            <button type="button" disabled={filters.page <= 1} onClick={() => goTo(filters.page - 1)} className="btn">
+              Anterior
             </button>
             <span className="tabular-nums">
-              Página {data.page} de {pages.toLocaleString('pt-BR')}
+              {data.page} de {pages.toLocaleString('pt-BR')}
             </span>
-            <button type="button" aria-label="Próxima página" disabled={filters.page >= pages} onClick={() => goTo(filters.page + 1)} className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-40 cursor-pointer">
-              <ChevronRight className="h-4 w-4" />
+            <button type="button" disabled={filters.page >= pages} onClick={() => goTo(filters.page + 1)} className="btn">
+              Próxima
             </button>
           </nav>
         )}
       </section>
-      <p className="text-[11px] text-slate-500">
+      <p className="max-w-prose text-note text-muted">
         {isUs
           ? 'Nos EUA, os preços são buscados só para os ativos que estão na tela. Balanços americanos ainda não fazem parte do catálogo.'
           : 'Preços do último pregão, pelo arquivo oficial da B3. Indicadores calculados com os balanços entregues à CVM; “negativo” indica prejuízo ou patrimônio negativo. São filtros de estudo, não recomendações.'}

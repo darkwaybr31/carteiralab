@@ -1,10 +1,10 @@
-from datetime import date
+from datetime import date, datetime, timezone
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.database import Base
-from app.models import Asset, Transaction
+from app.models import Asset, NewsArticle, Transaction
 from app.schemas import RebalanceRequest
 from app.services.fixed_income import calculate_fixed_income_position, count_business_days
 from app.services.portfolio import build_portfolio_summary
@@ -279,11 +279,17 @@ def test_api_endpoints_end_to_end():
         assert 0.0 <= sim_data["summary"]["success_probability_pct"] <= 100.0
 
         # Market News Hub endpoints
+        assert client.get("/api/news").json()["total_count"] == 0  # nothing is invented before the first download
+        with TestingSession() as news_db:
+            for n, (title, live) in enumerate([("WEG tem lucro recorde", True), ("Juros caem", True), ("Texto de exemplo sobre WEG", False)]):
+                news_db.add(NewsArticle(url_hash=str(n), title=title, url="https://example.com/n", source="Teste", category="acoes_br", sentiment="neutral",
+                                        related_tickers="WEGE3" if n == 0 else "", published_at=datetime.now(timezone.utc), is_bookmarked=False, is_live=live))
+            news_db.commit()
         news_res = client.get("/api/news")
         assert news_res.status_code == 200
         news_data = news_res.json()
-        assert news_data["total_count"] >= 5
-        assert news_data["portfolio_related_count"] >= 3
+        assert news_data["total_count"] == 2
+        assert news_data["portfolio_related_count"] == 1
         first_news_id = news_data["articles"][0]["id"]
 
         bm_res = client.patch(f"/api/news/{first_news_id}/bookmark")

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { GitBranch } from 'lucide-react';
 import { api } from '../api/client';
 import type { MissingCorporateEvent } from '../types';
 import { formatDateBR } from '../utils/format';
+import { pageHref } from '../utils/navigation';
 import { TickerLink } from './TickerLink';
 import { maskAmount } from '../utils/privacy';
 
@@ -10,6 +10,8 @@ interface CorporateEventsNoticeProps {
   portfolioVersion: number;
   /** Only the events of this asset. */
   ticker?: string;
+  /** One line, with the way to the full list: the pending items live on the home page. */
+  brief?: boolean;
   onRegister: (event: MissingCorporateEvent) => void;
   onNotify: (msg: string) => void;
 }
@@ -26,7 +28,7 @@ function describe(event: MissingCorporateEvent): string {
   return `${label}: ${shares(event.quantity_before)} → ${after} ações`;
 }
 
-export function CorporateEventsNotice({ portfolioVersion, ticker, onRegister, onNotify }: CorporateEventsNoticeProps) {
+export function CorporateEventsNotice({ portfolioVersion, ticker, brief = false, onRegister, onNotify }: CorporateEventsNoticeProps) {
   const [allEvents, setEvents] = useState<MissingCorporateEvent[]>([]);
 
   useEffect(() => {
@@ -56,37 +58,36 @@ export function CorporateEventsNotice({ portfolioVersion, ticker, onRegister, on
   const events = ticker ? allEvents.filter((e) => e.ticker.toUpperCase() === ticker) : allEvents;
   if (events.length === 0) return null;
 
-  return (
-    <section
-      aria-label="Eventos societários não lançados"
-      className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900"
-    >
-      <div className="flex items-center gap-2 font-semibold">
-        <GitBranch className="h-4 w-4 shrink-0" />
-        Eventos societários não lançados
-      </div>
-      <p className="mt-1">
-        As cotações já consideram estes eventos. Sem o lançamento, a carteira mostra uma perda que não existe.
+  if (brief) {
+    const tickers = [...new Set(events.map((e) => e.ticker))].join(', ');
+    return (
+      <p className="border-l-2 border-warn pl-3 text-body text-ink">
+        <span className="font-medium text-warn">
+          {events.length === 1 ? 'Um evento não lançado' : `${events.length} eventos não lançados`}
+        </span>{' '}
+        em {tickers}. Até lá, o resultado {events.length === 1 ? 'desse ativo' : 'desses ativos'} sai errado.{' '}
+        <a href={pageHref('home')} className="link">
+          Resolver no Início
+        </a>
       </p>
-      <ul className="mt-3 space-y-2">
+    );
+  }
+
+  return (
+    <section aria-label="Eventos societários não lançados" className="border-l-2 border-warn pl-4 text-body text-ink">
+      <h2 className="font-semibold text-warn">Eventos não lançados</h2>
+      <p className="text-muted">As cotações já consideram estes eventos. Sem o lançamento, a carteira mostra uma perda que não existe.</p>
+      <ul className="mt-2">
         {events.map((event) => (
-          <li key={`${event.id}-${event.asset_id}`} className="flex flex-wrap items-center justify-between gap-2">
+          <li key={`${event.id}-${event.asset_id}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
             <span>
-              <TickerLink ticker={event.ticker} className="font-bold" /> em {formatDateBR(event.event_date)} — {describe(event)}
+              <TickerLink ticker={event.ticker} className="font-semibold text-ink" /> em {formatDateBR(event.event_date)}, {describe(event)}
             </span>
             <span className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => onRegister(event)}
-                className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 cursor-pointer"
-              >
+              <button type="button" onClick={() => onRegister(event)} className="btn btn-primary">
                 Lançar
               </button>
-              <button
-                type="button"
-                onClick={() => handleDismiss(event)}
-                className="rounded-lg border border-amber-200 px-3 py-1.5 font-semibold cursor-pointer"
-              >
+              <button type="button" onClick={() => handleDismiss(event)} className="btn">
                 Ignorar
               </button>
             </span>

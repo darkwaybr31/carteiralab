@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { api } from '../api/client';
 import type { Goal, GoalPayload, Goals, HoldingPosition } from '../types';
 import { parseAmount } from '../utils/fixedIncome';
-import { formatBRL, formatDateBR, formatDecimal } from '../utils/format';
-import { GOAL_STATUS, GoalProgress } from './GoalProgress';
+import { formatBRL, formatDateBR } from '../utils/format';
+import { Dialog } from './Dialog';
+import { GOAL_STATUS, GoalRing } from './GoalProgress';
 import { TickerLink } from './TickerLink';
+import { RowMenu } from './Ui';
 
 interface GoalsPageProps {
   holdings: HoldingPosition[];
@@ -45,122 +47,90 @@ export function GoalsPage({ holdings, portfolioVersion, onNotify }: GoalsPagePro
     }
   };
 
+  if (!data) return <p className="py-12 text-body text-muted">{failed ? 'Não foi possível carregar as metas.' : 'Carregando...'}</p>;
+  const goals = data.goals;
+  const saved = goals.reduce((sum, g) => sum + g.saved_brl, 0);
+  const target = goals.reduce((sum, g) => sum + g.target_brl, 0);
+  const open = goals.filter((g) => g.status !== 'alcancada');
+
   return (
     <>
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">Suas metas</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {data && data.goals.length > 0 ? (
-              <>
-                Para chegar no prazo em todas:{' '}
-                <strong className="text-slate-900 tabular-nums">{formatBRL(data.monthly_needed_brl)}</strong> por mês
-              </>
-            ) : (
-              'Defina um valor e um prazo, e vincule os ativos que são dessa meta.'
-            )}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setEditing('new')}
-          disabled={!data}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-        >
-          <Plus className="h-3.5 w-3.5" />
+      <section aria-label="Suas metas" className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 rounded-block bg-hero p-5 lg:p-6">
+        {goals.length === 0 ? (
+          <div className="max-w-prose">
+            <p className="text-lead font-semibold text-ink">Para que serve o seu dinheiro?</p>
+            <p className="mt-1 text-body text-ink">Diga um valor, um prazo e quais ativos são dessa meta. O app mostra quanto falta por mês e se você está no ritmo.</p>
+          </div>
+        ) : (
+          <>
+            <div>
+              <p className="text-body text-muted">{open.length > 0 ? 'Para chegar no prazo em todas' : 'Todas alcançadas'}</p>
+              <p className="text-figure font-semibold tracking-tight text-ink tabular-nums">
+                {formatBRL(data.monthly_needed_brl)} <span className="text-lead font-normal text-muted">por mês</span>
+              </p>
+            </div>
+            <p className="text-body text-ink tabular-nums">
+              Você já tem <strong className="font-semibold">{formatBRL(saved)}</strong>
+              <span className="block text-note text-muted">de {formatBRL(target)} somando as metas</span>
+            </p>
+          </>
+        )}
+        <button type="button" onClick={() => setEditing('new')} className="btn btn-primary">
+          <Plus className="h-4 w-4" aria-hidden="true" />
           Nova meta
         </button>
       </section>
 
-      {!data && (
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-5 text-xs text-slate-500 shadow-xs">
-          {failed ? 'Não foi possível carregar.' : 'Carregando...'}
-        </section>
+      {goals.length > 0 && (
+        <ul className="grid gap-x-10 gap-y-(--gap) lg:grid-cols-2">
+          {goals.map((goal) => (
+            <li key={goal.id} className="border-t border-line-strong pt-4">
+              <div className="flex items-start gap-4">
+                <GoalRing goal={goal} />
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-lead font-semibold text-ink">{goal.name}</h2>
+                  <p className="text-body text-ink tabular-nums">
+                    <strong className="font-semibold">{formatBRL(goal.saved_brl)}</strong> de {formatBRL(goal.target_brl)}
+                  </p>
+                  <p className={`text-note ${goal.status === 'abaixo' || goal.status === 'vencida' ? 'text-warn' : 'text-muted'}`}>
+                    {GOAL_STATUS[goal.status].label}, até {formatDateBR(goal.target_date)}
+                    {goal.months_left > 0 && ` (${goal.months_left} ${goal.months_left === 1 ? 'mês' : 'meses'})`}
+                  </p>
+                </div>
+                <RowMenu
+                  label={`Mais ações para a meta ${goal.name}`}
+                  actions={[
+                    { label: 'Editar meta', run: () => setEditing(goal) },
+                    { label: 'Excluir meta', run: () => void remove(goal), danger: true },
+                  ]}
+                />
+              </div>
+              {goal.status !== 'alcancada' && <Pace goal={goal} />}
+              <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-note text-muted">
+                {goal.assets.length === 0 && goal.outside_brl === 0 && 'Nenhum ativo vinculado: edite a meta para escolher.'}
+                {goal.assets.map((a) => (
+                  <span key={a.asset_id} className="tabular-nums">
+                    <TickerLink ticker={a.ticker} className="font-medium text-ink" /> {formatBRL(a.value_brl)}
+                  </span>
+                ))}
+                {goal.outside_brl > 0 && <span className="tabular-nums">Fora do app: {formatBRL(goal.outside_brl)}</span>}
+              </p>
+            </li>
+          ))}
+        </ul>
       )}
 
-      {data?.goals.map((goal) => (
-        <section key={goal.id} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
-                {goal.name}
-                <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${GOAL_STATUS[goal.status].style}`}>{GOAL_STATUS[goal.status].label}</span>
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Até {formatDateBR(goal.target_date)}
-                {goal.months_left > 0 && ` · ${goal.months_left} ${goal.months_left === 1 ? 'mês' : 'meses'}`}
-              </p>
-            </div>
-            <div className="flex gap-1">
-              <button
-                type="button"
-                onClick={() => setEditing(goal)}
-                aria-label={`Editar a meta ${goal.name}`}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => remove(goal)}
-                aria-label={`Excluir a meta ${goal.name}`}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-baseline justify-between gap-2 text-xs">
-            <span className="text-slate-500 tabular-nums">
-              <strong className="text-lg text-slate-900">{formatBRL(goal.saved_brl)}</strong> de {formatBRL(goal.target_brl)}
-            </span>
-            <span className="font-semibold text-slate-900 tabular-nums">{formatDecimal(goal.progress_pct, 1)}%</span>
-          </div>
-          <div className="mt-2">
-            <GoalProgress goal={goal} />
-          </div>
-
-          {goal.status !== 'alcancada' && (
-            <dl className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-              <div>
-                <dt className="text-slate-500">{goal.months_left > 0 ? 'Aporte mensal necessário' : 'Falta juntar'}</dt>
-                <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">{formatBRL(goal.monthly_needed_brl)}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Seu ritmo (até 6 meses)</dt>
-                <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">{formatBRL(goal.monthly_pace_brl)} por mês</dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Nesse ritmo, chega em</dt>
-                <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">{goal.expected_on ? monthYear(goal.expected_on) : 'Não chega'}</dd>
-              </div>
-            </dl>
-          )}
-
-          <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-            {goal.assets.length === 0 && goal.outside_brl === 0 && 'Nenhum ativo vinculado: edite a meta para escolher.'}
-            {goal.assets.map((a) => (
-              <span key={a.asset_id}>
-                <TickerLink ticker={a.ticker} className="font-semibold text-slate-700" /> {formatBRL(a.value_brl)}
-              </span>
-            ))}
-            {goal.outside_brl > 0 && <span>Fora do app: {formatBRL(goal.outside_brl)}</span>}
-          </p>
-        </section>
-      ))}
-
-      {data && data.goals.length > 0 && (
-        <p className="text-[11px] text-slate-500">
+      {goals.length > 0 && (
+        <p className="max-w-prose text-note text-muted">
           Tudo em dinheiro de hoje: corrija o aporte mensal pela inflação. O ritmo é o dinheiro novo aplicado nos ativos da meta, já descontados vendas e
           proventos. O rendimento é uma suposição sua, não uma garantia, e o valor dos títulos é bruto de imposto.
         </p>
       )}
 
-      {editing && data && (
+      {editing && (
         <GoalForm
           goal={editing === 'new' ? null : editing}
-          goals={data.goals}
+          goals={goals}
           holdings={holdings}
           onClose={closeForm}
           onSaved={(res, name) => {
@@ -174,8 +144,34 @@ export function GoalsPage({ holdings, portfolioVersion, onNotify }: GoalsPagePro
   );
 }
 
-const INPUT = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none';
-const LABEL = 'block text-xs font-semibold text-slate-700';
+/** What it takes each month against what the user has been putting in. */
+function Pace({ goal }: { goal: Goal }) {
+  const max = Math.max(1, goal.monthly_needed_brl, goal.monthly_pace_brl);
+  const width = (v: number) => `${(Math.max(0, v) / max) * 100}%`;
+  return (
+    <dl className="mt-4 space-y-2 text-body">
+      {(
+        [
+          [goal.months_left > 0 ? 'Precisa por mês' : 'Falta juntar', goal.monthly_needed_brl, 'bg-line-strong'],
+          ['Seu ritmo', goal.monthly_pace_brl, 'bg-accent'],
+        ] as const
+      ).map(([label, value, look]) => (
+        <div key={label} className="grid grid-cols-[7.5rem_minmax(0,1fr)_7rem] items-center gap-3">
+          <dt className="text-muted">{label}</dt>
+          <dd aria-hidden="true" className="h-2.5 bg-line">
+            <span className={`grow block h-full ${look}`} style={{ width: width(value) }} />
+          </dd>
+          <dd className="text-right font-medium text-ink tabular-nums">{formatBRL(value)}</dd>
+        </div>
+      ))}
+      <div className="text-note text-muted">
+        <dt className="inline">Nesse ritmo: </dt>
+        <dd className="inline">{goal.expected_on ? `chega em ${monthYear(goal.expected_on)}` : 'não chega'}</dd>
+      </div>
+    </dl>
+  );
+}
+
 const asText = (value: number) => String(value).replace('.', ',');
 
 interface GoalFormProps {
@@ -195,12 +191,6 @@ function GoalForm({ goal, goals, holdings, onClose, onSaved }: GoalFormProps) {
   const [assets, setAssets] = useState<Set<number>>(new Set(goal?.assets.map((a) => a.asset_id)));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   const ownerOf = (id: number) => goals.find((g) => g.id !== goal?.id && g.assets.some((a) => a.asset_id === id));
   const choices = holdings.filter((h) => !h.is_closed || assets.has(h.asset_id));
@@ -236,74 +226,62 @@ function GoalForm({ goal, goals, holdings, onClose, onSaved }: GoalFormProps) {
     }
   };
 
+  const field = (label: string, value: string, set: (v: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <label className="block">
+      <span className="field-label">{label}</span>
+      <input type="text" value={value} onChange={(e) => set(e.target.value)} className="field" {...extra} />
+    </label>
+  );
+
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="goal-title" className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4">
-      <form onSubmit={submit} className="flex max-h-[92vh] w-full max-w-xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <h3 id="goal-title" className="text-base font-semibold text-slate-900">
-            {goal ? 'Editar meta' : 'Nova meta'}
-          </h3>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 cursor-pointer">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="space-y-4 overflow-y-auto p-6">
-          {error && (
-            <div role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">
-              {error}
-            </div>
-          )}
-          <div>
-            <label htmlFor="goal-name" className={LABEL}>Nome</label>
-            <input id="goal-name" type="text" required autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: Reserva de emergência" className={INPUT} />
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="goal-target" className={LABEL}>Valor da meta, em dinheiro de hoje (R$)</label>
-              <input id="goal-target" type="text" inputMode="decimal" required value={target} onChange={(e) => setTarget(e.target.value)} placeholder="50.000" className={INPUT} />
-            </div>
-            <div>
-              <label htmlFor="goal-date" className={LABEL}>Prazo</label>
-              <input id="goal-date" type="date" required value={targetDate} onChange={(e) => setTargetDate(e.target.value)} className={INPUT} />
-            </div>
-            <div>
-              <label htmlFor="goal-rate" className={LABEL}>Rendimento acima da inflação (% ao ano)</label>
-              <input id="goal-rate" type="text" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className={INPUT} />
-            </div>
-            <div>
-              <label htmlFor="goal-outside" className={LABEL}>Já guardado fora do app (R$)</label>
-              <input id="goal-outside" type="text" inputMode="decimal" value={outside} onChange={(e) => setOutside(e.target.value)} className={INPUT} />
-            </div>
-          </div>
-          <fieldset>
-            <legend className={LABEL}>Ativos desta meta</legend>
-            <p className="mt-0.5 text-[11px] text-slate-500">Cada ativo entra em uma meta só, para o mesmo dinheiro não contar duas vezes.</p>
-            <ul className="mt-2 grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
-              {choices.length === 0 && <li className="text-xs text-slate-500">Nenhum ativo na carteira.</li>}
-              {choices.map((h) => {
-                const owner = ownerOf(h.asset_id);
-                return (
-                  <li key={h.asset_id}>
-                    <label className={`flex items-center gap-2 text-xs ${owner ? 'text-slate-500' : 'text-slate-700'}`}>
-                      <input type="checkbox" checked={assets.has(h.asset_id)} disabled={!!owner} onChange={() => toggle(h.asset_id)} />
-                      <span className="font-semibold">{h.ticker}</span>
-                      <span className="text-slate-500">{owner ? `em ${owner.name}` : formatBRL(h.current_value_brl)}</span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </fieldset>
-        </div>
-        <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4">
-          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
+    <Dialog
+      title={goal ? 'Editar meta' : 'Nova meta'}
+      onClose={onClose}
+      onSubmit={submit}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="btn">
             Cancelar
           </button>
-          <button type="submit" disabled={saving} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer">
+          <button type="submit" disabled={saving} className="btn btn-primary">
             {saving ? 'Salvando...' : 'Salvar meta'}
           </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error && (
+          <p role="alert" className="text-body text-loss">
+            {error}
+          </p>
+        )}
+        {field('Nome', name, setName, { required: true, maxLength: 80, placeholder: 'Reserva de emergência' })}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {field('Valor, em dinheiro de hoje (R$)', target, setTarget, { required: true, inputMode: 'decimal', placeholder: '50.000' })}
+          {field('Prazo', targetDate, setTargetDate, { required: true, type: 'date' })}
+          {field('Rendimento acima da inflação (% ao ano)', rate, setRate, { inputMode: 'decimal' })}
+          {field('Já guardado fora do app (R$)', outside, setOutside, { inputMode: 'decimal' })}
         </div>
-      </form>
-    </div>
+        <fieldset>
+          <legend className="field-label">Ativos desta meta</legend>
+          <p className="text-note text-muted">Cada ativo entra em uma meta só, para o mesmo dinheiro não contar duas vezes.</p>
+          <ul className="mt-2 grid max-h-56 grid-cols-1 gap-x-4 overflow-y-auto rounded-box border border-line p-3 sm:grid-cols-2">
+            {choices.length === 0 && <li className="text-body text-muted">Nenhum ativo na carteira.</li>}
+            {choices.map((h) => {
+              const owner = ownerOf(h.asset_id);
+              return (
+                <li key={h.asset_id}>
+                  <label className={`flex items-center gap-2 py-1 text-body ${owner ? 'text-muted' : 'cursor-pointer text-ink'}`}>
+                    <input type="checkbox" checked={assets.has(h.asset_id)} disabled={!!owner} onChange={() => toggle(h.asset_id)} />
+                    <span className="font-medium">{h.ticker}</span>
+                    <span className="text-note text-muted">{owner ? `em ${owner.name}` : formatBRL(h.current_value_brl)}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </fieldset>
+      </div>
+    </Dialog>
   );
 }
